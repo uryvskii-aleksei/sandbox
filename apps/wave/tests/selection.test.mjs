@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { searchClips } from '../site/library.mjs';
 import {
   createPlaybackProgress,
   playbackSignal,
@@ -258,6 +259,27 @@ test('общая волна учитывает жанры владельца, к
   const inGenre = (clip) => clipGenre(clip) === 'folk';
   const baseline = drawCount(catalog, {}, {}, inGenre);
   assert.ok(drawCount(catalog, {}, { waveGenres: ['folk'] }, inGenre) > baseline);
+});
+
+test('поиск находит исполнителей по названию, кириллице и частым опечаткам', () => {
+  const clips = JSON.parse(readFileSync(new URL('../site/catalog.json', import.meta.url), 'utf8'));
+  const queries = [
+    ['bloodhoudgand', 'Bloodhound Gang', 'The Bad Touch'],
+    ['Bloodhound Gang', 'Bloodhound Gang', 'The Bad Touch'],
+    ['Линкин Парк In The End', 'Linkin Park', 'In the End'],
+    ['Limb Bizkit', 'Limp Bizkit', 'My Way'],
+    ['Нирвана рок', 'Nirvana', 'Smells Like Teen Spirit'],
+    ['АББА поп', 'ABBA', 'Dancing Queen'],
+    ['Луи Армстронг джаз', 'Louis Armstrong', 'What a Wonderful World'],
+    ['Мельница фолк', 'Мельница', 'Королевна (live)'],
+  ];
+  for (const [query, artist, title] of queries) {
+    assert.ok(
+      searchClips(clips, query).some((clip) => clip.artist === artist && clip.title === title),
+      query,
+    );
+  }
+  assert.deepEqual(searchClips(clips, ' … '), []);
 });
 
 test('у стартового каталога уникальные ID, теги и атрибуция', () => {

@@ -31,6 +31,23 @@ export function sharedWaveKey() {
   return legacy;
 }
 
+export function searchClips(catalog, query) {
+  const terms = normalizeName(query).split(' ').filter(Boolean);
+  if (!terms.length) return [];
+  return catalog.filter((clip) => {
+    const text = normalizeName(
+      [
+        clip.artist,
+        clip.title,
+        ...(clip.aliases ?? []),
+        ...clip.tags,
+        ...clip.tags.map((tag) => genreNames[tag] ?? ''),
+      ].join(' '),
+    );
+    return terms.every((term) => text.includes(term));
+  });
+}
+
 export function setupLibrary(account, selectClip, getStation) {
   const query = get('search-query');
   const search = get('header-search');
@@ -85,22 +102,9 @@ export function setupLibrary(account, selectClip, getStation) {
     if (previousSearch?.every((value, i) => value === state[i])) return;
     previousSearch = state;
     searchPanel.hidden = !normalized;
-    const terms = normalized.split(' ').filter(Boolean);
-    const matches = terms.length
-      ? catalog.filter((clip) => {
-          const text = normalizeName(
-            [
-              clip.artist,
-              clip.title,
-              ...clip.tags,
-              ...clip.tags.map((tag) => genreNames[tag] ?? ''),
-            ].join(' '),
-          );
-          return terms.every((term) => text.includes(term));
-        })
-      : [];
+    const matches = searchClips(catalog, normalized);
     const limit = 60;
-    get('search-status').textContent = !terms.length
+    get('search-status').textContent = !normalized
       ? ''
       : catalogFailed
         ? 'Каталог не загрузился. Закройте поиск и повторите загрузку в плеере.'

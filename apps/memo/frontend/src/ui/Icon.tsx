@@ -2,7 +2,7 @@ import type { SVGProps } from 'react';
 
 export type IconName =
   | 'pencil'
-  | 'pen'
+  | 'marker'
   | 'trash'
   | 'save'
   | 'board'
@@ -36,7 +36,8 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 'n
 
 const paths: Record<IconName, string> = {
   pencil: 'm16 4 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z',
-  pen: 'm12.5 6.5 5 5M5 19l6-6m3.5-8.5 5 5-2 2-1.8 4.7L5 19l2.8-10.7 4.7-1.8 2-2ZM13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  marker:
+    'M9 10l7-7a1.5 1.5 0 0 1 2.1 0l3 3a1.5 1.5 0 0 1 0 2.1l-7 7L9 10Zm0 0-3 3v2l3 3h2l3-3m-8 0-3 3 3 3 3-3M3 21h13',
   trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
   save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2ZM7 3v6h10V3M7 21v-8h10v8',
   board: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',

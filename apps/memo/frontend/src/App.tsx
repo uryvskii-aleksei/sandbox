@@ -16,7 +16,8 @@ import { ProjectInviteDialog } from './ProjectInviteDialog';
 import { childPosition, excerpt } from './graph';
 import { parseRoute, routeUrl } from './routes';
 import type { EntityRef, Route } from './routes';
-import { isTextInput, markTools, shortcutHelp, toolbarTools } from './shortcuts';
+import { canvasTools, isTextInput, shortcutHelp, toolbarTools } from './shortcuts';
+import type { CanvasTool } from './shortcuts';
 import {
   clearGuestStorage,
   draftKey,
@@ -307,7 +308,7 @@ export function App() {
   const [hasMore, setHasMore] = useState(false);
   const [revision, setRevision] = useState(0);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
-  const pendingRecord = useRef<{ requestId: string; coordinates?: Card['coordinates'] } | null>(
+  const pendingRecord = useRef<{ requestId: string; coordinates: Card['coordinates'] } | null>(
     null,
   );
   const [boardClipboard, setBoardClipboard] = useState<BoardClipboard | null>(null);
@@ -325,8 +326,10 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(() => currentRoute().view === 'search');
   const shortcutsButton = useRef<HTMLButtonElement>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [drawingTool, setDrawingTool] = useState<(typeof markTools)[number]['kind'] | null>(null);
-  const [activeDrawingTool, setActiveDrawingTool] = useState<typeof drawingTool>(null);
+  const [canvasTool, setCanvasTool] = useState<CanvasTool | null>(null);
+  const toggleCanvasTool = (tool: CanvasTool) => {
+    setCanvasTool((current) => (current === tool ? null : tool));
+  };
   const [panels, setPanels] = useState(panelPreferences);
   useEffect(() => {
     writeLocal(panelKey, panels);
@@ -425,6 +428,7 @@ export function App() {
   }, [user, revision]);
   useEffect(() => {
     setShortcutsOpen(false);
+    setCanvasTool(null);
     pendingRecord.current = null;
     pendingPaste.current = null;
   }, [route.view, projectRef, recordRoute]);
@@ -516,7 +520,7 @@ export function App() {
       if (guestMode) return;
       if (editing) document.getElementById('close-editor')?.click();
       setRoute(currentRoute());
-      setDrawingTool(null);
+      setCanvasTool(null);
       setFocus(null);
     };
     window.addEventListener('popstate', update);
@@ -527,7 +531,7 @@ export function App() {
     setEditing(null);
     if (!guestMode) history.pushState(null, '', urlFor(next));
     setRoute(next);
-    setDrawingTool(null);
+    setCanvasTool(null);
     setFocus(focus === null ? null : { id: focus, center: true });
     setError('');
   };
@@ -832,18 +836,23 @@ export function App() {
     setSearchOpen(false);
     requestAnimationFrame(() => searchButton.current?.focus());
   };
-  const createRecord = (coordinates?: Card['coordinates']) => {
+  const createRecord = (coordinates: Card['coordinates']) => {
     if (!active || busy || !loaded || loadedKey !== loadKey) return;
-    const operation = pendingRecord.current ?? { requestId: crypto.randomUUID(), coordinates };
+    const pending = pendingRecord.current;
+    const operation =
+      pending?.coordinates.x === coordinates.x && pending.coordinates.y === coordinates.y
+        ? pending
+        : { requestId: crypto.randomUUID(), coordinates };
     pendingRecord.current = operation;
     setShortcutsOpen(false);
+    setCanvasTool(null);
     run(async () => {
       const created = await workspaceApi.capture({
         ...operation,
         project: active.id,
       });
       if (pendingRecord.current === operation) pendingRecord.current = null;
-      setFocus({ id: created.id, center: false, editTitle: true });
+      setFocus({ id: created.id, center: false, editTitle: true, keepCamera: true });
       refresh();
     });
   };
@@ -881,6 +890,11 @@ export function App() {
         openSearch();
         return;
       }
+      if (event.key === 'Escape' && canvasTool && !searchOpen && !shortcutsOpen) {
+        event.preventDefault();
+        setCanvasTool(null);
+        return;
+      }
       if (event.key === 'Escape' && editing && !isTextInput(event)) {
         event.preventDefault();
         document.getElementById('close-editor')?.click();
@@ -890,22 +904,18 @@ export function App() {
         return;
       const tool =
         event.shiftKey && !busy && workspaceView && active && loaded && loadedKey === loadKey
-          ? markTools.find(({ key }) => event.code === `Key${key}`)
+          ? canvasTools.find(({ key }) => event.code === `Key${key}`)
           : undefined;
       if (tool) {
         event.preventDefault();
         setSearchOpen(false);
         setShortcutsOpen(false);
-        setDrawingTool(tool.kind);
+        toggleCanvasTool(tool.kind);
       } else if (event.shiftKey && event.code === 'KeyH') {
         event.preventDefault();
         setSearchOpen(false);
         setShortcutsOpen(true);
         shortcutsButton.current?.focus();
-      } else if (event.shiftKey && workspaceView && event.code === 'KeyN') {
-        event.preventDefault();
-        setShortcutsOpen(false);
-        createRecord();
       }
     };
     window.addEventListener('keydown', keyboard);
@@ -1316,28 +1326,16 @@ export function App() {
           <div className="project-toolbar">
             {active && (
               <div className="board-tools" role="group" aria-label="Инструменты полотна">
-                <Button
-                  variant="primary"
-                  icon="record"
-                  aria-label="Добавить запись"
-                  data-tooltip="Добавить запись · Alt+Shift+N"
-                  aria-keyshortcuts="Alt+Shift+N"
-                  disabled={busy || !loaded || loadedKey !== loadKey}
-                  onClick={() => createRecord()}
-                >
-                  Запись
-                </Button>
                 {toolbarTools.map(({ icon, label, name, key, kind }) => (
                   <Button
                     key={kind}
-                    variant="secondary"
+                    variant={canvasTool === kind ? 'primary' : 'secondary'}
                     icon={icon}
-                    aria-label={name}
                     data-tooltip={label + ' · Alt+Shift+' + key}
                     aria-keyshortcuts={`Alt+Shift+${key}`}
-                    aria-pressed={activeDrawingTool === kind}
+                    aria-pressed={canvasTool === kind}
                     disabled={busy || !loaded || loadedKey !== loadKey}
-                    onClick={() => setDrawingTool(kind)}
+                    onClick={() => toggleCanvasTool(kind)}
                   >
                     {name}
                   </Button>
@@ -1397,9 +1395,9 @@ export function App() {
               links={links}
               projectId={selected ?? 0}
               presence={canInvite ? presence : null}
-              drawingTool={drawingTool}
-              reportDrawingTool={setActiveDrawingTool}
-              consumeDrawingTool={() => setDrawingTool(null)}
+              tool={canvasTool}
+              toggleTool={toggleCanvasTool}
+              clearTool={() => setCanvasTool(null)}
               locate={locate}
               busy={busy || inviteProject !== null}
               keyboardDisabled={

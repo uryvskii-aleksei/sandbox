@@ -1,7 +1,7 @@
 {
   "version": 1,
   "app": "mind-assistant",
-  "commit": "c068f29fa36c3c9d6b4864fce6f58cf32d178b8a",
-  "sha256": "60d625d60adc506cd81f4832562ed3db93475b4ae24cfad6414a2cbc05bc1c92",
-  "artifact": "mind-assistant-c068f29fa36c3c9d6b4864fce6f58cf32d178b8a.tar.gz"
+  "commit": "b883ea65504c34e7ea56d712a6acce707d035998",
+  "sha256": "ab8e76f4f438777ef01a5ada2cb9e16cf8c400c4cd97f85a01171b9bbe601d24",
+  "artifact": "mind-assistant-b883ea65504c34e7ea56d712a6acce707d035998.tar.gz"
 }

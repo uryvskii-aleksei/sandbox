@@ -201,6 +201,33 @@ test(
     );
     await existing(route + '/cursors', 'POST', { clientId: memberId, cursor: null });
     assert.deepEqual(await owner(route + '/cursors', 'POST', observer), []);
+    const presence = { ...observer, presence: true };
+    const idleMember = {
+      id: memberId,
+      user: registered.user.id,
+      name: existingEmail.split('@')[0],
+      email: existingEmail,
+      point: null,
+    };
+    await existing(route + '/cursors', 'POST', {
+      clientId: memberId,
+      presence: true,
+      folder: folder.id,
+      cursor: null,
+    });
+    assert.deepEqual(await owner(route + '/cursors', 'POST', presence), [idleMember]);
+    await existing(route + '/cursors', 'POST', {
+      clientId: memberId,
+      presence: true,
+      folder: folder.id,
+      cursor,
+    });
+    assert.deepEqual(await owner(route + '/cursors', 'POST', presence), [idleMember]);
+    assert.deepEqual(await owner(route + '/cursors', 'POST', { ...presence, folder: folder.id }), [
+      { ...idleMember, point: cursor },
+    ]);
+    await existing(route + '/cursors', 'POST', { clientId: memberId, cursor: null });
+    assert.deepEqual(await owner(route + '/cursors', 'POST', presence), []);
     await fresh('/auth/logout', 'POST');
     const login = await captureEmailToken(() =>
       fresh('/auth/email-link', 'POST', { email: freshEmail }),
@@ -712,6 +739,64 @@ test('visual documents preserve archived fields and board marks persist independ
     assert.deepEqual(await owner(figureRoute, 'PATCH', { text: '' }), { ...figure, at: corner });
     await owner(figureRoute, 'DELETE');
   }
+  const strokeBody = {
+    kind: 'stroke',
+    at,
+    end: { x: 120, y: 160 },
+    points: [
+      { x: 0, y: 0 },
+      { x: 0.5, y: 1 },
+      { x: 1, y: 0 },
+    ],
+    folder: folder.id,
+    requestId: randomUUID(),
+  };
+  await owner(
+    board + '/marks',
+    'POST',
+    {
+      ...strokeBody,
+      requestId: randomUUID(),
+      points: [
+        { x: -1, y: 0 },
+        { x: 1, y: 0 },
+      ],
+    },
+    422,
+  );
+  const stroke = await owner(board + '/marks', 'POST', strokeBody, 201);
+  assert.deepEqual(await owner(board + '/marks', 'POST', strokeBody, 201), stroke);
+  assert.deepEqual(stroke.points, strokeBody.points);
+  const movedStroke = await owner(`/marks/${stroke.id}`, 'PATCH', {
+    at: { x: 60, y: 90 },
+    end: { x: 140, y: 170 },
+  });
+  assert.deepEqual(movedStroke.points, stroke.points);
+  assert.deepEqual(await owner(board + `/marks?folder=${folder.id}`), [movedStroke]);
+  await owner(`/marks/${stroke.id}`, 'DELETE');
+
+  const file = new FormData();
+  file.set('kind', 'file');
+  const bytes = '<b>Тестовое вложение</b>';
+  file.set('file', new Blob([bytes], { type: 'text/html' }), 'attachment.html');
+  const { url } = await owner('/media', 'POST', file, 201);
+  const attachmentRoute = url.slice(url.indexOf('/media/'));
+  const typed = {
+    type: 'doc',
+    content: [
+      { type: 'memoDate', attrs: { value: '2028-02-29' } },
+      { type: 'memoLink', attrs: { href: 'https://example.test/' } },
+      { type: 'memoPopover', attrs: { value: 'Текст поповера' } },
+      { type: 'memoMedia', attrs: { kind: 'file', title: 'Файл', src: url } },
+    ],
+  };
+  const withTyped = await owner(route, 'PUT', { ...withSections, document: typed });
+  assert.deepEqual((await owner(route)).document, typed);
+  assert.deepEqual(await owner(attachmentRoute), Buffer.from(bytes));
+  await outsider(attachmentRoute, 'GET', undefined, 404);
+  const impossibleDate = structuredClone(typed);
+  impossibleDate.content[0].attrs.value = '2027-02-29';
+  await owner(route, 'PUT', { ...withTyped, document: impossibleDate }, 422);
   await owner(
     '/capture',
     'POST',

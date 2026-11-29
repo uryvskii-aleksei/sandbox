@@ -31,9 +31,15 @@ foreach (['width' => 188, 'height' => 94] as $column => $default) {
 if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'auto_height'")->fetch()) {
     $pdo->exec('ALTER TABLE cards ADD COLUMN auto_height TINYINT(1) NOT NULL DEFAULT 1');
 }
+if (!$pdo->query("SHOW COLUMNS FROM board_cursors WHERE Field = 'has_cursor'")->fetch()) {
+    $pdo->exec('ALTER TABLE board_cursors ADD COLUMN has_cursor BOOLEAN NOT NULL DEFAULT TRUE');
+}
 $markKind = $pdo->query("SHOW COLUMNS FROM board_marks WHERE Field = 'kind'")->fetch();
-if ($markKind && $markKind['Type'] === "enum('label','line')") {
-    $pdo->exec("ALTER TABLE board_marks MODIFY COLUMN kind ENUM('label','line','square','circle') NOT NULL");
+if ($markKind && !str_contains($markKind['Type'], "'stroke'")) {
+    $pdo->exec("ALTER TABLE board_marks MODIFY COLUMN kind ENUM('label','line','square','circle','stroke') NOT NULL");
+}
+if (!$pdo->query("SHOW COLUMNS FROM board_marks WHERE Field = 'stroke_points'")->fetch()) {
+    $pdo->exec('ALTER TABLE board_marks ADD COLUMN stroke_points JSON NULL');
 }
 if (!$pdo->query("SHOW COLUMNS FROM board_marks WHERE Field = 'label_scale'")->fetch()) {
     $pdo->exec('ALTER TABLE board_marks ADD COLUMN label_scale DOUBLE NOT NULL DEFAULT 1');

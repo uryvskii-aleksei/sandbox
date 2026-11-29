@@ -58,7 +58,9 @@ function equalSides(anchor: Point, target: Point): Point {
 function sketchSize(sketch: Sketch): number {
   const width = Math.abs(sketch.end.x - sketch.at.x);
   const height = Math.abs(sketch.end.y - sketch.at.y);
-  return sketch.kind === 'line' ? Math.hypot(width, height) : Math.min(width, height);
+  return sketch.kind === 'line' || sketch.kind === 'stroke'
+    ? Math.hypot(width, height)
+    : Math.min(width, height);
 }
 
 function shapeCorner({ at, end }: Sketch, corner: Corner, opposite = false): Point {
@@ -133,6 +135,7 @@ export function useCanvasMarks(project: number, folder: number | null) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const drawing = useRef<Sketch | null>(null);
+  const stroke = useRef<Point[]>([]);
   const blocked = useRef(false);
   const retrySave = useRef<(() => void) | null>(null);
 
@@ -159,6 +162,7 @@ export function useCanvasMarks(project: number, folder: number | null) {
     setDraft(null);
     setSelected(null);
     drawing.current = null;
+    stroke.current = [];
     setPreview(null);
   };
   const run = async (work: () => Promise<void>) => {
@@ -210,7 +214,7 @@ export function useCanvasMarks(project: number, folder: number | null) {
     if (blocked.current) return;
     setSelected(mark.id);
     setDraft(
-      edit && mark.kind !== 'line'
+      edit && mark.kind !== 'line' && mark.kind !== 'stroke'
         ? {
             id: mark.id,
             kind: mark.kind,
@@ -223,13 +227,38 @@ export function useCanvasMarks(project: number, folder: number | null) {
   };
   const start = (at: Point) => {
     if (tool && !drawing.current) {
-      drawing.current = { kind: tool, at, end: at };
+      if (tool === 'stroke') stroke.current = [at];
+      drawing.current =
+        tool === 'stroke'
+          ? { kind: tool, at, end: at, points: [{ x: 0, y: 0 }] }
+          : { kind: tool, at, end: at };
       setPreview(drawing.current);
     }
   };
   const move = (end: Point, straight: boolean) => {
     const current = drawing.current;
     if (!current) return false;
+    if (current.kind === 'stroke') {
+      const previous = stroke.current.at(-1);
+      if (!previous || Math.hypot(end.x - previous.x, end.y - previous.y) < 2) return true;
+      // Прореживаем длинный штрих, сохраняя начало и возможность рисовать дальше.
+      if (stroke.current.length >= 2048)
+        stroke.current = stroke.current.filter((_, index) => index % 2 === 0);
+      stroke.current.push(end);
+      const at = { x: Math.min(current.at.x, end.x), y: Math.min(current.at.y, end.y) };
+      const far = { x: Math.max(current.end.x, end.x), y: Math.max(current.end.y, end.y) };
+      drawing.current = {
+        kind: 'stroke',
+        at,
+        end: far,
+        points: stroke.current.map((point) => ({
+          x: (point.x - at.x) / (far.x - at.x || 1),
+          y: (point.y - at.y) / (far.y - at.y || 1),
+        })),
+      };
+      setPreview(drawing.current);
+      return true;
+    }
     if (current.kind === 'circle' || (current.kind === 'square' && straight)) {
       end = equalSides(current.at, end);
     }
@@ -244,10 +273,11 @@ export function useCanvasMarks(project: number, folder: number | null) {
       cancel();
       return;
     }
-    if (sketchSize(sketch) < 4) return;
     drawing.current = null;
+    stroke.current = [];
     setPreview(null);
-    setTool(null);
+    if (sketchSize(sketch) < 4) return;
+    if (sketch.kind !== 'stroke') setTool(null);
     void store(sketch);
   };
   const setText = (text: string) => setDraft((current) => current && { ...current, text });
@@ -306,6 +336,20 @@ type Marks = ReturnType<typeof useCanvasMarks>;
 function MarkStroke({ sketch, ...props }: { sketch: Sketch } & SVGAttributes<SVGElement>) {
   const { kind, at, end } = sketch;
   if (kind === 'line') return <line {...props} x1={at.x} y1={at.y} x2={end.x} y2={end.y} />;
+  if (kind === 'stroke') {
+    const points = sketch.points
+      .map(({ x, y }) => `${at.x + x * (end.x - at.x)},${at.y + y * (end.y - at.y)}`)
+      .join(' ');
+    return (
+      <polyline
+        {...props}
+        points={points}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    );
+  }
   const width = Math.abs(end.x - at.x);
   const x = Math.min(at.x, end.x);
   const y = Math.min(at.y, end.y);
@@ -366,11 +410,13 @@ function ShapeCaption({
 
 const sketchNames: Record<Sketch['kind'], string> = {
   line: 'Линия разметки',
+  stroke: 'Свободный штрих',
   square: 'Прямоугольник разметки',
   circle: 'Круг разметки',
 };
 const sketchTrash: Record<Sketch['kind'], string> = {
   line: 'Удалить линию',
+  stroke: 'Удалить штрих',
   square: 'Удалить прямоугольник',
   circle: 'Удалить круг',
 };
@@ -526,7 +572,7 @@ export function MarkLayer({
     onKeyDown: (event: KeyboardEvent) => keys(event, mark, handle),
   });
   const area = (mark: BoardMark) =>
-    mark.kind === 'label' || mark.kind === 'line'
+    mark.kind === 'label' || mark.kind === 'line' || mark.kind === 'stroke'
       ? 0
       : Math.abs((mark.end.x - mark.at.x) * (mark.end.y - mark.at.y));
   // Сортируем по сохранённому размеру: перестановка SVG-элемента прерывает захват указателя.
@@ -571,7 +617,9 @@ export function MarkLayer({
         {sketches.map((mark) => {
           const selected = marks.selected === mark.id || moving?.id === mark.id;
           const grouped = group.includes(mark.id);
-          const handles = mark.kind === 'line' ? (['at', 'end'] as const) : corners;
+          const openPath = mark.kind === 'line' || mark.kind === 'stroke';
+          const handles =
+            mark.kind === 'stroke' ? [] : mark.kind === 'line' ? (['at', 'end'] as const) : corners;
           return (
             <g
               key={mark.id}
@@ -581,12 +629,10 @@ export function MarkLayer({
             >
               <MarkStroke
                 sketch={mark}
-                className={`mark-stroke ${mark.kind === 'line' ? '' : 'mark-fill'} ${grouped ? 'mark-grouped' : ''}`}
+                className={`mark-stroke ${openPath ? '' : 'mark-fill'} ${grouped ? 'mark-grouped' : ''}`}
                 data-mark-id={mark.id}
               />
-              {mark.kind === 'line' && (
-                <MarkStroke sketch={mark} className="canvas-controls-range" />
-              )}
+              {openPath && <MarkStroke sketch={mark} className="canvas-controls-range" />}
               <MarkStroke
                 sketch={mark}
                 className="mark-hit"
@@ -598,10 +644,10 @@ export function MarkLayer({
                 aria-pressed={selected || grouped}
                 {...pointer(mark)}
                 onDoubleClick={() => {
-                  if (mark.kind !== 'line' && !actionsDisabled) marks.choose(mark);
+                  if (!openPath && !actionsDisabled) marks.choose(mark);
                 }}
               />
-              {mark.kind === 'line' ? (
+              {openPath ? (
                 <foreignObject
                   className="mark-trash"
                   width={27}
@@ -609,7 +655,7 @@ export function MarkLayer({
                   x={(mark.at.x + mark.end.x) / 2 - 13.5}
                   y={(mark.at.y + mark.end.y) / 2 - 30}
                 >
-                  {trash(mark, sketchTrash.line)}
+                  {trash(mark, sketchTrash[mark.kind])}
                 </foreignObject>
               ) : (
                 marks.draft?.id !== mark.id && (

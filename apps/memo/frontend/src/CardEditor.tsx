@@ -1,15 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import type { Ref } from 'react';
 import { ApiError } from './api';
 import { useWorkspaceClient } from './WorkspaceClient';
 import {
+  blockDocument,
+  documentUrl,
   hasSectionContent,
+  recordBlockOptions,
+  structuredBlock,
   recordSections,
   sectionDocument,
   sectionText,
   textDocument,
   withoutEmptySections,
 } from './document';
-import type { RecordSection } from './document';
+import type { RecordBlockKind, RecordSection } from './document';
+import { BoardContextMenu } from './BoardContextMenu';
+import type { BoardMenuItem } from './BoardContextMenu';
+import { RecordBlockInput } from './RecordBlockInput';
 import { RecordContent } from './RecordContent';
 import { contentSignature, copiedContent, excerpt, reconcileSaved } from './graph';
 import { routeUrl } from './routes';
@@ -24,10 +32,13 @@ interface Props {
   userId: number;
   initiallyEditing: boolean;
   close: () => void;
+  leaveGuard: Ref<() => boolean>;
   saved: (card: Card) => void;
   deleted: (card: Card) => void;
   copied: (card: Card) => void;
 }
+type EditorMenuTarget = 'add' | 'record' | { section: string };
+
 const reasonText = (reason: unknown) =>
   reason instanceof Error ? reason.message : 'Не удалось выполнить действие.';
 
@@ -36,6 +47,7 @@ export function CardEditor({
   userId,
   initiallyEditing,
   close,
+  leaveGuard,
   saved,
   deleted,
   copied,
@@ -47,7 +59,9 @@ export function CardEditor({
   const [editingSections, setEditingSections] = useState<string[]>(() => {
     if (!initiallyEditing || card.kind === 'folder') return [];
     const first = recordSections(card).find(
-      (section) => hasSectionContent(section) && sectionText(section) !== null,
+      (section) =>
+        hasSectionContent(section) &&
+        (sectionText(section) !== null || structuredBlock(section.document) !== null),
     );
     return first ? [first.id] : [];
   });
@@ -89,6 +103,39 @@ export function CardEditor({
   const attempt = useRef<SaveAttempt | undefined>(undefined);
   const dialog = useRef<HTMLElement>(null);
   const addSectionButton = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    trigger: HTMLElement;
+    target: EditorMenuTarget;
+  } | null>(null);
+  const dismissMenu = () => {
+    if (document.activeElement?.closest('.board-context-menu')) menu?.trigger.focus();
+    setMenu(null);
+  };
+  const openMenu = (
+    trigger: HTMLElement,
+    target: EditorMenuTarget,
+    point?: { x: number; y: number },
+  ) => {
+    const bounds = trigger.getBoundingClientRect();
+    setMenu({ x: point?.x ?? bounds.left, y: point?.y ?? bounds.bottom + 4, trigger, target });
+  };
+  const showContextMenu = (
+    element: HTMLElement,
+    target: Element,
+    point?: { x: number; y: number },
+  ) => {
+    if (target.closest('input, textarea, a, video, audio, .board-context-menu')) return false;
+    const block = target.closest<HTMLElement>('[data-record-section]');
+    const trigger =
+      block?.querySelector<HTMLButtonElement>('[data-record-block-menu]') ??
+      element.querySelector<HTMLButtonElement>('[data-record-menu]');
+    if (!trigger) return false;
+    const section = block?.dataset.recordSection;
+    openMenu(trigger, section ? { section } : 'record', point);
+    return true;
+  };
   const sections = useMemo(() => recordSections(edit), [edit.document, edit.content]);
   const copyKey = useRef(`draft-copy-${card.id}-${recovery?.savedAt ?? Date.now()}`);
   const savedCallback = useRef(saved);
@@ -135,6 +182,21 @@ export function CardEditor({
     if (prepared !== editRef.current) {
       editRef.current = prepared;
       renderEdit(prepared);
+    }
+    if (!attempt.current) {
+      const invalidUrl = recordSections(prepared).some(({ document }) => {
+        const block = structuredBlock(document);
+        return (
+          (block?.kind === 'link' || block?.kind === 'image') &&
+          !!block.value.trim() &&
+          !documentUrl(block.value.trim())
+        );
+      });
+      if (invalidUrl) {
+        setStatus('error');
+        setError('Укажите адрес, начинающийся с https:// или http://.');
+        return;
+      }
     }
     if (!attempt.current && contentSignature(prepared) === contentSignature(base.current)) {
       removeLocal(draftKey(userId, card.id));
@@ -209,10 +271,23 @@ export function CardEditor({
       window.removeEventListener('beforeunload', protect);
     };
   }, []);
+  const canLeave = () => {
+    if (saving.current || working) return false;
+    const name = titleDraft?.trim();
+    const current = name ? { ...editRef.current, name } : editRef.current;
+    if (
+      !recovery &&
+      (contentSignature(current) !== savedContent || attempt.current) &&
+      !persist(current)
+    ) {
+      setConfirmDiscard(true);
+      return false;
+    }
+    return true;
+  };
+  useImperativeHandle(leaveGuard, () => canLeave);
   const closeEditor = () => {
-    if (saving.current || working) return;
-    if (!recovery && (dirty || attempt.current) && !persist()) setConfirmDiscard(true);
-    else close();
+    if (canLeave()) close();
   };
   const dismissRef = useRef(closeEditor);
   dismissRef.current = closeEditor;
@@ -258,14 +333,14 @@ export function CardEditor({
   const editSection = (id: string) => {
     setEditingSections((current) => [...current.filter((item) => item !== id), id]);
   };
-  const addSection = () => {
+  const addSection = (kind: RecordBlockKind) => {
     const id = crypto.randomUUID();
     setEditingSections((current) => [...current, id]);
     updateSections((current) => [
       ...current.filter(
         (section) => hasSectionContent(section) || editingSections.includes(section.id),
       ),
-      { id, title: '', document: textDocument('') },
+      { id, title: '', document: blockDocument(kind) },
     ]);
   };
   const removeSection = (id: string) => {
@@ -300,12 +375,96 @@ export function CardEditor({
       copied(result);
     });
   const canEdit = !working && !recovery && status !== 'conflict';
+  const editable = canEdit && status !== 'saving';
+  const menuItems = (): BoardMenuItem[] => {
+    if (!menu) return [];
+    if (menu.target === 'add') {
+      return recordBlockOptions.map(({ kind, icon, label }) => ({
+        icon,
+        label,
+        disabled: kind === 'file' && userId === guestUserId,
+        action: () => addSection(kind),
+      }));
+    }
+    if (menu.target === 'record') {
+      return [
+        {
+          label: 'Переименовать',
+          icon: 'pencil',
+          disabled: !editable,
+          action: () => setTitleDraft(editRef.current.name),
+        },
+        ...(recordLink
+          ? [
+              {
+                label: 'Скопировать ссылку',
+                icon: 'link' as const,
+                action: () => void copyRecordLink(),
+              },
+            ]
+          : []),
+        {
+          label: 'Удалить',
+          icon: 'trash',
+          danger: true,
+          disabled: !editable || dirty || !!attempt.current,
+          action: () => setConfirmTrash(true),
+        },
+      ];
+    }
+    const sectionId = menu.target.section;
+    const section = sections.find(({ id }) => id === sectionId);
+    if (!section) return [];
+    return [
+      ...(sectionText(section) !== null || structuredBlock(section.document)
+        ? [
+            {
+              label: 'Редактировать',
+              icon: 'pencil' as const,
+              disabled: !editable,
+              action: () => editSection(section.id),
+            },
+          ]
+        : []),
+      {
+        label: 'Удалить блок',
+        icon: 'trash',
+        danger: true,
+        disabled: !editable,
+        action: () => removeSection(section.id),
+      },
+    ];
+  };
   const visibleSections = sections.filter(
     (section) => hasSectionContent(section) || editingSections.includes(section.id),
   );
   return (
     <>
-      <section ref={dialog} className="editor" aria-label={edit.name}>
+      <section
+        ref={dialog}
+        className="editor"
+        aria-label={edit.name}
+        onContextMenu={(event) => {
+          if (!(event.target instanceof Element)) return;
+          if (
+            showContextMenu(event.currentTarget, event.target, {
+              x: event.clientX,
+              y: event.clientY,
+            })
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+          if (
+            event.target instanceof Element &&
+            showContextMenu(event.currentTarget, event.target)
+          ) {
+            event.preventDefault();
+          }
+        }}
+      >
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -357,13 +516,14 @@ export function CardEditor({
               )}
             </div>
             <div className="editor-header-actions">
-              {recordLink && (
-                <IconButton
-                  icon="link"
-                  label="Скопировать ссылку на запись"
-                  onClick={() => void copyRecordLink()}
-                />
-              )}
+              <IconButton
+                data-record-menu=""
+                icon="more"
+                label="Действия с записью"
+                aria-haspopup="menu"
+                aria-expanded={menu?.target === 'record'}
+                onClick={(event) => openMenu(event.currentTarget, 'record')}
+              />
               <IconButton
                 id="close-editor"
                 icon="close"
@@ -417,7 +577,10 @@ export function CardEditor({
                         renderEdit(recovery.card);
                         setEditingSections(
                           recordSections(recovery.card)
-                            .filter((section) => sectionText(section) !== null)
+                            .filter(
+                              (section) =>
+                                sectionText(section) !== null || structuredBlock(section.document),
+                            )
                             .map(({ id }) => id),
                         );
                         setRecovery(null);
@@ -501,9 +664,21 @@ export function CardEditor({
               <div className="editor-body record-sections">
                 {visibleSections.map((section, index) => {
                   const text = sectionText(section);
+                  const block = structuredBlock(section.document);
+                  const editing = editingSections.includes(section.id);
                   return (
-                    <div className="record-block" key={section.id}>
-                      {text !== null && editingSections.includes(section.id) ? (
+                    <div className="record-block" key={section.id} data-record-section={section.id}>
+                      {block && editing ? (
+                        <RecordBlockInput
+                          block={block}
+                          guest={userId === guestUserId}
+                          disabled={!editable}
+                          autoFocus={editable && editingSections.at(-1) === section.id}
+                          change={(document) => updateSection(section.id, { document })}
+                          pending={setWorking}
+                          error={setError}
+                        />
+                      ) : text !== null && editing ? (
                         <div className="record-text-draft">
                           <span className="record-text-mirror" aria-hidden="true">
                             {text + '\u200b'}
@@ -526,20 +701,24 @@ export function CardEditor({
                         <RecordContent
                           section={section}
                           edit={
-                            canEdit && text !== null ? () => editSection(section.id) : undefined
+                            editable && (text !== null || block)
+                              ? () => editSection(section.id)
+                              : undefined
                           }
                           index={index}
                         />
                       )}
-                      {text !== null && (
-                        <IconButton
-                          className="record-block-delete danger"
-                          icon="trash"
-                          label={`Удалить текстовый блок ${index + 1}`}
-                          disabled={!canEdit || status === 'saving'}
-                          onClick={() => removeSection(section.id)}
-                        />
-                      )}
+                      <IconButton
+                        className="record-block-menu"
+                        data-record-block-menu=""
+                        icon="more"
+                        label={`Действия с блоком ${index + 1}`}
+                        aria-haspopup="menu"
+                        aria-expanded={
+                          typeof menu?.target === 'object' && menu.target.section === section.id
+                        }
+                        onClick={(event) => openMenu(event.currentTarget, { section: section.id })}
+                      />
                     </div>
                   );
                 })}
@@ -548,10 +727,12 @@ export function CardEditor({
                   icon="plus"
                   variant="primary"
                   className="add-button"
-                  aria-label="Добавить текст"
+                  aria-label="Добавить блок"
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.target === 'add'}
                   autoFocus={canEdit && !visibleSections.length}
                   disabled={!canEdit || status === 'saving'}
-                  onClick={addSection}
+                  onClick={(event) => openMenu(event.currentTarget, 'add')}
                 >
                   Добавить
                 </Button>
@@ -588,6 +769,16 @@ export function CardEditor({
           </footer>
         </form>
       </section>
+      {menu && (
+        <BoardContextMenu
+          compact
+          x={menu.x}
+          y={menu.y}
+          label={menu.target === 'add' ? 'Добавить блок' : 'Действия'}
+          items={menuItems()}
+          dismiss={dismissMenu}
+        />
+      )}
       {confirmDiscard && (
         <ConfirmDialog
           title="Закрыть запись без сохранения?"

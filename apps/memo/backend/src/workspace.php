@@ -428,8 +428,8 @@ function copyBoardCard(int $source, int $owner, array $body): array
                     [$groupId, $group['id']]);
             }
             if ($row['kind'] === 'folder') {
-                query('INSERT INTO board_marks(project_id,folder_id,kind,label,label_scale,x,y,end_x,end_y)
-                    SELECT ?,?,kind,label,label_scale,x,y,end_x,end_y FROM board_marks WHERE folder_id=?',
+                query('INSERT INTO board_marks(project_id,folder_id,kind,label,label_scale,x,y,end_x,end_y,stroke_points)
+                    SELECT ?,?,kind,label,label_scale,x,y,end_x,end_y,stroke_points FROM board_marks WHERE folder_id=?',
                     [$project, $id, $original]);
                 foreach ($children[$original] ?? [] as $child) $pending[] = $child;
             }
@@ -585,6 +585,7 @@ function boardMarkOutput(array $row): array
     return ['id' => (int) $row['id'], 'kind' => $row['kind'], 'at' => ['x' => (float) $row['x'], 'y' => (float) $row['y']],
         ...($row['kind'] !== 'label'
             ? ['end' => ['x' => (float) $row['end_x'], 'y' => (float) $row['end_y']],
+                ...($row['kind'] === 'stroke' ? ['points' => json_decode($row['stroke_points'], true, 512, JSON_THROW_ON_ERROR)] : []),
                 ...($row['kind'] !== 'line' && $row['label'] !== '' ? ['text' => $row['label']] : [])]
             : ['text' => $row['label'], 'scale' => (float) $row['label_scale']])];
 }
@@ -593,7 +594,8 @@ function validateMarkGeometry(string $kind, array $at, array $end): void
 {
     $width = abs($end['x'] - $at['x']);
     $height = abs($end['y'] - $at['y']);
-    if ($kind === 'line') {
+    if ($kind === 'line' || $kind === 'stroke') {
+        if ($kind === 'stroke' && ($end['x'] < $at['x'] || $end['y'] < $at['y'])) fail(422, 'Некорректные границы штриха.');
         if (hypot($width, $height) < 1) fail(422, 'У линии должны быть разные начало и конец.');
     } elseif ($width < 1 || $height < 1) {
         fail(422, 'У фигуры должны быть положительные ширина и высота.');
@@ -616,19 +618,29 @@ function storeBoardMark(int $project, ?int $folder, array $body): array
 {
     $at = coordinates($body['at'] ?? null);
     $kind = $body['kind'] ?? '';
-    if (!in_array($kind, ['label', 'line', 'square', 'circle'], true)) fail(422, 'Неизвестный элемент полотна.');
+    if (!in_array($kind, ['label', 'line', 'square', 'circle', 'stroke'], true)) fail(422, 'Неизвестный элемент полотна.');
     $end = $kind === 'label' ? null : coordinates($body['end'] ?? null);
     if ($end) validateMarkGeometry($kind, $at, $end);
-    $label = $kind === 'line' ? '' : text($body['text'] ?? '', 128, $kind !== 'label');
+    $points = null;
+    if ($kind === 'stroke') {
+        $points = $body['points'] ?? null;
+        if (!is_array($points) || !array_is_list($points) || count($points) < 2 || count($points) > 2048) fail(422, 'Некорректное количество точек штриха.');
+        $points = array_map(static function ($point): array {
+            $xy = coordinates($point);
+            if ($xy['x'] < 0 || $xy['x'] > 1 || $xy['y'] < 0 || $xy['y'] > 1) fail(422, 'Точка находится за границами штриха.');
+            return $xy;
+        }, $points);
+    }
+    $label = in_array($kind, ['line', 'stroke'], true) ? '' : text($body['text'] ?? '', 128, $kind !== 'label');
     $scale = $body['scale'] ?? 1;
     if ($kind === 'label' && ((!is_float($scale) && !is_int($scale)) || !is_finite($scale) || $scale < 0.4 || $scale > 4)) fail(422, 'Недопустимый размер подписи.');
-    return insertBoardMark($project, $folder, $kind, $at, $end, $label, $kind === 'label' ? $scale : 1);
+    return insertBoardMark($project, $folder, $kind, $at, $end, $label, $kind === 'label' ? $scale : 1, $points);
 }
 
-function insertBoardMark(int $project, ?int $folder, string $kind, array $at, ?array $end, string $label, float $scale = 1): array
+function insertBoardMark(int $project, ?int $folder, string $kind, array $at, ?array $end, string $label, float $scale = 1, ?array $points = null): array
 {
-    query('INSERT INTO board_marks(project_id,folder_id,kind,label,label_scale,x,y,end_x,end_y) VALUES(?,?,?,?,?,?,?,?,?)',
-        [$project, $folder, $kind, $label, $scale, $at['x'], $at['y'], $end['x'] ?? null, $end['y'] ?? null]);
+    query('INSERT INTO board_marks(project_id,folder_id,kind,label,label_scale,x,y,end_x,end_y,stroke_points) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        [$project, $folder, $kind, $label, $scale, $at['x'], $at['y'], $end['x'] ?? null, $end['y'] ?? null, $points === null ? null : json_encode($points, JSON_THROW_ON_ERROR)]);
     $id = (int) database()->lastInsertId();
     touchProject($project);
     return boardMarkOutput(query('SELECT * FROM board_marks WHERE id=?', [$id])->fetch());
@@ -664,7 +676,7 @@ function changeBoardMark(int $id, int $owner, ?array $body): ?array
         }
         if ($end) validateMarkGeometry($row['kind'], $at, $end);
         if (array_key_exists('text', $body)) {
-            if ($row['kind'] === 'line') fail(422, 'У линии нет подписи.');
+            if (in_array($row['kind'], ['line', 'stroke'], true)) fail(422, 'У линии нет подписи.');
             $row['label'] = text($body['text'], 128, $row['kind'] !== 'label');
         }
         if (array_key_exists('scale', $body)) {

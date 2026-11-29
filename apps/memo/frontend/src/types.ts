@@ -29,7 +29,8 @@ export interface BoardCursor {
   id: string;
   user: number;
   name: string;
-  point: { x: number; y: number };
+  email: string;
+  point: { x: number; y: number } | null;
 }
 export interface ImportedGuestProject extends Project {
   cardIds?: Record<number, number>;
@@ -71,12 +72,11 @@ export interface Card {
 }
 // Существующий тип square хранит и квадраты, и прямоугольники.
 export type SketchKind = 'line' | 'square' | 'circle';
-export interface Sketch {
-  kind: SketchKind;
+export type Sketch = {
   at: Card['coordinates'];
   end: Card['coordinates'];
   text?: string;
-}
+} & ({ kind: SketchKind } | { kind: 'stroke'; points: Card['coordinates'][] });
 export type NewBoardMark =
   { kind: 'label'; at: Card['coordinates']; text: string; scale?: number } | Sketch;
 export type BoardMark = NewBoardMark & { id: number };

@@ -67,11 +67,13 @@ export function GuestAuthDialog({
               Собирайте заметки, стройте семейное дерево, связывайте темы и находите новые идеи.
             </p>
             <div className="auth-illustration" aria-hidden="true">
-              <span>Первая идея</span>
-              <i />
-              <span>Новая связь</span>
-              <i />
-              <span>Большая картина</span>
+              <svg className="auth-connections connections" viewBox="0 0 336 142">
+                <path d="M168 58v19q0 5-5 5H61q-5 0-5 5v12" />
+                <path d="M168 58v19q0 5 5 5h102q5 0 5 5v12" />
+              </svg>
+              <div className="mind-card auth-diagram-card">Первая идея</div>
+              <div className="mind-card auth-diagram-card">Новая связь</div>
+              <div className="mind-card auth-diagram-card">Большая картина</div>
             </div>
           </section>
           <section className="auth-form">

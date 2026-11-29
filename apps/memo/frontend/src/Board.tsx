@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent } from 'react';
-import { ApiError } from './api';
+import { ApiError, resolveMediaUrl } from './api';
+import { recordImages } from './document';
 import { useWorkspaceClient } from './WorkspaceClient';
 import { BoardContextMenu } from './BoardContextMenu';
 import { BoardCursors } from './BoardCursors';
-import type { LocalBoardCursor } from './BoardCursors';
+import type { useBoardPresence } from './BoardCursors';
 import type { BoardMenuItem } from './BoardContextMenu';
 import { MarkLayer, useCanvasMarks } from './CanvasMarks';
 import type { StartShapeDrag } from './CanvasMarks';
@@ -13,7 +14,7 @@ import { CardTitleEditor, CardTitleFit } from './CardTitleEditor';
 import { linkPort, routeBoardLinks, routeConnection } from './connectionRoutes';
 import { LinkControl } from './LinkControl';
 import { IconButton } from './ui';
-import { canConnect, cardDimensions, clampCardSize } from './graph';
+import { ancestorLinks, canConnect, cardDimensions, clampCardSize } from './graph';
 import { isTextInput, markTools } from './shortcuts';
 import { readLocal, writeLocal } from './storage';
 import { TrashDialog } from './TrashDialog';
@@ -35,9 +36,11 @@ interface Props {
   links: CardLink[];
   projectId: number;
   folderId: number | null;
-  sharedPresence: boolean;
+  presence: ReturnType<typeof useBoardPresence> | null;
   drawingTool: (typeof markTools)[number]['kind'] | null;
   consumeDrawingTool: () => void;
+  reportDrawingTool: (kind: Props['drawingTool']) => void;
+  closeEditor: () => void;
   setMoveError: (message: string) => void;
   locate: (card: Card) => void;
   busy: boolean;
@@ -50,7 +53,7 @@ interface Props {
   clipboard: BoardClipboard | null;
   copy: (item: BoardClipboard) => void;
   pasteCard: (source: number, at: Card['coordinates']) => void;
-  createBlock: (kind: 'record' | 'folder', at: Card['coordinates']) => void;
+  createRecord: (at: Card['coordinates']) => void;
   open: (card: Card, editing?: boolean) => void;
   enter: (card: Card) => void;
   rename: (id: number, name: string) => Promise<Card>;
@@ -98,7 +101,6 @@ interface Drag {
   card: Card | null;
   fromCardHalo: boolean;
   rightClickTarget: Element | null;
-  title: boolean;
   selecting: boolean;
   selection: BoardSelection | null;
   pointer: number;
@@ -203,9 +205,11 @@ export function Board({
   links,
   projectId,
   folderId,
-  sharedPresence,
+  presence,
   drawingTool,
   consumeDrawingTool,
+  reportDrawingTool,
+  closeEditor,
   setMoveError,
   locate,
   busy,
@@ -218,7 +222,7 @@ export function Board({
   clipboard,
   copy,
   pasteCard,
-  createBlock,
+  createRecord,
   open,
   enter,
   rename,
@@ -277,7 +281,6 @@ export function Board({
     | null
   >(null);
   const root = useRef<HTMLElement>(null);
-  const participantPointer = useRef<LocalBoardCursor>(null);
   const viewport = useRef<{
     width: number;
     height: number;
@@ -289,10 +292,7 @@ export function Board({
   const nearbyControlOwner = useRef<Element | null>(null);
   const mousePosition = useRef<MenuPosition | null>(null);
   const handledRightPress = useRef(false);
-  // Счётчик кликов учитываем только после отпускания мыши без перетаскивания.
-  const mouseClick = useRef<{ id: number; title: boolean } | null>(null);
-  const previousBodyClick = useRef<number | null>(null);
-  const centerAfterClick = useRef(0);
+  const canvasPress = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const appliedFocus = useRef<BoardFocus | null>(null);
   const modifierSelectionHandled = useRef(false);
   const markPointer = useRef<number | null>(null);
@@ -308,6 +308,10 @@ export function Board({
   const suppressLinkClick = useRef(false);
   const linkFocus = useRef<HTMLElement | SVGElement | null>(null);
   const marks = useCanvasMarks(projectId, folderId);
+  useEffect(() => {
+    reportDrawingTool(marks.tool);
+    return () => reportDrawingTool(null);
+  }, [marks.tool, reportDrawingTool]);
   const onThisBoard = (card: Card) =>
     card.project === projectId && (card.folder ?? null) === folderId;
   const highlightCard = (id: number) => {
@@ -319,7 +323,7 @@ export function Board({
     highlightCard(card.id);
     centerCard(card);
     if (card.kind === 'folder') enter(card);
-    else open(card);
+    else open(card, true);
   };
   const saveTitle = async (id: number, name: string) => {
     const renamed = await rename(id, name);
@@ -344,7 +348,6 @@ export function Board({
       y: board.clientHeight / 2 - cy * current.scale,
     }));
   };
-  useEffect(() => () => window.clearTimeout(centerAfterClick.current), []);
   const neededReferences = useMemo(() => {
     const localIds = new Set(cards.map((card) => card.id));
     const linked = links
@@ -423,7 +426,8 @@ export function Board({
     };
   }, [referenceKey, referenceRevision]);
   const selection = visible.some((card) => card.id === selectedId) ? selectedId : null;
-  const related = (link: CardLink) => link.source === selection || link.target === selection;
+  const ancestors = useMemo(() => ancestorLinks(links, selection), [links, selection]);
+  const related = (link: CardLink) => ancestors.has(link) || link.source === selection;
   const neighbors = new Set(
     routedLinks.flatMap(({ link }) => (related(link) ? [link.source, link.target] : [])),
   );
@@ -506,7 +510,6 @@ export function Board({
       if (!before?.width || !before.height || (before.width === width && before.height === height))
         return;
       if (before.sidebarWidth !== sidebarWidth && before.editingCardId === editingCardId) {
-        window.clearTimeout(centerAfterClick.current);
         return;
       }
       const anchor = allCards.find((card) => card.id === (editingCardId ?? before.editingCardId));
@@ -549,7 +552,6 @@ export function Board({
     if (!element) return;
     const wheel = (event: WheelEvent) => {
       if (busy) return;
-      window.clearTimeout(centerAfterClick.current);
       event.preventDefault();
       setCamera((current) => {
         if (!event.ctrlKey && !event.metaKey)
@@ -665,7 +667,15 @@ export function Board({
               },
             ]
           : []),
-        { label: 'Копировать', icon: 'copy', action: () => copy({ cardId: card.id }) },
+        ...(card.kind === 'folder'
+          ? []
+          : [
+              {
+                label: 'Копировать',
+                icon: 'copy' as const,
+                action: () => copy({ cardId: card.id }),
+              },
+            ]),
         {
           label: 'Удалить',
           icon: 'trash',
@@ -678,22 +688,26 @@ export function Board({
       const { id, ...mark } = target.mark;
       const hasCaption = mark.kind === 'square' || mark.kind === 'circle';
       return [
-        {
-          label: hasCaption
-            ? mark.text
-              ? 'Изменить подпись'
-              : 'Добавить подпись'
-            : 'Редактировать',
-          icon: 'pencil',
-          disabled: marks.locked,
-          action: () => {
-            cancelLink();
-            marks.cancel();
-            setGroup(emptySelection);
-            setSelectedId(null);
-            marks.choose(target.mark);
-          },
-        },
+        ...(mark.kind === 'stroke'
+          ? []
+          : [
+              {
+                label: hasCaption
+                  ? mark.text
+                    ? 'Изменить подпись'
+                    : 'Добавить подпись'
+                  : 'Редактировать',
+                icon: 'pencil' as const,
+                disabled: marks.locked,
+                action: () => {
+                  cancelLink();
+                  marks.cancel();
+                  setGroup(emptySelection);
+                  setSelectedId(null);
+                  marks.choose(target.mark);
+                },
+              },
+            ]),
         { label: 'Копировать', icon: 'copy', action: () => copy({ mark }) },
         {
           label: 'Удалить',
@@ -716,8 +730,7 @@ export function Board({
           else void marks.store(markAt(clipboard.mark, at));
         },
       },
-      { label: 'Создать запись', icon: 'record', action: () => createBlock('record', at) },
-      { label: 'Создать папку', icon: 'folder', action: () => createBlock('folder', at) },
+      { label: 'Создать запись', icon: 'record', action: () => createRecord(at) },
       ...markTools.map(({ kind, icon, label }) => ({
         label,
         icon,
@@ -833,7 +846,6 @@ export function Board({
       card,
       fromCardHalo,
       rightClickTarget,
-      title: !!card && event.target instanceof Element && !!event.target.closest('.card-title'),
       selecting,
       selection,
       pointer: event.pointerId,
@@ -1152,12 +1164,7 @@ export function Board({
       if (cancelled) return;
       if (!moved) {
         if (current.card) {
-          if (current.fromCardHalo) {
-            highlightCard(current.card.id);
-            centerCard(current.card);
-          } else if (event.pointerType === 'mouse')
-            mouseClick.current = { id: current.card.id, title: current.title };
-          else if (!current.selection) selectCard(current.card);
+          if (!current.fromCardHalo) selectCard(current.card);
         } else if (!current.selection) {
           marks.cancel();
           setSelectedId(null);
@@ -1213,7 +1220,6 @@ export function Board({
   };
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
-      window.clearTimeout(centerAfterClick.current);
       if (
         busy ||
         keyboardDisabled ||
@@ -1374,7 +1380,16 @@ export function Board({
         }
       }}
       onClickCapture={(event) => {
-        if (!mouseClick.current || mouseClick.current.title) previousBodyClick.current = null;
+        const press = canvasPress.current;
+        canvasPress.current = null;
+        if (
+          event.button === 0 &&
+          !press?.moved &&
+          event.target instanceof Element &&
+          (!event.target.closest('.mind-card, .board-context-menu') ||
+            event.target.closest('.card-actions'))
+        )
+          closeEditor();
         if (
           (event.ctrlKey || event.metaKey) &&
           event.target instanceof Element &&
@@ -1408,8 +1423,8 @@ export function Board({
           event.preventDefault();
       }}
       onPointerDownCapture={(event) => {
-        window.clearTimeout(centerAfterClick.current);
-        mouseClick.current = null;
+        canvasPress.current =
+          event.button === 0 ? { x: event.clientX, y: event.clientY, moved: false } : null;
         modifierSelectionHandled.current = false;
         handledRightPress.current = false;
         if (
@@ -1478,33 +1493,33 @@ export function Board({
         const cardId = owner?.getAttribute('data-card-id');
         start(event, cardId ? (visible.find((card) => card.id === Number(cardId)) ?? null) : null);
       }}
+      onPointerMoveCapture={(event) => {
+        const current = canvasPress.current;
+        if (current)
+          current.moved ||=
+            Math.abs(event.clientX - current.x) + Math.abs(event.clientY - current.y) > 5;
+      }}
       onPointerMove={(event) => {
-        if (sharedPresence)
-          participantPointer.current = { point: worldPoint(event), movedAt: performance.now() };
+        if (presence)
+          presence.pointer.current = { point: worldPoint(event), movedAt: performance.now() };
         move(event);
       }}
       onPointerLeave={() => {
-        participantPointer.current = null;
+        if (presence) presence.pointer.current = null;
         mousePosition.current = null;
         showNearbyControls(null);
       }}
       onPointerUp={(event) => {
-        if (event.pointerType === 'touch') participantPointer.current = null;
+        if (presence && event.pointerType === 'touch') presence.pointer.current = null;
         void end(event);
       }}
       onPointerCancel={(event) => {
-        participantPointer.current = null;
+        canvasPress.current = null;
+        if (presence) presence.pointer.current = null;
         void end(event, true);
       }}
     >
-      {sharedPresence && (
-        <BoardCursors
-          project={projectId}
-          folder={folderId}
-          pointer={participantPointer}
-          camera={camera}
-        />
-      )}
+      {presence && <BoardCursors peers={presence.peers} camera={camera} />}
       {contextMenu && (
         <BoardContextMenu
           x={contextMenu.clientX}
@@ -1614,6 +1629,7 @@ export function Board({
           const connected = source !== null && target === card.id;
           const local = onThisBoard(card);
           const isFolder = card.kind === 'folder';
+          const images = isFolder ? [] : recordImages(card);
           const grouped = highlightedGroup.cards.includes(card.id);
           const cardSize = size(card);
           const style = {
@@ -1627,33 +1643,26 @@ export function Board({
               key={card.id}
               data-card-id={card.id}
               data-card-kind={card.kind}
+              data-has-images={images.length > 0 || undefined}
               data-actions-dismissed={dismissedCardActions === card.id || undefined}
               className={`mind-card ${local ? '' : 'reference-card'} ${connected ? (validTarget(source ?? card.id, card.id) ? 'valid-target' : 'invalid-target') : ''} ${grouped ? 'grouped-card' : selection === card.id ? 'focused-card' : neighbors.has(card.id) ? 'related-card' : ''} ${dropFolder?.id === card.id ? (dropFolder.allowed ? 'folder-drop-target' : 'folder-drop-rejected') : ''} ${temporary[card.id] ? 'dragging-card' : ''}`}
               style={style}
               onPointerDown={(event) => start(event, card)}
-              onClick={(event) => {
-                const click = mouseClick.current;
-                if (!event.detail || click?.id !== card.id) return;
-                mouseClick.current = null;
-                if (busy || source !== null || marks.tool) return;
-                if (click.title) {
-                  highlightCard(card.id);
-                  setTitleEdit({ id: card.id });
-                } else {
-                  const doubleClick = event.detail === 2 && previousBodyClick.current === card.id;
-                  previousBodyClick.current = card.id;
-                  if (doubleClick) selectCard(card);
-                  else if (!grouped) {
-                    highlightCard(card.id);
-                    event.currentTarget.querySelector<HTMLButtonElement>('.card-title')?.focus({
-                      preventScroll: true,
-                    });
-                    // Карточка остаётся под указателем до второго клика.
-                    centerAfterClick.current = window.setTimeout(() => centerCard(card), 500);
-                  }
-                }
-              }}
             >
+              {images.length > 0 && (
+                <div className="card-image-background" aria-hidden="true">
+                  {images.map((url, index) => (
+                    <img
+                      key={index}
+                      src={resolveMediaUrl(url)}
+                      alt=""
+                      draggable={false}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                  ))}
+                </div>
+              )}
               {titleEdit?.id === card.id ? (
                 <CardTitleEditor
                   card={card}
@@ -1759,30 +1768,11 @@ export function Board({
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => event.stopPropagation()}
               >
-                <div className="card-actions-above">
-                  <IconButton
-                    icon={isFolder ? 'folder' : 'pencil'}
-                    iconSize={22.5}
-                    label={
-                      isFolder ? `Открыть папку: ${card.name}` : `Открыть карточку: ${card.name}`
-                    }
-                    disabled={busy || source !== null || !!marks.tool}
-                    onClick={() => selectCard(card)}
-                  />
-                  <IconButton
-                    className="canvas-trash card-trash"
-                    icon="trash"
-                    iconSize={22.5}
-                    label={`Удалить: ${card.name}`}
-                    disabled={busy}
-                    onClick={() => setTrashCandidate(card)}
-                  />
-                </div>
                 <div className="card-actions-below">
                   <IconButton
                     className="card-action link-output"
                     icon={local ? 'plus' : 'board'}
-                    iconSize={27}
+                    iconSize={20}
                     label={
                       local
                         ? `Добавить потомка к ${card.name}`
@@ -1816,7 +1806,7 @@ export function Board({
         <div className="board-empty">
           <span>✧</span>
           <h2>Здесь пока пусто</h2>
-          <p>Добавьте запись или папку.</p>
+          <p>Добавьте запись.</p>
         </div>
       )}
       <div className="zoom-controls" onPointerDown={(event) => event.stopPropagation()}>

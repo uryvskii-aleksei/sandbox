@@ -5,6 +5,7 @@ import { Board } from './Board';
 import { BoardContextMenu } from './BoardContextMenu';
 import type { BoardMenuItem } from './BoardContextMenu';
 import type { BoardFocus } from './Board';
+import { BoardParticipants, useBoardPresence } from './BoardCursors';
 import { CardEditor } from './CardEditor';
 import { GuestAuthDialog } from './GuestAuthDialog';
 import { createGuestWorkspace, guestProjectId } from './guestWorkspace';
@@ -15,7 +16,7 @@ import { ProjectInviteDialog } from './ProjectInviteDialog';
 import { childPosition, excerpt } from './graph';
 import { parseRoute, routeUrl } from './routes';
 import type { EntityRef, Route } from './routes';
-import { isTextInput, markTools, shortcutHelp } from './shortcuts';
+import { isTextInput, markTools, shortcutHelp, toolbarTools } from './shortcuts';
 import {
   clearGuestStorage,
   draftKey,
@@ -42,8 +43,6 @@ import type {
 import { Button, ConfirmDialog, Icon, IconButton, Popover, Toast } from './ui';
 import { WorkspaceClient } from './WorkspaceClient';
 import type { WorkspaceDataClient } from './WorkspaceClient';
-
-type BlockKind = 'record' | 'folder';
 
 const panelKey = 'memo:panels';
 function panelPreferences() {
@@ -304,6 +303,7 @@ export function App() {
   const [loaded, setLoaded] = useState(false);
   const [loadedKey, setLoadedKey] = useState('');
   const [editing, setEditing] = useState<Card | null>(null);
+  const canLeaveEditor = useRef<(() => boolean) | null>(null);
   const [openForEditing, setOpenForEditing] = useState(false);
   const [projectNameEdit, setProjectNameEdit] = useState<{ project?: Project } | null>(null);
   const createAttempt = useRef<{ name: string; requestId: string } | null>(null);
@@ -322,9 +322,9 @@ export function App() {
   const [revision, setRevision] = useState(0);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
-  const pendingBlock = useRef<
-    Partial<Record<BlockKind, { requestId: string; coordinates?: Card['coordinates'] }>>
-  >({});
+  const pendingRecord = useRef<{ requestId: string; coordinates?: Card['coordinates'] } | null>(
+    null,
+  );
   const [boardClipboard, setBoardClipboard] = useState<BoardClipboard | null>(null);
   const pendingPaste = useRef<{ requestId: string; coordinates: Card['coordinates'] } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ project: Project } | { draft: Card } | null>(
@@ -340,17 +340,11 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(() => currentRoute().view === 'search');
   const shortcutsButton = useRef<HTMLButtonElement>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [boardAddOpen, setBoardAddOpen] = useState(false);
-  const boardAddButton = useRef<HTMLButtonElement>(null);
   const [drawingTool, setDrawingTool] = useState<(typeof markTools)[number]['kind'] | null>(null);
+  const [activeDrawingTool, setActiveDrawingTool] = useState<typeof drawingTool>(null);
   const draw = (kind: NonNullable<typeof drawingTool>) => {
     setViewMode('board');
     setDrawingTool(kind);
-  };
-  const chooseAddAction = (action: () => void) => {
-    boardAddButton.current?.focus();
-    setBoardAddOpen(false);
-    action();
   };
   const [panels, setPanels] = useState(panelPreferences);
   useEffect(() => {
@@ -373,6 +367,10 @@ export function App() {
   const folder = currentBoard?.folder ?? null;
   const active = projects.find((project) => project.id === selected) ?? currentBoard?.project;
   const canInvite = !guestMode && active && !active.inbox;
+  const presence = useBoardPresence(canInvite ? active.id : null, folder);
+  useEffect(() => {
+    if (viewMode !== 'board') presence.pointer.current = null;
+  }, [viewMode, presence.pointer]);
   const trail = currentBoard ? folderTrail(currentBoard.folders, folder) : [];
   const activeFolder = trail.at(-1);
   const boardRoute: Route | null = currentBoard
@@ -453,7 +451,7 @@ export function App() {
   }, [user, revision]);
   useEffect(() => {
     setShortcutsOpen(false);
-    pendingBlock.current = {};
+    pendingRecord.current = null;
     pendingPaste.current = null;
   }, [route.view, projectRef, folderRef, recordRoute]);
   useEffect(() => {
@@ -551,7 +549,6 @@ export function App() {
       if (guestMode) return;
       if (editing) document.getElementById('close-editor')?.click();
       setRoute(currentRoute());
-      setBoardAddOpen(false);
       setDrawingTool(null);
       setFocus(null);
       setMoveError('');
@@ -560,10 +557,10 @@ export function App() {
     return () => window.removeEventListener('popstate', update);
   }, [editing, guestMode]);
   const navigate = (next: Route, focus: number | null = null) => {
-    if (editing) document.getElementById('close-editor')?.click();
+    if (canLeaveEditor.current?.() === false) return;
+    setEditing(null);
     if (!guestMode) history.pushState(null, '', urlFor(next));
     setRoute(next);
-    setBoardAddOpen(false);
     setDrawingTool(null);
     setFocus(focus === null ? null : { id: focus, center: true });
     setError('');
@@ -631,8 +628,7 @@ export function App() {
       if (edit) document.querySelector<HTMLButtonElement>('[data-edit-record]')?.click();
       return;
     }
-    const closeButton = document.getElementById('close-editor');
-    if (closeButton instanceof HTMLButtonElement && closeButton.disabled) return;
+    if (canLeaveEditor.current?.() === false) return;
     run(async () => {
       const result = await workspaceApi.visit(id);
       replaceCard(result);
@@ -903,22 +899,21 @@ export function App() {
     setSearchOpen(false);
     requestAnimationFrame(() => searchButton.current?.focus());
   };
-  const createBlock = (kind: BlockKind, coordinates?: Card['coordinates']) => {
+  const createRecord = (coordinates?: Card['coordinates'], onBoard = viewMode === 'board') => {
     if (!active || busy || !loaded || loadedKey !== loadKey) return;
-    const pending = pendingBlock.current;
-    const operation = pending[kind] ?? { requestId: crypto.randomUUID(), coordinates };
-    pending[kind] = operation;
+    const operation = pendingRecord.current ?? { requestId: crypto.randomUUID(), coordinates };
+    pendingRecord.current = operation;
     setShortcutsOpen(false);
     run(async () => {
       const created = await workspaceApi.capture({
         ...operation,
         project: active.id,
         folder: folder ?? undefined,
-        kind,
+        kind: 'record',
         content: [],
       });
-      delete pending[kind];
-      if (viewMode === 'board') setFocus({ id: created.id, center: false, editTitle: true });
+      if (pendingRecord.current === operation) pendingRecord.current = null;
+      if (onBoard) setFocus({ id: created.id, center: false, editTitle: true });
       refresh();
     });
   };
@@ -971,22 +966,16 @@ export function App() {
         event.preventDefault();
         setSearchOpen(false);
         setShortcutsOpen(false);
-        setBoardAddOpen(false);
         draw(tool.kind);
       } else if (event.shiftKey && event.code === 'KeyH') {
         event.preventDefault();
         setSearchOpen(false);
         setShortcutsOpen(true);
         shortcutsButton.current?.focus();
-      } else if (
-        event.shiftKey &&
-        workspaceView &&
-        (event.code === 'KeyN' || event.code === 'KeyF')
-      ) {
+      } else if (event.shiftKey && workspaceView && event.code === 'KeyN') {
         event.preventDefault();
         setShortcutsOpen(false);
-        setBoardAddOpen(false);
-        createBlock(event.code === 'KeyN' ? 'record' : 'folder');
+        createRecord();
       } else if (
         event.shiftKey &&
         workspaceView &&
@@ -1436,60 +1425,30 @@ export function App() {
           </header>
           <div className="project-toolbar">
             {active && (
-              <div className="board-add">
-                <Button
-                  ref={boardAddButton}
-                  className="add-button"
-                  variant="primary"
-                  icon="plus"
-                  aria-label="Добавить на полотно"
+              <div className="board-tools" role="group" aria-label="Инструменты полотна">
+                <IconButton
+                  icon="record"
+                  label="Добавить запись"
+                  tooltip="Запись · Alt+Shift+N"
+                  aria-keyshortcuts="Alt+Shift+N"
                   disabled={busy || !loaded || loadedKey !== loadKey}
-                  aria-expanded={boardAddOpen}
-                  aria-controls={boardAddOpen ? 'board-add-actions' : undefined}
-                  onClick={() => setBoardAddOpen((open) => !open)}
-                >
-                  Добавить
-                </Button>
-                {boardAddOpen && (
-                  <Popover
-                    id="board-add-actions"
-                    className="board-add-popover"
-                    role="region"
-                    aria-label="Добавить на полотно"
-                    trigger={boardAddButton}
-                    onDismiss={() => setBoardAddOpen(false)}
-                  >
-                    {(
-                      [
-                        { icon: 'record', label: 'Запись', key: 'N' },
-                        { icon: 'folder', label: 'Папка', key: 'F' },
-                      ] as const
-                    ).map(({ icon, label, key }) => (
-                      <Button
-                        key={icon}
-                        variant="text"
-                        icon={icon}
-                        aria-keyshortcuts={`Alt+Shift+${key}`}
-                        onClick={() => chooseAddAction(() => createBlock(icon))}
-                      >
-                        <span>{label}</span>
-                        <kbd aria-hidden="true">Alt + Shift + {key}</kbd>
-                      </Button>
-                    ))}
-                    {markTools.map(({ icon, shortLabel, key, kind }) => (
-                      <Button
-                        key={kind}
-                        variant="text"
-                        icon={icon}
-                        aria-keyshortcuts={`Alt+Shift+${key}`}
-                        onClick={() => chooseAddAction(() => draw(kind))}
-                      >
-                        <span>{shortLabel}</span>
-                        <kbd aria-hidden="true">Alt + Shift + {key}</kbd>
-                      </Button>
-                    ))}
-                  </Popover>
-                )}
+                  onClick={() => {
+                    setViewMode('board');
+                    createRecord(undefined, true);
+                  }}
+                />
+                {toolbarTools.map(({ icon, label, key, kind }) => (
+                  <IconButton
+                    key={kind}
+                    icon={icon}
+                    label={label}
+                    tooltip={label + ' · Alt+Shift+' + key}
+                    aria-keyshortcuts={`Alt+Shift+${key}`}
+                    aria-pressed={viewMode === 'board' && activeDrawingTool === kind}
+                    disabled={busy || !loaded || loadedKey !== loadKey}
+                    onClick={() => draw(kind)}
+                  />
+                ))}
               </div>
             )}
             {active && (
@@ -1513,18 +1472,21 @@ export function App() {
               </div>
             )}
             {active && canInvite && (
-              <Button
-                ref={projectInviteButton}
-                className="project-invite-button"
-                variant="primary"
-                icon="invite"
-                iconSize={20}
-                aria-label="Пригласить в проект"
-                data-tooltip="Пригласить в проект"
-                aria-haspopup="dialog"
-                disabled={busy}
-                onClick={() => openProjectInvite(active, projectInviteButton.current)}
-              />
+              <div className="project-collaboration">
+                <BoardParticipants key={active.id} user={user} peers={presence.peers} />
+                <Button
+                  ref={projectInviteButton}
+                  className="project-invite-button"
+                  variant="primary"
+                  icon="invite"
+                  iconSize={20}
+                  aria-label="Пригласить в проект"
+                  data-tooltip="Пригласить в проект"
+                  aria-haspopup="dialog"
+                  disabled={busy}
+                  onClick={() => openProjectInvite(active, projectInviteButton.current)}
+                />
+              </div>
             )}
           </div>
           {toasts}
@@ -1561,8 +1523,9 @@ export function App() {
                 links={links}
                 projectId={selected ?? 0}
                 folderId={folder}
-                sharedPresence={!guestMode && active !== undefined && !active.inbox}
+                presence={canInvite ? presence : null}
                 drawingTool={drawingTool}
+                reportDrawingTool={setActiveDrawingTool}
                 consumeDrawingTool={() => setDrawingTool(null)}
                 setMoveError={setMoveError}
                 locate={locate}
@@ -1581,6 +1544,9 @@ export function App() {
                   setFocus((current) => (current === opened ? null : current))
                 }
                 editingCardId={editing?.id ?? null}
+                closeEditor={() => {
+                  if (canLeaveEditor.current?.() !== false) setEditing(null);
+                }}
                 sidebarWidth={sidebarWidth}
                 clipboard={boardClipboard}
                 copy={(item) => {
@@ -1588,7 +1554,7 @@ export function App() {
                   setBoardClipboard(item);
                 }}
                 pasteCard={pasteCard}
-                createBlock={createBlock}
+                createRecord={createRecord}
                 open={(card, edit) => openId(card.id, edit)}
                 enter={(card) => enterFolder(card.publicId ?? card.id, card.project)}
                 rename={renameCard}
@@ -1793,6 +1759,7 @@ export function App() {
               userId={user.id}
               initiallyEditing={openForEditing}
               close={() => setEditing(null)}
+              leaveGuard={canLeaveEditor}
               saved={replaceCard}
               deleted={(card) => {
                 setEditing(null);

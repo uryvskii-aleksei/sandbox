@@ -89,7 +89,7 @@ function checkedDocumentNode(mixed $node, array $allowed, int $depth, array &$in
     if (!is_array($node) || $depth > 16 || !in_array($node['type'] ?? null, $allowed, true)) fail(422, 'Недопустимый блок документа.');
     $type = $node['type'];
     $result = ['type' => $type];
-    $blocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'memoMedia'];
+    $blocks = ['paragraph', 'heading', 'bulletList', 'orderedList', 'memoMedia', 'memoLink', 'memoDate', 'memoPopover'];
     $children = match ($type) {
         'doc' => [...$blocks, 'memoSection'],
         'memoSection' => $blocks,
@@ -135,12 +135,33 @@ function checkedDocumentNode(mixed $node, array $allowed, int $depth, array &$in
     }
     if ($type === 'memoMedia') {
         $media = $node['attrs']['kind'] ?? null;
-        if (!in_array($media, ['image', 'video', 'audio'], true)) fail(422, 'Недопустимый вид вложения.');
+        if (!in_array($media, ['image', 'video', 'audio', 'file'], true)) fail(422, 'Недопустимый вид вложения.');
         $src = text($node['attrs']['src'] ?? '', 4096);
-        fieldValue([$src], $media);
+        if ($media === 'file') {
+            if (!preg_match('~^/(?:[a-zA-Z0-9_-]+/)*api/media/[a-f0-9]{32}$~D', $src)) fail(422, 'Загрузите файл.');
+        } else fieldValue([$src], $media);
         $title = text($node['attrs']['title'] ?? '', 128, true);
         array_push($index, $title, $src);
         $result['attrs'] = ['kind' => $media, 'src' => $src, 'title' => $title];
+    }
+    if ($type === 'memoLink') {
+        $href = text($node['attrs']['href'] ?? '', 4096);
+        fieldValue([$href], 'url');
+        $result['attrs'] = ['href' => $href];
+        $index[] = $href;
+    }
+    if ($type === 'memoDate') {
+        $value = text($node['attrs']['value'] ?? '', 10);
+        fieldValue([$value], 'date');
+        [$year, $month, $day] = array_map('intval', explode('-', $value));
+        if (!checkdate($month, $day, $year)) fail(422, 'Некорректная дата.');
+        $result['attrs'] = ['value' => $value];
+        $index[] = $value;
+    }
+    if ($type === 'memoPopover') {
+        $value = text($node['attrs']['value'] ?? '', 10000);
+        $result['attrs'] = ['value' => $value];
+        $index[] = $value;
     }
     $content = $node['content'] ?? [];
     if (!is_array($content) || !array_is_list($content) || count($content) > 5000 || ($content && !$children)) fail(422, 'Недопустимое содержимое документа.');

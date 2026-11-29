@@ -39,6 +39,8 @@ import type {
 
 export type BoardFocus = { id: number; center: boolean; editTitle?: boolean; keepCamera?: boolean };
 type TitleEdit = { id: number; initialText?: string; selectText?: boolean };
+type TrashRequest =
+  { card: Card } | { link: CardLink } | { selection: BoardSelection; requestId: string };
 
 interface Props {
   cards: Card[];
@@ -248,14 +250,10 @@ export function Board({
   );
   const [temporary, setTemporary] = useState<Record<number, Card['coordinates']>>({});
   const [resizePreview, setResizePreview] = useState<(Bounds & { id: number }) | null>(null);
-  const [trashCandidate, setTrashCandidate] = useState<Card | null>(null);
   const [marquee, setMarquee] = useState<{ rect: DOMRect; selection: BoardSelection } | null>(null);
   const [groupOffset, setGroupOffset] = useState<Card['coordinates'] | null>(null);
   const [group, setGroup] = useState<BoardSelection>(emptySelection);
-  const [trashGroup, setTrashGroup] = useState<{
-    selection: BoardSelection;
-    requestId: string;
-  } | null>(null);
+  const [trash, setTrash] = useState<TrashRequest | null>(null);
   const [trashError, setTrashError] = useState('');
   const [trashHovered, setTrashHovered] = useState(false);
   const [source, setSource] = useState<number | null>(null);
@@ -285,13 +283,7 @@ export function Board({
   >(null);
   const root = useRef<HTMLElement>(null);
   const recordPreview = useRef<HTMLDivElement>(null);
-  const previewEnabled =
-    tool === 'record' &&
-    !busy &&
-    !keyboardDisabled &&
-    !contextMenu &&
-    !trashCandidate &&
-    !trashGroup;
+  const previewEnabled = tool === 'record' && !busy && !keyboardDisabled && !contextMenu && !trash;
   const trashButton = useRef<HTMLButtonElement>(null);
   const viewport = useRef<{
     width: number;
@@ -639,10 +631,12 @@ export function Board({
       canConnect(available, from, to)
     );
   };
-  const confirmGroup = (selection: BoardSelection) => {
+  const requestTrash = (target: TrashRequest) => {
     setTrashError('');
-    setTrashGroup({ selection, requestId: crypto.randomUUID() });
+    setTrash(target);
   };
+  const confirmGroup = (selection: BoardSelection) =>
+    requestTrash({ selection, requestId: crypto.randomUUID() });
   useLayoutEffect(() => {
     if (canvasPress.current) canvasPress.current.moved = true;
     if (tool || markPointer.current !== null) {
@@ -661,7 +655,7 @@ export function Board({
   };
   const showMenu = (element: Element, position: MenuPosition) => {
     const board = root.current;
-    if (!board || busy || trashCandidate || trashGroup) return false;
+    if (!board || busy || trash) return false;
     if (element.closest(nativeContextTargets)) return false;
     const cardId = Number(element.closest('[data-card-id]')?.getAttribute('data-card-id'));
     const markId = Number(element.closest('[data-menu-mark]')?.getAttribute('data-menu-mark'));
@@ -702,7 +696,7 @@ export function Board({
           label: 'Удалить',
           icon: 'trash',
           danger: true,
-          action: () => setTrashCandidate(card),
+          action: () => requestTrash({ card }),
         },
       ];
     }
@@ -1218,13 +1212,29 @@ export function Board({
     setReferences(next);
     setExternal((items) => items.filter((item) => item.id !== card.id));
   };
+  const confirmTrash = async () => {
+    if (!trash || busy) return;
+    setTrashError('');
+    try {
+      if ('card' in trash) await trashFromCanvas(trash.card);
+      else if ('link' in trash) await disconnect(trash.link);
+      else {
+        await removeSelection(trash.selection, trash.requestId);
+        setGroup(emptySelection);
+      }
+      setTrash(null);
+    } catch (reason) {
+      setTrashError(
+        reason instanceof Error ? reason.message : 'Не удалось удалить выбранные элементы.',
+      );
+    }
+  };
   useEffect(() => {
     const keyboard = (event: KeyboardEvent) => {
       if (
         busy ||
         keyboardDisabled ||
-        trashCandidate ||
-        trashGroup ||
+        trash ||
         event.defaultPrevented ||
         event.isComposing ||
         (event.target instanceof Element && !!event.target.closest('dialog[open]'))
@@ -1265,7 +1275,7 @@ export function Board({
         event.preventDefault();
         if (group.cards.length || group.marks.length) confirmGroup(group);
         else if (marks.selected !== null) confirmGroup({ cards: [], marks: [marks.selected] });
-        else if (card) setTrashCandidate(card);
+        else if (card) requestTrash({ card });
       } else if (!event.repeat && !event.shiftKey && card && !tool && !marks.draft) {
         if (event.code === 'KeyE') {
           event.preventDefault();
@@ -1559,6 +1569,7 @@ export function Board({
         className="board-trash"
         icon="trash"
         label="Переместить выбранные записи в корзину"
+        aria-haspopup="dialog"
         data-drop-active={trashHovered || undefined}
         disabled={busy || source !== null || !!tool || !trashableCards.length}
         onPointerDown={(event) => event.stopPropagation()}
@@ -1617,6 +1628,7 @@ export function Board({
           group={highlightedGroup.marks}
           offset={groupOffset}
           shapeDragRef={startShapeDrag}
+          requestRemove={(id) => confirmGroup({ cards: [], marks: [id] })}
         />
         <svg className="connections" width="1" height="1" aria-hidden="true">
           {routedLinks.map(({ link, key, d, start, end }) => {
@@ -1665,7 +1677,7 @@ export function Board({
             busy={busy}
             style={{ left: center.x, top: center.y }}
             save={(item, label) => connect(item.source, item.target, label)}
-            remove={disconnect}
+            requestRemove={(link) => requestTrash({ link })}
             reassign={(moving) => selectReconnection(link, moving)}
           />
         ))}
@@ -1890,38 +1902,13 @@ export function Board({
             ? `Выделено элементов: ${group.cards.length + group.marks.length}`
             : notice)}
       </span>
-      {trashCandidate && (
+      {trash && (
         <TrashDialog
-          card={trashCandidate}
-          busy={busy}
-          cancel={() => setTrashCandidate(null)}
-          confirm={() =>
-            void trashFromCanvas(trashCandidate)
-              .catch(() => setNotice('Не удалось переместить элемент в корзину.'))
-              .finally(() => setTrashCandidate(null))
-          }
-        />
-      )}
-      {trashGroup && (
-        <TrashDialog
-          selection={trashGroup.selection}
+          target={trash}
           error={trashError}
           busy={busy}
-          cancel={() => setTrashGroup(null)}
-          confirm={() =>
-            void removeSelection(trashGroup.selection, trashGroup.requestId)
-              .then(() => {
-                setGroup(emptySelection);
-                setTrashGroup(null);
-              })
-              .catch((reason: unknown) =>
-                setTrashError(
-                  reason instanceof Error
-                    ? reason.message
-                    : 'Не удалось удалить выбранные элементы.',
-                ),
-              )
-          }
+          cancel={() => setTrash(null)}
+          confirm={() => void confirmTrash()}
         />
       )}
     </section>

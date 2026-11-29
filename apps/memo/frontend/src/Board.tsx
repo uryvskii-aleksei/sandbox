@@ -83,6 +83,7 @@ const minScale = 0.1;
 const maxScale = 2;
 const zoomStep = defaultScale / 10;
 const newCardSize = { width: cardWidth, height: cardHeight };
+const newCardCenter = { x: newCardSize.width / 2, y: newCardSize.height / 2 };
 
 const resizeEdges = [
   'top',
@@ -612,12 +613,12 @@ export function Board({
     linkPress.current = null;
     setReconnecting(null);
   };
-  const worldPoint = (event: MenuPosition) => {
+  const worldPoint = (event: MenuPosition, offset?: Card['coordinates']) => {
     const rect = root.current?.getBoundingClientRect();
     const clamp = (value: number) => Math.max(-coordinateLimit, Math.min(coordinateLimit, value));
     return {
-      x: clamp((event.clientX - (rect?.left ?? 0) - camera.x) / camera.scale),
-      y: clamp((event.clientY - (rect?.top ?? 0) - camera.y) / camera.scale),
+      x: clamp((event.clientX - (rect?.left ?? 0) - camera.x) / camera.scale - (offset?.x ?? 0)),
+      y: clamp((event.clientY - (rect?.top ?? 0) - camera.y) / camera.scale - (offset?.y ?? 0)),
     };
   };
   const pair = (anchor: number, candidate: number) =>
@@ -1007,7 +1008,7 @@ export function Board({
     const preview = recordPreview.current;
     if (!preview) return;
     if (position) {
-      const { x, y } = worldPoint(position);
+      const { x, y } = worldPoint(position, newCardCenter);
       preview.style.transform = `translate(${x}px, ${y}px)`;
     }
     preview.style.visibility = position ? 'visible' : 'hidden';
@@ -1395,7 +1396,8 @@ export function Board({
             event.target === event.currentTarget
           ) {
             keepCameraOnEditorClose.current = editingCardId !== null;
-            if (closeEditor() || editingCardId === null) createRecord(worldPoint(event));
+            if (closeEditor() || editingCardId === null)
+              createRecord(worldPoint(event, newCardCenter));
             else keepCameraOnEditorClose.current = false;
           }
           return;

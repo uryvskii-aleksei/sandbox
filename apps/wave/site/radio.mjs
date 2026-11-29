@@ -1,6 +1,6 @@
 import { setupAccount } from './account.mjs?v=8';
 import { setupEmbedPlayer } from './embed-player.mjs?v=6';
-import { setupLibrary, sharedWaveKey } from './library.mjs?v=2';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=3';
 import { playbackSignal, watchedReplay, watchedSeconds } from './playback.mjs?v=1';
 import { pickClip } from './selection.mjs?v=7';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=4';

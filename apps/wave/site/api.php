@@ -353,7 +353,11 @@ function rate(PDO $db, array $body, bool $automatic): void
 {
     $clip = $body['id'] ?? null;
     $value = $automatic ? 1 : ($body['value'] ?? null);
-    if (!in_array($clip, knownClips($db), true) || !in_array($value, [-1, 0, 1], true)) {
+    if (
+        !is_string($clip) || !preg_match('/^[a-z0-9-]{1,64}$/D', $clip) ||
+        !in_array($value, [-1, 0, 1], true) ||
+        ($value !== 0 && !in_array($clip, knownClips($db), true))
+    ) {
         throw new RequestError('Некорректная оценка клипа.', 400);
     }
     $id = $_SESSION['user_id'];

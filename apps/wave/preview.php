@@ -16,6 +16,18 @@ $prefix = '/wave/';
 $wave = str_starts_with($path, $prefix);
 $root = $wave ? __DIR__ . '/site' : __DIR__ . '/../amodu/site';
 $relative = $wave ? substr($path, strlen($prefix)) : ltrim($path, '/');
+if ($wave && $relative === '' && is_string($_GET['wave'] ?? null) && preg_match('/^[a-f0-9]{32}$/D', $_GET['wave'])) {
+    header('Location: /wave/' . $_GET['wave'], true, 301);
+    return;
+}
+if ($wave && preg_match('/^([a-f0-9]{32})(\/)?$/D', $relative, $match)) {
+    if (isset($match[2])) {
+        header('Location: /wave/' . $match[1], true, 301);
+        return;
+    }
+    $relative = 'index.html';
+}
+
 $types = [
     'html' => 'text/html; charset=utf-8',
     'css' => 'text/css; charset=utf-8',

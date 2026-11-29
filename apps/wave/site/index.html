@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#141116" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Wave — видеорадио Amodu</title>
-    <link rel="stylesheet" href="./styles.css?v=8" />
-    <script type="module" src="./radio.mjs?v=11"></script>
+    <link rel="stylesheet" href="./styles.css?v=9" />
+    <script type="module" src="./radio.mjs?v=12"></script>
   </head>
   <body>
     <canvas class="soundscape" id="soundscape" aria-hidden="true"></canvas>
@@ -20,12 +20,11 @@
           class="text-button search-button"
           id="search-button"
           type="button"
-          aria-haspopup="dialog"
-          aria-controls="search-dialog"
+          aria-controls="header-search"
+          aria-expanded="false"
           aria-label="Поиск"
         >
-          <span class="search-icon" aria-hidden="true"></span
-          ><span class="search-label">Поиск</span>
+          <span class="search-icon" aria-hidden="true"></span>
         </button>
         <button
           class="text-button accent-button"
@@ -37,7 +36,25 @@
           Войти
         </button>
       </div>
-      <p class="message account-message" id="account-message" role="status"></p>
+      <div class="header-search" id="header-search" role="search" aria-label="Поиск клипов" hidden>
+        <div class="search-field">
+          <input
+            id="search-query"
+            type="search"
+            maxlength="120"
+            autocomplete="off"
+            aria-label="Исполнитель, название или жанр"
+            placeholder="Исполнитель, название или жанр"
+          />
+          <button class="control close" id="search-close" type="button" aria-label="Закрыть поиск">
+            ×
+          </button>
+        </div>
+        <div class="search-panel" id="search-panel" hidden>
+          <p class="message" id="search-status" role="status"></p>
+          <ul class="clip-list" id="search-results"></ul>
+        </div>
+      </div>
     </header>
 
     <main class="station">
@@ -98,16 +115,6 @@
               <span class="track-artist" id="track-artist"></span>
               <span class="track-separator" aria-hidden="true">—</span>
               <span class="track-title" id="track-title"></span>
-            </button>
-            <button
-              class="text-button related-button"
-              id="related-button"
-              type="button"
-              aria-haspopup="dialog"
-              aria-controls="related-dialog"
-              hidden
-            >
-              Похожие
             </button>
           </div>
         </section>
@@ -190,32 +197,6 @@
       </p>
     </dialog>
 
-    <dialog class="library-dialog" id="search-dialog" aria-labelledby="search-title">
-      <div class="dialog-header">
-        <h2 id="search-title">Поиск клипов</h2>
-        <form method="dialog">
-          <button class="control close" type="submit" aria-label="Закрыть">×</button>
-        </form>
-      </div>
-      <label class="dialog-field">
-        Исполнитель, название или жанр
-        <input id="search-query" type="search" maxlength="120" autofocus />
-      </label>
-      <p class="message" id="search-status" role="status"></p>
-      <ul class="clip-list" id="search-results"></ul>
-    </dialog>
-
-    <dialog class="library-dialog" id="related-dialog" aria-labelledby="related-title">
-      <div class="dialog-header">
-        <h2 id="related-title">Похожие клипы</h2>
-        <form method="dialog">
-          <button class="control close" type="submit" aria-label="Закрыть">×</button>
-        </form>
-      </div>
-      <p class="message" id="related-status"></p>
-      <ul class="clip-list" id="related-results"></ul>
-    </dialog>
-
     <dialog class="library-dialog" id="profile-dialog" aria-labelledby="profile-title">
       <div class="dialog-header">
         <h2 id="profile-title">Личный кабинет</h2>
@@ -230,6 +211,7 @@
           <button class="text-button" id="copy-wave" type="button">Копировать</button>
         </div>
       </section>
+      <p class="message" id="profile-status" role="status"></p>
       <div class="profile-sections" id="profile-sections">
         <details open>
           <summary>Понравившиеся <span id="liked-count"></span></summary>
@@ -256,7 +238,6 @@
         </div>
         <button class="text-button" id="logout" type="button">Выйти</button>
       </div>
-      <p class="message" id="profile-status" role="status"></p>
     </dialog>
 
     <dialog id="account-dialog" aria-labelledby="account-title">

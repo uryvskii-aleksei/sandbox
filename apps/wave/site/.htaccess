@@ -1,1 +1,7 @@
 AddType text/javascript .mjs
+
+RewriteEngine On
+RewriteCond %{QUERY_STRING} ^wave=([a-f0-9]{32})$
+RewriteRule ^$ /wave/%1 [R=301,L,QSD]
+RewriteRule ^([a-f0-9]{32})/$ /wave/$1 [R=301,L]
+RewriteRule ^[a-f0-9]{32}$ index.html [L]

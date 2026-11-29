@@ -1551,7 +1551,9 @@ export function App() {
                 }
                 editingCardId={editing?.id ?? null}
                 closeEditor={() => {
-                  if (canLeaveEditor.current?.() !== false) setEditing(null);
+                  if (!editing || canLeaveEditor.current?.() === false) return false;
+                  setEditing(null);
+                  return true;
                 }}
                 sidebarWidth={sidebarWidth}
                 clipboard={boardClipboard}

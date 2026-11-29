@@ -46,21 +46,6 @@ export function RecordBlockInput({
     }
   };
   const href = documentUrl(resolveMediaUrl(value));
-  if (kind === 'popover') {
-    return (
-      <label>
-        Текст поповера
-        <textarea
-          rows={3}
-          autoFocus={autoFocus}
-          readOnly={disabled}
-          maxLength={10000}
-          value={value}
-          onChange={(event) => change(blockDocument(kind, event.target.value))}
-        />
-      </label>
-    );
-  }
   return (
     <div className="record-typed-input">
       {kind !== 'file' && (

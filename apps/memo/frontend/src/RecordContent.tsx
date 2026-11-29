@@ -1,44 +1,95 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { resolveMediaUrl } from './api';
-import { documentUrl, hasSectionContent, sectionText } from './document';
+import { documentUrl, hasSectionContent, sectionText, textDocument } from './document';
 import type { RecordSection } from './document';
-import type { DocumentNode } from './types';
-import { Button, Popover } from './ui';
+import { inlineText, replaceInlineText } from './inline-text';
+import type { DocumentNode, MemoDocument } from './types';
 
-function ContentPopover({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
+export function RecordTextInput({
+  label,
+  value,
+  change,
+  readOnly,
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  change: (value: string) => void;
+  readOnly?: boolean;
+  autoFocus?: boolean;
+}) {
   return (
-    <div className="record-content-popover">
-      <Button
-        ref={button}
-        variant="secondary"
-        icon="popover"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        Открыть поповер
-      </Button>
-      {open && (
-        <Popover
-          trigger={button}
-          role="region"
-          aria-label="Содержимое поповера"
-          onDismiss={() => setOpen(false)}
-        >
-          <p>{text}</p>
-        </Popover>
-      )}
+    <div className="record-text-draft">
+      <span className="record-text-mirror" aria-hidden="true">
+        {value + '\u200b'}
+      </span>
+      <textarea
+        className="record-text-input"
+        aria-label={label}
+        rows={1}
+        autoFocus={autoFocus}
+        readOnly={readOnly}
+        value={value}
+        onChange={(event) => change(event.target.value)}
+      />
     </div>
   );
 }
 
-function contentNodes(nodes: DocumentNode[] = []): ReactNode {
-  return nodes.map((node, index) => <Fragment key={index}>{contentNode(node)}</Fragment>);
+interface NodeEditor {
+  change: (node: DocumentNode) => void;
+  claimFocus: () => boolean;
+  readOnly: boolean;
 }
 
-function contentNode(node: DocumentNode): ReactNode {
+function contentNodes(
+  nodes: DocumentNode[] = [],
+  change?: (nodes: DocumentNode[]) => void,
+  editing?: Omit<NodeEditor, 'change'>,
+): ReactNode {
+  return nodes.map((node, index) => (
+    <Fragment key={index}>
+      {contentNode(
+        node,
+        change && editing
+          ? {
+              ...editing,
+              change: (next) =>
+                change(nodes.map((item, position) => (position === index ? next : item))),
+            }
+          : undefined,
+      )}
+    </Fragment>
+  ));
+}
+
+function contentNode(node: DocumentNode, editor?: NodeEditor): ReactNode {
+  const children = () =>
+    contentNodes(
+      node.content,
+      editor && ((content) => editor.change({ ...node, content })),
+      editor,
+    );
+  if (
+    editor &&
+    (node.type === 'paragraph' || node.type === 'heading' || node.type === 'memoPopover')
+  ) {
+    const archivedPopover = node.type === 'memoPopover';
+    return (
+      <RecordTextInput
+        label={node.type === 'heading' ? 'Заголовок' : 'Текст'}
+        value={archivedPopover ? String(node.attrs?.value ?? '') : inlineText(node.content)}
+        change={(value) =>
+          editor.change(
+            archivedPopover ? textDocument(value).content[0] : replaceInlineText(node, value),
+          )
+        }
+        autoFocus={editor.claimFocus()}
+        readOnly={editor.readOnly}
+      />
+    );
+  }
   switch (node.type) {
     case 'text':
       return (
@@ -61,23 +112,17 @@ function contentNode(node: DocumentNode): ReactNode {
     case 'hardBreak':
       return <br />;
     case 'paragraph':
-      return node.content?.length ? <p>{contentNodes(node.content)}</p> : null;
+      return node.content?.length ? <p>{children()}</p> : null;
     case 'heading':
-      return node.attrs?.level === 3 ? (
-        <h4>{contentNodes(node.content)}</h4>
-      ) : (
-        <h3>{contentNodes(node.content)}</h3>
-      );
+      return node.attrs?.level === 3 ? <h4>{children()}</h4> : <h3>{children()}</h3>;
     case 'bulletList':
-      return <ul>{contentNodes(node.content)}</ul>;
+      return <ul>{children()}</ul>;
     case 'orderedList':
       return (
-        <ol start={typeof node.attrs?.start === 'number' ? node.attrs.start : 1}>
-          {contentNodes(node.content)}
-        </ol>
+        <ol start={typeof node.attrs?.start === 'number' ? node.attrs.start : 1}>{children()}</ol>
       );
     case 'listItem':
-      return <li>{contentNodes(node.content)}</li>;
+      return <li>{children()}</li>;
     case 'memoDate': {
       const value = typeof node.attrs?.value === 'string' ? node.attrs.value : '';
       return value ? <time dateTime={value}>{value.split('-').reverse().join('.')}</time> : null;
@@ -93,7 +138,7 @@ function contentNode(node: DocumentNode): ReactNode {
     }
     case 'memoPopover':
       return typeof node.attrs?.value === 'string' ? (
-        <ContentPopover text={node.attrs.value} />
+        <p className="record-plain-text">{node.attrs.value}</p>
       ) : null;
     case 'memoMedia': {
       const src =
@@ -123,11 +168,32 @@ export function RecordContent({
   section,
   index,
   edit,
+  change,
+  autoFocus = false,
+  readOnly = false,
 }: {
   section: RecordSection;
   index: number;
   edit?: () => void;
+  change?: (document: MemoDocument) => void;
+  autoFocus?: boolean;
+  readOnly?: boolean;
 }) {
+  if (change) {
+    let focus = autoFocus;
+    return (
+      <div className="record-content record-document-fields">
+        {contentNodes(section.document.content, (content) => change({ type: 'doc', content }), {
+          readOnly,
+          claimFocus: () => {
+            const available = focus;
+            focus = false;
+            return available;
+          },
+        })}
+      </div>
+    );
+  }
   const text = sectionText(section);
   return (
     <section
@@ -137,7 +203,9 @@ export function RecordContent({
       onClick={(event) => {
         if (!(event.target instanceof Element) || event.target.closest('a, button, audio, video'))
           return;
-        if (window.getSelection()?.isCollapsed !== false) edit?.();
+        const selection = window.getSelection();
+        if (selection?.isCollapsed !== false || !event.currentTarget.contains(selection.anchorNode))
+          edit?.();
       }}
       onKeyDown={(event) => {
         if (

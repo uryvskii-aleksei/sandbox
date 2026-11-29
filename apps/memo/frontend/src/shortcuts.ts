@@ -9,10 +9,11 @@ export const toolbarTools = [
   {
     kind: 'square',
     icon: 'rectangle',
+    name: 'Прямоугольник',
     label: 'Нарисовать прямоугольник',
     key: 'Q',
   },
-  { kind: 'stroke', icon: 'pencil', label: 'Свободное рисование', key: 'P' },
+  { kind: 'stroke', icon: 'pencil', name: 'Карандаш', label: 'Свободное рисование', key: 'P' },
 ] as const;
 
 export const markTools = [

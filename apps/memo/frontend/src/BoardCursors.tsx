@@ -118,9 +118,8 @@ export function BoardParticipants({ user, peers }: { user: User; peers: BoardCur
   );
   const visible = 4;
   const avatar = (id: number, email: string) => (
-    <span key={id} className="participant-avatar" style={peerColor(id)} title={email}>
+    <span key={id} className="participant-avatar" style={peerColor(id)}>
       <strong>{email.charAt(0).toUpperCase()}</strong>
-      <small>{email}</small>
     </span>
   );
   return (

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, Popover } from './ui';
 import type { IconName } from './ui/Icon';
@@ -18,6 +19,7 @@ export function BoardContextMenu({
   items,
   dismiss,
   compact = false,
+  trigger,
 }: {
   x: number;
   y: number;
@@ -25,6 +27,7 @@ export function BoardContextMenu({
   items: BoardMenuItem[];
   dismiss: () => void;
   compact?: boolean;
+  trigger?: RefObject<HTMLElement | SVGElement | null>;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -46,6 +49,7 @@ export function BoardContextMenu({
       role="menu"
       aria-label={label}
       elementRef={menu}
+      trigger={trigger}
       onDismiss={dismiss}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => {

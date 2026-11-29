@@ -1426,28 +1426,34 @@ export function App() {
           <div className="project-toolbar">
             {active && (
               <div className="board-tools" role="group" aria-label="Инструменты полотна">
-                <IconButton
+                <Button
+                  variant="primary"
                   icon="record"
-                  label="Добавить запись"
-                  tooltip="Запись · Alt+Shift+N"
+                  aria-label="Добавить запись"
+                  data-tooltip="Добавить запись · Alt+Shift+N"
                   aria-keyshortcuts="Alt+Shift+N"
                   disabled={busy || !loaded || loadedKey !== loadKey}
                   onClick={() => {
                     setViewMode('board');
                     createRecord(undefined, true);
                   }}
-                />
-                {toolbarTools.map(({ icon, label, key, kind }) => (
-                  <IconButton
+                >
+                  Запись
+                </Button>
+                {toolbarTools.map(({ icon, label, name, key, kind }) => (
+                  <Button
                     key={kind}
+                    variant="secondary"
                     icon={icon}
-                    label={label}
-                    tooltip={label + ' · Alt+Shift+' + key}
+                    aria-label={name}
+                    data-tooltip={label + ' · Alt+Shift+' + key}
                     aria-keyshortcuts={`Alt+Shift+${key}`}
                     aria-pressed={viewMode === 'board' && activeDrawingTool === kind}
                     disabled={busy || !loaded || loadedKey !== loadKey}
                     onClick={() => draw(kind)}
-                  />
+                  >
+                    {name}
+                  </Button>
                 ))}
               </div>
             )}

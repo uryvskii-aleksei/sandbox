@@ -1,6 +1,6 @@
 import { setupAccount } from './account.mjs?v=8';
 import { setupEmbedPlayer } from './embed-player.mjs?v=6';
-import { setupLibrary, sharedWaveKey } from './library.mjs?v=3';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=4';
 import { playbackSignal, watchedReplay, watchedSeconds } from './playback.mjs?v=1';
 import { pickClip } from './selection.mjs?v=7';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=4';
@@ -410,7 +410,7 @@ async function loadCatalog() {
   message.textContent = '';
   render();
   try {
-    const response = await fetch('./catalog.json?v=8', { signal: AbortSignal.timeout(8000) });
+    const response = await fetch('./catalog.json?v=9', { signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error();
     const clips = await response.json();
     if (!Array.isArray(clips) || !clips.length) throw new Error();

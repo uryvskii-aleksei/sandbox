@@ -14,7 +14,15 @@ import { CardTitleEditor, CardTitleFit } from './CardTitleEditor';
 import { linkPort, routeBoardLinks, routeConnection } from './connectionRoutes';
 import { LinkControl } from './LinkControl';
 import { IconButton } from './ui';
-import { activeLinks, canConnect, cardDimensions, clampCardSize } from './graph';
+import {
+  activeLinks,
+  canConnect,
+  cardDimensions,
+  cardHeight,
+  cardWidth,
+  clampCardSize,
+  defaultCardName,
+} from './graph';
 import { isTextInput, markTools } from './shortcuts';
 import type { CanvasTool } from './shortcuts';
 import { readLocal, writeLocal } from './storage';
@@ -74,6 +82,7 @@ const previousDefaultScale = 0.5;
 const minScale = 0.1;
 const maxScale = 2;
 const zoomStep = defaultScale / 10;
+const newCardSize = { width: cardWidth, height: cardHeight };
 
 const resizeEdges = [
   'top',
@@ -274,6 +283,14 @@ export function Board({
     | null
   >(null);
   const root = useRef<HTMLElement>(null);
+  const recordPreview = useRef<HTMLDivElement>(null);
+  const previewEnabled =
+    tool === 'record' &&
+    !busy &&
+    !keyboardDisabled &&
+    !contextMenu &&
+    !trashCandidate &&
+    !trashGroup;
   const trashButton = useRef<HTMLButtonElement>(null);
   const viewport = useRef<{
     width: number;
@@ -986,7 +1003,16 @@ export function Board({
       worldPoint(position),
     );
   };
-  const updateNearbyControls = (target: EventTarget | null, position: MenuPosition) => {
+  const placeRecordPreview = (position: MenuPosition | null) => {
+    const preview = recordPreview.current;
+    if (!preview) return;
+    if (position) {
+      const { x, y } = worldPoint(position);
+      preview.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    preview.style.visibility = position ? 'visible' : 'hidden';
+  };
+  const updateHover = (target: EventTarget | null, position: MenuPosition) => {
     const owner = controlOwnerAt(target, position);
     showNearbyControls(
       owner,
@@ -995,18 +1021,19 @@ export function Board({
         (owner?.hasAttribute('data-card-id') === true ||
           (!marks.locked && shapeDragId(owner) !== null)),
     );
+    placeRecordPreview(target === root.current ? position : null);
   };
   useLayoutEffect(() => {
     const position = mousePosition.current;
     if (position && !drag.current) {
-      updateNearbyControls(document.elementFromPoint(position.clientX, position.clientY), position);
+      updateHover(document.elementFromPoint(position.clientX, position.clientY), position);
     }
-  }, [camera, tool, source]);
+  }, [camera, tool, source, previewEnabled, sidebarWidth, editingCardId]);
   const move = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse' && !event.buttons) {
       const position = { clientX: event.clientX, clientY: event.clientY };
       mousePosition.current = position;
-      updateNearbyControls(event.target, position);
+      updateHover(event.target, position);
     }
     if (resizing.current) {
       if (event.pointerId === resizing.current.pointer)
@@ -1455,6 +1482,7 @@ export function Board({
             (event.button === 2 && !event.ctrlKey && !event.target.closest(nativeContextTargets)))
         ) {
           event.preventDefault();
+          placeRecordPreview(null);
           start(event, null, true);
         }
       }}
@@ -1492,9 +1520,10 @@ export function Board({
       }}
       onPointerMoveCapture={(event) => {
         const current = canvasPress.current;
-        if (current)
-          current.moved ||=
-            Math.abs(event.clientX - current.x) + Math.abs(event.clientY - current.y) > 5;
+        if (!current || current.moved) return;
+        current.moved =
+          Math.abs(event.clientX - current.x) + Math.abs(event.clientY - current.y) > 5;
+        if (current.moved && current.tool === 'record') placeRecordPreview(null);
       }}
       onPointerMove={(event) => {
         if (presence)
@@ -1504,15 +1533,22 @@ export function Board({
       onPointerLeave={() => {
         if (presence) presence.pointer.current = null;
         mousePosition.current = null;
+        placeRecordPreview(null);
         showNearbyControls(null);
       }}
       onPointerUp={(event) => {
         if (presence && event.pointerType === 'touch') presence.pointer.current = null;
         void end(event);
+        if (recordPreview.current && event.pointerType === 'mouse' && !event.buttons) {
+          const position = { clientX: event.clientX, clientY: event.clientY };
+          mousePosition.current = position;
+          updateHover(document.elementFromPoint(position.clientX, position.clientY), position);
+        }
       }}
       onPointerCancel={(event) => {
         canvasPress.current = null;
         if (presence) presence.pointer.current = null;
+        placeRecordPreview(null);
         void end(event, true);
       }}
     >
@@ -1801,6 +1837,18 @@ export function Board({
             </article>
           );
         })}
+        {previewEnabled && (
+          <div
+            ref={recordPreview}
+            className="mind-card record-preview"
+            style={newCardSize}
+            aria-hidden="true"
+          >
+            <CardTitleFit text={defaultCardName} size={newCardSize}>
+              <span className="card-title card-title-text">{defaultCardName}</span>
+            </CardTitleFit>
+          </div>
+        )}
       </div>
       {!allCards.length && !marks.items.length && !tool && !marks.draft && (
         <div className="board-empty">

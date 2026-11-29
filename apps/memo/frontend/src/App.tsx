@@ -81,7 +81,7 @@ type PreparedWorkspace = {
   projects: Project[];
   links: CardLink[];
   editing: Card | null;
-  keepGuestView: boolean;
+  importedGuest: boolean;
 };
 const currentRoute = () => parseRoute(location.pathname, base);
 const urlFor = (route: Route) => routeUrl(base, route);
@@ -307,7 +307,6 @@ export function App() {
   const [hasMore, setHasMore] = useState(false);
   const [revision, setRevision] = useState(0);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
-  const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
   const pendingRecord = useRef<{ requestId: string; coordinates?: Card['coordinates'] } | null>(
     null,
   );
@@ -328,10 +327,6 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [drawingTool, setDrawingTool] = useState<(typeof markTools)[number]['kind'] | null>(null);
   const [activeDrawingTool, setActiveDrawingTool] = useState<typeof drawingTool>(null);
-  const draw = (kind: NonNullable<typeof drawingTool>) => {
-    setViewMode('board');
-    setDrawingTool(kind);
-  };
   const [panels, setPanels] = useState(panelPreferences);
   useEffect(() => {
     writeLocal(panelKey, panels);
@@ -352,9 +347,6 @@ export function App() {
   const active = projects.find((project) => project.id === selected) ?? currentBoard?.project;
   const canInvite = !guestMode && active && !active.inbox;
   const presence = useBoardPresence(canInvite ? active.id : null);
-  useEffect(() => {
-    if (viewMode !== 'board') presence.pointer.current = null;
-  }, [viewMode, presence.pointer]);
   const boardRoute: Route | null = currentBoard
     ? {
         view: 'project',
@@ -509,7 +501,6 @@ export function App() {
     if (!linked || linked.route !== recordRoute || openedLink.current === recordRoute || editing)
       return;
     openedLink.current = recordRoute;
-    setViewMode('board');
     setFocus({ id: linked.card.id, center: true });
     setOpenForEditing(false);
     setEditing(linked.card);
@@ -596,7 +587,6 @@ export function App() {
     });
   };
   const locate = (card: Card) => {
-    setViewMode('board');
     const project = projects.find((item) => item.id === card.project);
     navigate(
       {
@@ -627,11 +617,10 @@ export function App() {
     setLoadedKey(key);
     setBoardClipboard(null);
     setFocus(null);
-    if (!prepared?.keepGuestView) setViewMode('board');
     setSearchOpen(next.view === 'search');
     setDeletedItem(null);
     setError('');
-    setNotice(prepared?.keepGuestView ? 'Полотно сохранено в аккаунте.' : '');
+    setNotice(prepared?.importedGuest ? 'Полотно сохранено в аккаунте.' : '');
     if (createProjectAfterAuth.current) {
       createProjectAfterAuth.current = false;
       startProjectNameEdit();
@@ -663,7 +652,7 @@ export function App() {
       projects: items,
       links: edges,
       editing: result.cards.find((item) => item.id === editingId) ?? null,
-      keepGuestView: Boolean(imported),
+      importedGuest: Boolean(imported),
     });
   };
   const openGuestAuth = (forProject = false) => {
@@ -743,7 +732,6 @@ export function App() {
       setLoadedKey('');
       entryRoute.current = { view: 'home' };
       setRoute(guestRoute);
-      setViewMode('board');
       history.replaceState(null, '', base);
       setProjects([]);
       setCards([]);
@@ -763,7 +751,6 @@ export function App() {
       createAttempt.current = { name, requestId: crypto.randomUUID() };
     const result = await api.createProject(name, createAttempt.current.requestId);
     setProjects((items) => [result, ...items.filter((item) => item.id !== result.id)]);
-    setViewMode('board');
     navigate({ view: 'project', project: result.publicId ?? result.id });
     refresh();
   };
@@ -844,7 +831,7 @@ export function App() {
     setSearchOpen(false);
     requestAnimationFrame(() => searchButton.current?.focus());
   };
-  const createRecord = (coordinates?: Card['coordinates'], onBoard = viewMode === 'board') => {
+  const createRecord = (coordinates?: Card['coordinates']) => {
     if (!active || busy || !loaded || loadedKey !== loadKey) return;
     const operation = pendingRecord.current ?? { requestId: crypto.randomUUID(), coordinates };
     pendingRecord.current = operation;
@@ -855,7 +842,7 @@ export function App() {
         project: active.id,
       });
       if (pendingRecord.current === operation) pendingRecord.current = null;
-      if (onBoard) setFocus({ id: created.id, center: false, editTitle: true });
+      setFocus({ id: created.id, center: false, editTitle: true });
       refresh();
     });
   };
@@ -908,7 +895,7 @@ export function App() {
         event.preventDefault();
         setSearchOpen(false);
         setShortcutsOpen(false);
-        draw(tool.kind);
+        setDrawingTool(tool.kind);
       } else if (event.shiftKey && event.code === 'KeyH') {
         event.preventDefault();
         setSearchOpen(false);
@@ -918,14 +905,6 @@ export function App() {
         event.preventDefault();
         setShortcutsOpen(false);
         createRecord();
-      } else if (
-        event.shiftKey &&
-        workspaceView &&
-        (event.code === 'KeyB' || event.code === 'KeyV')
-      ) {
-        event.preventDefault();
-        setShortcutsOpen(false);
-        setViewMode(event.code === 'KeyB' ? 'board' : 'list');
       }
     };
     window.addEventListener('keydown', keyboard);
@@ -960,11 +939,27 @@ export function App() {
   const removeSelection = (selection: BoardSelection, requestId: string) =>
     perform(async () => {
       if (selected === undefined) return;
+      if (editing && selection.cards.includes(editing.id) && canLeaveEditor.current?.() === false)
+        throw new Error('Завершите редактирование записи и повторите удаление.');
       await workspaceApi.trashSelection(selected, selection.cards, selection.marks, requestId);
       setCards((items) => items.filter((item) => !selection.cards.includes(item.id)));
+      setEditing((card) => (card && selection.cards.includes(card.id) ? null : card));
+      if (
+        recordRoute &&
+        boardRoute &&
+        cards.some(
+          (card) => card.publicId === recordRoute.record && selection.cards.includes(card.id),
+        )
+      ) {
+        navigate(boardRoute);
+      }
       setFocus(null);
       setDeletedItem(null);
-      setNotice('Выбранные элементы удалены.');
+      setNotice(
+        selection.marks.length
+          ? 'Выбранные элементы удалены.'
+          : 'Выбранные записи перемещены в корзину.',
+      );
       refresh();
     });
   const connect = (source: number, target: number, label = '') =>
@@ -1321,25 +1316,13 @@ export function App() {
             {active && (
               <div className="board-tools" role="group" aria-label="Инструменты полотна">
                 <Button
-                  icon="board"
-                  data-tooltip="Полотно · Alt+Shift+B"
-                  aria-keyshortcuts="Alt+Shift+B"
-                  aria-pressed={viewMode === 'board'}
-                  onClick={() => setViewMode('board')}
-                >
-                  Полотно
-                </Button>
-                <Button
                   variant="primary"
                   icon="record"
                   aria-label="Добавить запись"
                   data-tooltip="Добавить запись · Alt+Shift+N"
                   aria-keyshortcuts="Alt+Shift+N"
                   disabled={busy || !loaded || loadedKey !== loadKey}
-                  onClick={() => {
-                    setViewMode('board');
-                    createRecord(undefined, true);
-                  }}
+                  onClick={() => createRecord()}
                 >
                   Запись
                 </Button>
@@ -1351,25 +1334,13 @@ export function App() {
                     aria-label={name}
                     data-tooltip={label + ' · Alt+Shift+' + key}
                     aria-keyshortcuts={`Alt+Shift+${key}`}
-                    aria-pressed={viewMode === 'board' && activeDrawingTool === kind}
+                    aria-pressed={activeDrawingTool === kind}
                     disabled={busy || !loaded || loadedKey !== loadKey}
-                    onClick={() => draw(kind)}
+                    onClick={() => setDrawingTool(kind)}
                   >
                     {name}
                   </Button>
                 ))}
-              </div>
-            )}
-            {active && (
-              <div className="view-switch" role="group" aria-label="Вид проекта">
-                <IconButton
-                  label="Список"
-                  tooltip="Список · Alt+Shift+V"
-                  aria-keyshortcuts="Alt+Shift+V"
-                  icon="list"
-                  aria-pressed={viewMode === 'list'}
-                  onClick={() => setViewMode('list')}
-                />
               </div>
             )}
             {active && canInvite && (
@@ -1417,62 +1388,55 @@ export function App() {
               <p className="empty-message">У вас пока нет проектов.</p>
             </section>
           ) : workspaceView ? (
-            viewMode === 'board' ? (
-              <Board
-                key={`${user.id}:${selected}`}
-                cards={cards}
-                links={links}
-                projectId={selected ?? 0}
-                presence={canInvite ? presence : null}
-                drawingTool={drawingTool}
-                reportDrawingTool={setActiveDrawingTool}
-                consumeDrawingTool={() => setDrawingTool(null)}
-                locate={locate}
-                busy={busy || inviteProject !== null}
-                keyboardDisabled={
-                  authOpen ||
-                  shortcutsOpen ||
-                  searchOpen ||
-                  inviteProject !== null ||
-                  sidebarMenu !== null ||
-                  projectNameEdit !== null
-                }
-                storageKey={cameraKey(user.id, selected ?? 0)}
-                focus={focus}
-                consumeTitleFocus={(opened) =>
-                  setFocus((current) => (current === opened ? null : current))
-                }
-                editingCardId={editing?.id ?? null}
-                closeEditor={() => {
-                  if (!editing || canLeaveEditor.current?.() === false) return false;
-                  setEditing(null);
-                  return true;
-                }}
-                sidebarWidth={sidebarWidth}
-                clipboard={boardClipboard}
-                copy={(item) => {
-                  pendingPaste.current = null;
-                  setBoardClipboard(item);
-                }}
-                pasteCard={pasteCard}
-                createRecord={createRecord}
-                open={(card, edit) => openId(card.id, edit)}
-                rename={renameCard}
-                moveSelection={moveSelection}
-                removeSelection={removeSelection}
-                child={createChild}
-                position={updatePosition}
-                connect={connect}
-                disconnect={disconnect}
-                reconnect={reconnect}
-                remove={remove}
-              />
-            ) : (
-              <section className="library-panel">
-                <CardList cards={cards} projects={projects} open={openFromList} locate={locate} />
-                {!cards.length && <p className="empty-message">Здесь пока нет записей и папок.</p>}
-              </section>
-            )
+            <Board
+              key={`${user.id}:${selected}`}
+              cards={cards}
+              links={links}
+              projectId={selected ?? 0}
+              presence={canInvite ? presence : null}
+              drawingTool={drawingTool}
+              reportDrawingTool={setActiveDrawingTool}
+              consumeDrawingTool={() => setDrawingTool(null)}
+              locate={locate}
+              busy={busy || inviteProject !== null}
+              keyboardDisabled={
+                authOpen ||
+                shortcutsOpen ||
+                searchOpen ||
+                inviteProject !== null ||
+                sidebarMenu !== null ||
+                projectNameEdit !== null
+              }
+              storageKey={cameraKey(user.id, selected ?? 0)}
+              focus={focus}
+              consumeTitleFocus={(opened) =>
+                setFocus((current) => (current === opened ? null : current))
+              }
+              editingCardId={editing?.id ?? null}
+              closeEditor={() => {
+                if (!editing || canLeaveEditor.current?.() === false) return false;
+                setEditing(null);
+                return true;
+              }}
+              sidebarWidth={sidebarWidth}
+              clipboard={boardClipboard}
+              copy={(item) => {
+                pendingPaste.current = null;
+                setBoardClipboard(item);
+              }}
+              pasteCard={pasteCard}
+              createRecord={createRecord}
+              open={(card, edit) => openId(card.id, edit)}
+              rename={renameCard}
+              moveSelection={moveSelection}
+              removeSelection={removeSelection}
+              child={createChild}
+              position={updatePosition}
+              connect={connect}
+              disconnect={disconnect}
+              reconnect={reconnect}
+              remove={remove}
+            />
           ) : showingProjects ? (
             <section className="library-panel">
               {visibleProjects.length ? (

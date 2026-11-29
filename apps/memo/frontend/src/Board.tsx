@@ -1172,12 +1172,7 @@ export function Board({
         const ids = draggedCards(current);
         if (ids.length) {
           if (busy) return;
-          await removeSelection({ cards: ids, marks: [] }, crypto.randomUUID());
-          setGroup((value) => ({
-            ...value,
-            cards: value.cards.filter((id) => !ids.includes(id)),
-          }));
-          setSelectedId((id) => (id !== null && ids.includes(id) ? null : id));
+          confirmGroup({ cards: ids, marks: [] });
           return;
         }
       }

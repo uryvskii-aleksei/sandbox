@@ -1,7 +1,14 @@
 import { ApiError } from './api';
 import type { WorkspaceDataClient } from './WorkspaceClient';
 import { withoutEmptySections } from './document';
-import { canConnect, cardColumnStep, cardDimensions, cardHeight, cardWidth } from './graph';
+import {
+  canConnect,
+  cardColumnStep,
+  cardDimensions,
+  cardHeight,
+  cardWidth,
+  defaultCardName,
+} from './graph';
 import type { EntityRef } from './routes';
 import { guestUserId, readDraft } from './storage';
 import type { BoardMark, Card, CardLink, GuestProjectSnapshot, Project } from './types';
@@ -108,7 +115,7 @@ export function createGuestWorkspace() {
     capture: async (body) => {
       const card: Card = {
         id: ++sequence,
-        name: body.name?.trim() || 'Новая запись',
+        name: body.name?.trim() || defaultCardName,
         project: guestProjectId,
         parent: null,
         size: { width: cardWidth, height: cardHeight },

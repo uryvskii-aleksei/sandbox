@@ -781,6 +781,14 @@ button {
 .mind-card:is(.focused-card, .grouped-card) {
   border-color: var(--accent);
 }
+.record-preview {
+  z-index: 4;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  opacity: 0.55;
+  pointer-events: none;
+}
 .card-title-fit {
   position: relative;
   display: grid;

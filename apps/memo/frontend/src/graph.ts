@@ -2,6 +2,7 @@ import type { Card, CardLink, DocumentNode } from './types';
 
 export const cardWidth = 188;
 export const cardHeight = 94;
+export const defaultCardName = 'Новая запись';
 export const cardColumnStep = cardWidth + 60;
 export const cardDimensions = (card: Card) =>
   !card.size ||

@@ -98,45 +98,7 @@ function database(): PDO
 function allClips(PDO $db): array
 {
     $base = json_decode(file_get_contents(__DIR__ . '/catalog.json'), true, 512, JSON_THROW_ON_ERROR);
-    return array_values(
-        array_column($base, null, 'id') +
-        array_column(cachedClips($db), null, 'id') +
-        array_column(youtubeCatalog($db) ?? [], null, 'id')
-    );
-}
-
-function youtubeCatalog(PDO $db): ?array
-{
-    $file = dirname($db->query('PRAGMA database_list')->fetch(PDO::FETCH_ASSOC)['file']) . '/youtube-catalog.json';
-    if (is_link($file)) {
-        return [];
-    }
-    if (!is_file($file)) {
-        return null;
-    }
-    $data = json_decode((string) file_get_contents($file), true);
-    if (
-        ($data['version'] ?? null) !== 1 ||
-        !is_string($data['expiresAt'] ?? null) ||
-        strtotime($data['expiresAt']) <= time() ||
-        !is_array($data['clips'] ?? null) ||
-        !array_is_list($data['clips'])
-    ) {
-        return [];
-    }
-    return $data['clips'];
-}
-
-function station(PDO $db): array
-{
-    $clips = youtubeCatalog($db);
-    if ($clips === null) {
-        return ['provider' => 'legacy'];
-    }
-    if (!$clips) {
-        throw new RequestError('Каталог YouTube временно недоступен.', 503);
-    }
-    return ['provider' => 'youtube', 'clips' => $clips, 'archive' => cachedClips($db)];
+    return array_values(array_column($base, null, 'id') + array_column(cachedClips($db), null, 'id'));
 }
 
 function knownClips(PDO $db): array
@@ -421,13 +383,8 @@ try {
         throw new RequestError('Метод недоступен.', 405);
     }
 
-    if ($method === 'GET' && ($_GET['station'] ?? null) === '1') {
-        respond(station(database()));
-    }
-
     if ($method === 'GET' && ($_GET['catalog'] ?? null) === '1') {
-        $db = database();
-        respond(['clips' => youtubeCatalog($db) === null ? cachedClips($db, true) : []]);
+        respond(['clips' => cachedClips(database(), true)]);
     }
 
     if ($method === 'GET' && array_key_exists('wave', $_GET)) {

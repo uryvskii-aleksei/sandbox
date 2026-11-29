@@ -40,7 +40,7 @@ interface Props {
   drawingTool: (typeof markTools)[number]['kind'] | null;
   consumeDrawingTool: () => void;
   reportDrawingTool: (kind: Props['drawingTool']) => void;
-  closeEditor: () => void;
+  closeEditor: () => boolean;
   setMoveError: (message: string) => void;
   locate: (card: Card) => void;
   busy: boolean;
@@ -287,6 +287,7 @@ export function Board({
     editingCardId: number | null;
     sidebarWidth: number;
   } | null>(null);
+  const keepCameraOnEditorClose = useRef(false);
   const drag = useRef<Drag | null>(null);
   const startShapeDrag = useRef<StartShapeDrag>(null);
   const nearbyControlOwner = useRef<Element | null>(null);
@@ -508,6 +509,11 @@ export function Board({
       const height = board.clientHeight;
       const before = viewport.current;
       viewport.current = { width, height, editingCardId, sidebarWidth };
+      if (before?.editingCardId != null && editingCardId === null) {
+        const keepCamera = keepCameraOnEditorClose.current;
+        keepCameraOnEditorClose.current = false;
+        if (keepCamera) return;
+      }
       if (!before?.width || !before.height || (before.width === width && before.height === height))
         return;
       if (before.sidebarWidth !== sidebarWidth && before.editingCardId === editingCardId) {
@@ -1389,8 +1395,14 @@ export function Board({
           event.target instanceof Element &&
           (!event.target.closest('.mind-card, .board-context-menu') ||
             event.target.closest('.card-actions'))
-        )
-          closeEditor();
+        ) {
+          const shape =
+            event.target.closest('.mark-lines [data-menu-mark]') ||
+            (event.target === event.currentTarget &&
+              shapeDragId(controlOwnerAt(event.target, event)) !== null);
+          keepCameraOnEditorClose.current = editingCardId !== null && Boolean(shape);
+          if (!closeEditor()) keepCameraOnEditorClose.current = false;
+        }
         if (
           (event.ctrlKey || event.metaKey) &&
           event.target instanceof Element &&

@@ -598,6 +598,7 @@ export function CardEditor({
               variant="secondary"
               className="danger"
               icon="trash"
+              aria-haspopup="dialog"
               disabled={!editable || dirty || titleDirty || attempt.current !== undefined}
               onClick={() => setConfirmTrash(true)}
             >
@@ -650,7 +651,7 @@ export function CardEditor({
       )}
       {confirmTrash && (
         <TrashDialog
-          card={card}
+          target={{ card }}
           busy={working}
           cancel={() => setConfirmTrash(false)}
           confirm={() =>

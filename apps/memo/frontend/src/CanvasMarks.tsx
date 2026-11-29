@@ -280,15 +280,6 @@ export function useCanvasMarks(project: number) {
       setDraft(null);
     });
   };
-  const remove = (id = selected) => {
-    if (id === null) return;
-    void run(async () => {
-      await api.deleteMark(id);
-      setItems((current) => current.filter((item) => item.id !== id));
-      setDraft((current) => (current?.id === id ? null : current));
-      setSelected((current) => (current === id ? null : current));
-    });
-  };
   return {
     items,
     applyMoved(saved: BoardMark[]) {
@@ -309,7 +300,6 @@ export function useCanvasMarks(project: number) {
     setText,
     saveLabel,
     selected,
-    remove,
     preview,
     error,
     retry,
@@ -456,6 +446,7 @@ export function MarkLayer({
   group,
   offset,
   shapeDragRef,
+  requestRemove,
 }: {
   marks: Marks;
   scale: number;
@@ -463,6 +454,7 @@ export function MarkLayer({
   group: number[];
   offset: Point | null;
   shapeDragRef: Ref<StartShapeDrag>;
+  requestRemove: (id: number) => void;
 }) {
   const gesture = useRef<Gesture | null>(null);
   const captionEditor = useRef<HTMLFormElement>(null);
@@ -632,9 +624,10 @@ export function MarkLayer({
       icon="trash"
       iconSize={22.5}
       label={label}
+      aria-haspopup="dialog"
       disabled={actionsDisabled}
       onPointerDown={(event) => event.stopPropagation()}
-      onClick={() => marks.remove(mark.id)}
+      onClick={() => requestRemove(mark.id)}
     />
   );
   const renderSketch = (mark: Sketch & { id: number }) => {

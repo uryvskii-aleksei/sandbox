@@ -10,7 +10,7 @@ export function LinkControl({
   dimmed,
   busy,
   save,
-  remove,
+  requestRemove,
   reassign,
 }: {
   link: CardLink;
@@ -19,7 +19,7 @@ export function LinkControl({
   dimmed: boolean;
   busy: boolean;
   save: (link: CardLink, label: string) => Promise<void>;
-  remove: (link: CardLink) => Promise<void>;
+  requestRemove: (link: CardLink) => void;
   reassign: (moving: 'source' | 'target') => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -122,8 +122,9 @@ export function LinkControl({
             className="canvas-trash"
             icon="trash"
             iconSize={22.5}
+            aria-haspopup="dialog"
             disabled={busy}
-            onClick={() => void remove(link).catch(() => setError('Не удалось удалить связь.'))}
+            onClick={() => requestRemove(link)}
           />
         </div>
       )}

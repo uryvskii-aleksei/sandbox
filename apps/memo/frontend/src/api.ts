@@ -69,8 +69,13 @@ const isSession = (value: unknown): value is Session =>
   record(value) &&
   (value.user === null || isUser(value.user)) &&
   typeof value.csrfToken === 'string';
-const isEmailLinkSession = (value: unknown): value is Session & { project: string | null } =>
-  record(value) && (value.project === null || isPublicId(value.project)) && isSession(value);
+const isEmailLinkSession = (
+  value: unknown,
+): value is Session & { project: string | null; needsPassword?: boolean } =>
+  record(value) &&
+  (value.project === null || isPublicId(value.project)) &&
+  (value.needsPassword === undefined || typeof value.needsPassword === 'boolean') &&
+  isSession(value);
 // Старые квитанции и локальные черновики могли сохраниться без publicId.
 const isProject = (value: unknown): value is Project =>
   record(value) &&
@@ -248,6 +253,11 @@ export const api = {
     csrfToken = result.csrfToken;
     return result;
   },
+  setInitialPassword: (password: string) =>
+    request('/auth/initial-password', isNull, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
   invite: (project: number, email: string) =>
     request(`/projects/${project}/invitations`, isNull, {
       method: 'POST',

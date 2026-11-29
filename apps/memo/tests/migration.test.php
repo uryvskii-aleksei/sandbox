@@ -8,6 +8,7 @@ query('INSERT INTO users(email,password_hash) VALUES(?,?)', ['migration-' . bin2
 $owner = (int) database()->lastInsertId();
 try {
     // В отдельной тестовой БД воспроизводим схему прежнего релиза.
+    query('ALTER TABLE users DROP COLUMN password_from_verified_email');
     foreach (['projects', 'cards'] as $table) query("ALTER TABLE $table DROP COLUMN public_id");
     query('ALTER TABLE cards ALTER COLUMN height SET DEFAULT 190');
     query('ALTER TABLE cards ALTER COLUMN width SET DEFAULT 240');
@@ -32,6 +33,9 @@ try {
     query('INSERT INTO cards(project_id,name,width,height) VALUES(?,?,?,?)', [$project, 'Square default', 188, 188]);
     $squareDefault = (int) database()->lastInsertId();
     require '/var/www/memo/database/migrate.php';
+    $credentials = query('SELECT password_hash,password_from_verified_email FROM users WHERE id=?', [$owner])->fetch();
+    if ($credentials['password_hash'] !== 'synthetic' || (int) $credentials['password_from_verified_email'] !== 0)
+        throw new RuntimeException('Migration changed the password or marked it as verified');
     foreach ([$earlierDefault, $squareDefault] as $defaultCard) {
         $migratedSize = query('SELECT width,height FROM cards WHERE id=?', [$defaultCard])->fetch(PDO::FETCH_NUM);
         if (array_map('intval', $migratedSize) !== [188,94]) throw new RuntimeException('An earlier default card did not get the new height');

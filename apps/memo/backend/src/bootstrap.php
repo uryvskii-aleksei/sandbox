@@ -143,6 +143,14 @@ function requireUser(): array
     return currentUser() ?? fail(401, 'Войдите в аккаунт.');
 }
 
+function passwordInput(mixed $value): string
+{
+    if (!is_string($value) || strlen($value) < 8 || strlen($value) > 72 || str_contains($value, "\0")) {
+        fail(422, 'Укажите пароль от 8 до 72 байт.');
+    }
+    return $value;
+}
+
 function startUserSession(int $user, bool $emailVerified = false): array
 {
     session_regenerate_id(true);

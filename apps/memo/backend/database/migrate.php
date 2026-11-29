@@ -13,6 +13,9 @@ $passwordHash = $pdo->query("SHOW COLUMNS FROM users WHERE Field = 'password_has
 if ($passwordHash && $passwordHash['Null'] === 'NO') {
     $pdo->exec('ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NULL');
 }
+if (!$pdo->query("SHOW COLUMNS FROM users WHERE Field = 'password_from_verified_email'")->fetch()) {
+    $pdo->exec('ALTER TABLE users ADD COLUMN password_from_verified_email BOOLEAN NOT NULL DEFAULT FALSE');
+}
 // Старые карточки остаются записями на корневом полотне.
 if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'kind'")->fetch()) {
     $pdo->exec("ALTER TABLE cards ADD COLUMN kind ENUM('record','folder') NOT NULL DEFAULT 'record'");

@@ -63,6 +63,7 @@ test(
     const visitor = client();
     const fresh = client();
     const password = 'testing-only-pass';
+    const inviteePassword = 'invitee-testing-only';
     const existingEmail = `editor-${randomUUID()}@example.test`;
     const freshEmail = `new-${randomUUID()}@example.test`;
     await owner('/session');
@@ -91,9 +92,13 @@ test(
       owner(route + '/invitations', 'POST', { email: existingEmail }, 201),
     );
     assert.deepEqual(await existing('/projects'), []);
+    await visitor('/auth/initial-password', 'POST', { password: inviteePassword }, 401);
+    await existing('/auth/initial-password', 'POST', { password: inviteePassword }, 403);
     const accepted = await existing('/auth/redeem-email-link', 'POST', { token });
     assert.deepEqual(accepted.user, registered.user);
     assert.equal(accepted.project, project.publicId);
+    assert.equal(accepted.needsPassword, false);
+    await existing('/auth/initial-password', 'POST', { password: inviteePassword }, 409);
     assert.deepEqual(
       (await existing('/projects')).map(({ id, access }) => [id, access]),
       [[project.id, 'editor']],
@@ -168,6 +173,7 @@ test(
     const joined = await fresh('/auth/redeem-email-link', 'POST', { token: firstInvite });
     assert.equal(joined.user.email, freshEmail);
     assert.equal(joined.project, project.publicId);
+    assert.equal(joined.needsPassword, true);
     assert.equal((await fresh(route)).access, 'editor');
 
     const folder = await owner(
@@ -229,11 +235,29 @@ test(
     await existing(route + '/cursors', 'POST', { clientId: memberId, cursor: null });
     assert.deepEqual(await owner(route + '/cursors', 'POST', presence), []);
     await fresh('/auth/logout', 'POST');
+    await fresh('/auth/login', 'POST', { email: freshEmail, password: inviteePassword }, 401);
     const login = await captureEmailToken(() =>
       fresh('/auth/email-link', 'POST', { email: freshEmail }),
     );
+    const returned = await fresh('/auth/redeem-email-link', 'POST', { token: login });
+    assert.deepEqual(returned.user, joined.user);
+    assert.equal(returned.needsPassword, true);
+    assert.equal((await fresh(route)).access, 'editor');
+    await fresh('/auth/initial-password', 'POST', { password: inviteePassword }, 403, false);
+    await fresh('/auth/initial-password', 'POST', { password: 'short' }, 422);
+    await fresh('/auth/initial-password', 'POST', { password: 'x'.repeat(73) }, 422);
+    await fresh('/auth/initial-password', 'POST', { password: 'testing\0only' }, 422);
+    await fresh('/auth/initial-password', 'POST', { password: inviteePassword });
+    await fresh('/auth/initial-password', 'POST', { password: inviteePassword });
+    await fresh('/auth/initial-password', 'POST', { password }, 409);
+    assert.equal(
+      (await fresh('/auth/redeem-email-link', 'POST', { token: login })).needsPassword,
+      false,
+    );
+    await fresh('/auth/logout', 'POST');
+    await fresh('/auth/login', 'POST', { email: freshEmail, password }, 401);
     assert.deepEqual(
-      (await fresh('/auth/redeem-email-link', 'POST', { token: login })).user,
+      (await fresh('/auth/login', 'POST', { email: freshEmail, password: inviteePassword })).user,
       joined.user,
     );
     assert.equal((await fresh(route)).access, 'editor');

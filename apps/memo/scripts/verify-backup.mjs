@@ -286,6 +286,12 @@ async function verifyBackup(args) {
     run('docker', [...compose, 'exec', '-T', 'api', 'php'], 'Isolated PHP probe', {
       input: `<?php\nrequire '/var/www/memo/src/bootstrap.php';\ntry {${body}} catch (Throwable $error) {fwrite(STDERR, get_class($error)); exit(1);}\n`,
     });
+  const restorePassword = () =>
+    php(`
+$saved=json_decode(file_get_contents('/tmp/sandbox-restore-password.json'),true,64,JSON_THROW_ON_ERROR);
+\\Memo\\query('UPDATE users SET password_hash=?,password_from_verified_email=? WHERE id=?',[$saved['password_hash'],$saved['password_from_verified_email'],$saved['id']]);
+unlink('/tmp/sandbox-restore-password.json');
+`);
   const snapshot = () =>
     privateJson(
       php(`
@@ -398,10 +404,11 @@ echo json_encode(['counts'=>$counts,'brokenRelations'=>$broken,'digest'=>hash_fi
       passwordChanged = true;
       const fixture = privateJson(
         php(`
-$user=\\Memo\\query('SELECT id,email,password_hash FROM users WHERE id=?',[${id}])->fetch();
+$user=\\Memo\\query('SELECT id,email,password_hash,password_from_verified_email FROM users WHERE id=?',[${id}])->fetch();
 if(!$user)throw new RuntimeException('Restored owner disappeared');
-if(file_put_contents('/tmp/sandbox-restore-password.json',json_encode(['id'=>$user['id'],'hash'=>$user['password_hash']]))===false)throw new RuntimeException('Password recovery file');chmod('/tmp/sandbox-restore-password.json',0600);
-\\Memo\\query('UPDATE users SET password_hash=? WHERE id=?',[password_hash('${password}',PASSWORD_DEFAULT),$user['id']]);
+if(file_put_contents('/tmp/sandbox-restore-password.json',json_encode(['id'=>$user['id'],'password_hash'=>$user['password_hash'],'password_from_verified_email'=>$user['password_from_verified_email']]))===false)throw new RuntimeException('Password recovery file');chmod('/tmp/sandbox-restore-password.json',0600);
+// Временный пароль проверяет данные владельца отдельно от проектов, доступных по приглашению.
+\\Memo\\query('UPDATE users SET password_hash=?,password_from_verified_email=FALSE WHERE id=?',[password_hash('${password}',PASSWORD_DEFAULT),$user['id']]);
 $projects=\\Memo\\query('SELECT p.id,p.name,d.deleted_at FROM projects p LEFT JOIN project_details d ON d.project_id=p.id WHERE p.owner_id=? ORDER BY p.id',[$user['id']])->fetchAll();
 $cards=\\Memo\\query('SELECT c.*,d.deleted_at,COALESCE(d.pinned,0) AS pinned,d.updated_at,d.opened_at,CASE WHEN pc.id IS NOT NULL AND pcd.deleted_at IS NULL AND ppd.deleted_at IS NULL THEN c.parent_id ELSE NULL END AS visible_parent FROM cards c JOIN projects p ON p.id=c.project_id LEFT JOIN card_details d ON d.card_id=c.id LEFT JOIN cards pc ON pc.id=c.parent_id LEFT JOIN card_details pcd ON pcd.card_id=pc.id LEFT JOIN project_details ppd ON ppd.project_id=pc.project_id WHERE p.owner_id=? ORDER BY c.id',[$user['id']])->fetchAll();
 $groups=\\Memo\\query('SELECT g.* FROM field_groups g JOIN cards c ON c.id=g.card_id JOIN projects p ON p.id=c.project_id WHERE p.owner_id=? ORDER BY g.sort_order,g.id',[$user['id']])->fetchAll();
@@ -566,9 +573,7 @@ echo json_encode(['user'=>['id'=>(int)$user['id'],'email'=>$user['email']],'proj
         apiCoverage.checkedMedia++;
       }
       await request('/auth/logout', 'POST', {});
-      php(
-        `$saved=json_decode(file_get_contents('/tmp/sandbox-restore-password.json'),true,64,JSON_THROW_ON_ERROR);\\Memo\\query('UPDATE users SET password_hash=? WHERE id=?',[$saved['hash'],$saved['id']]);unlink('/tmp/sandbox-restore-password.json');`,
-      );
+      restorePassword();
       passwordChanged = false;
     }
     verifyCoverage(restored.counts, apiCoverage);
@@ -590,9 +595,7 @@ echo json_encode(['user'=>['id'=>(int)$user['id'],'email'=>$user['email']],'proj
   } finally {
     if (passwordChanged) {
       try {
-        php(
-          `$saved=json_decode(file_get_contents('/tmp/sandbox-restore-password.json'),true,64,JSON_THROW_ON_ERROR);\\Memo\\query('UPDATE users SET password_hash=? WHERE id=?',[$saved['hash'],$saved['id']]);unlink('/tmp/sandbox-restore-password.json');`,
-        );
+        restorePassword();
       } catch {
         /* Уничтожается только созданный этим тестом изолированный контейнер. */
       }

@@ -11,26 +11,10 @@ export function trackHue(clip) {
   return base + (hash % 61) - 30;
 }
 
-function bandEnergy(spectrum, hzPerBin, from, to) {
-  const first = Math.ceil(from / hzPerBin);
-  const end = Math.min(spectrum.length, Math.ceil(to / hzPerBin));
-  let energy = 0;
-  for (let bin = first; bin < end; bin++) {
-    energy += (spectrum[bin] / 255) ** 2;
-  }
-  return Math.sqrt(energy / Math.max(1, end - first));
-}
-
-export function setupSoundscape(video, canvas, glow) {
-  const Audio = window.AudioContext ?? window.webkitAudioContext;
+export function setupSoundscape(canvas, glow) {
   const graphics = canvas.getContext('2d');
   const art = graphics && createSoundscapeArt(graphics);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let audio;
-  let analyser;
-  let pending = false;
-  let spectrum;
-  let hzPerBin;
   let frame;
   let lastDraw = 0;
   let bass = 0;
@@ -39,7 +23,6 @@ export function setupSoundscape(video, canvas, glow) {
   let palette = 330;
   let hue = palette;
   let playing = false;
-  let embeddedPlaying = false;
 
   function cue(themeHue) {
     palette = themeHue;
@@ -65,12 +48,10 @@ export function setupSoundscape(video, canvas, glow) {
       graphics.setTransform(scale, 0, 0, scale, 0, 0);
     }
 
-    if (!embeddedPlaying) analyser.getByteFrequencyData(spectrum);
-    const low = embeddedPlaying ? 0.12 : bandEnergy(spectrum, hzPerBin, 40, 185);
-    const mid = embeddedPlaying ? 0.2 : bandEnergy(spectrum, hzPerBin, 185, 2200);
-    const high = embeddedPlaying ? 0.05 : bandEnergy(spectrum, hzPerBin, 2200, 8000);
+    const low = 0.12;
+    const mid = 0.2;
+    const high = 0.05;
     const brightness = (mid * 0.42 + high) / Math.max(0.14, low + mid + high);
-    // Плавная огибающая передаёт общий бас, разница с недавним уровнем подчёркивает удары.
     bass += (low - bass) * 0.23;
     floor += (low - floor) * 0.065;
     accent = Math.min(1, Math.max(accent * 0.84, (low - floor - 0.04) * 4));
@@ -80,10 +61,7 @@ export function setupSoundscape(video, canvas, glow) {
   }
 
   function sync() {
-    const audioPlaying =
-      analyser && audio.state === 'running' && playing && !video.muted && video.volume > 0;
-    const active =
-      art && (embeddedPlaying || audioPlaying) && !reduceMotion.matches && !document.hidden;
+    const active = art && playing && !reduceMotion.matches && !document.hidden;
     canvas.classList.toggle('is-playing', Boolean(active));
     if (!active) {
       cancelAnimationFrame(frame);
@@ -95,69 +73,13 @@ export function setupSoundscape(video, canvas, glow) {
     }
   }
 
-  async function prepare() {
-    try {
-      audio ??= new Audio();
-      if (audio.state !== 'running') await audio.resume();
-      if (!analyser && audio.state === 'running' && !reduceMotion.matches) {
-        const meter = audio.createAnalyser();
-        meter.fftSize = 2048;
-        meter.smoothingTimeConstant = 0.55;
-        const source = audio.createMediaElementSource(video);
-        source.connect(audio.destination);
-        source.connect(meter);
-        analyser = meter;
-        spectrum = new Uint8Array(meter.frequencyBinCount);
-        hzPerBin = audio.sampleRate / meter.fftSize;
-        audio.addEventListener('statechange', sync);
-      }
-    } catch {
-      // Браузер может оставить видеоплеер в обычном режиме, если Web Audio недоступен.
-    } finally {
-      pending = false;
-      sync();
-    }
-  }
-
-  function activate() {
-    if (
-      !Audio ||
-      !graphics ||
-      reduceMotion.matches ||
-      pending ||
-      (analyser && audio.state === 'running')
-    )
-      return;
-    pending = true;
-    void prepare();
-  }
-
-  video.addEventListener('playing', () => {
-    playing = true;
-    activate();
-    sync();
-  });
-  for (const event of ['pause', 'waiting', 'ended', 'error', 'emptied']) {
-    video.addEventListener(event, () => {
-      playing = false;
-      sync();
-    });
-  }
-  video.addEventListener('volumechange', sync);
-  document.addEventListener('visibilitychange', () => {
-    if (playing && !document.hidden) activate();
-    sync();
-  });
-  reduceMotion.addEventListener('change', () => {
-    if (playing) activate();
-    sync();
-  });
+  document.addEventListener('visibilitychange', sync);
+  reduceMotion.addEventListener('change', sync);
 
   return {
-    activate,
     cue,
-    setEmbeddedPlaying(value) {
-      embeddedPlaying = value;
+    setPlaying(value) {
+      playing = value;
       sync();
     },
   };

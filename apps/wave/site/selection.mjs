@@ -22,6 +22,10 @@ export function clipGenre(clip) {
   return clip.tags.find((tag) => genres.has(tag)) ?? 'other';
 }
 
+export function isRutubeClipId(id) {
+  return typeof id === 'string' && id.length === 39 && /^rutube-[a-f0-9]{32}$/.test(id);
+}
+
 export function normalizeName(value) {
   return value
     .normalize('NFKC')
@@ -96,14 +100,12 @@ export function pickClip(
     afterDislike,
     calibration = [],
     waveGenres = [],
-    archive = [],
     random = Math.random,
   } = {},
 ) {
   const tracks = catalog.map(describeClip);
-  const evidence = archive.length ? [...tracks, ...archive.map(describeClip)] : tracks;
-  const byId = new Map(evidence.map((track) => [track.clip.id, track]));
-  const ratedClips = evidence.flatMap((track) => {
+  const byId = new Map(tracks.map((track) => [track.clip.id, track]));
+  const ratedClips = tracks.flatMap((track) => {
     const rating = ratings[track.clip.id];
     return rating === 1 || rating === -1 ? [{ ...track, rating }] : [];
   });
@@ -112,7 +114,7 @@ export function pickClip(
   );
   const ratedSongs = new Set(ratedClips.map(({ song }) => song));
   const watchedSongs = new Map();
-  for (const track of evidence) {
+  for (const track of tracks) {
     const signal = playback[track.clip.id];
     if (!ratedSongs.has(track.song) && (signal === 1 || signal === -1)) {
       watchedSongs.set(track.song, { ...track, signal });

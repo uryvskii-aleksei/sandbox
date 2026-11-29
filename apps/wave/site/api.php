@@ -143,11 +143,16 @@ function readBody(): array
     return $body;
 }
 
+function isRutubeClipId(mixed $id): bool
+{
+    return is_string($id) && preg_match('/^rutube-[a-f0-9]{32}$/D', $id) === 1;
+}
+
 function preferences(PDO $db, int $userId, string $table): array
 {
     $query = $db->prepare("SELECT clip_id, value FROM $table WHERE user_id = ?");
     $query->execute([$userId]);
-    return $query->fetchAll(PDO::FETCH_KEY_PAIR);
+    return array_filter($query->fetchAll(PDO::FETCH_KEY_PAIR), 'isRutubeClipId', ARRAY_FILTER_USE_KEY);
 }
 
 function waveSlug(PDO $db, int $userId): string
@@ -354,7 +359,7 @@ function rate(PDO $db, array $body, bool $automatic): void
     $clip = $body['id'] ?? null;
     $value = $automatic ? 1 : ($body['value'] ?? null);
     if (
-        !is_string($clip) || !preg_match('/^[a-z0-9-]{1,64}$/D', $clip) ||
+        !isRutubeClipId($clip) ||
         !in_array($value, [-1, 0, 1], true) ||
         ($value !== 0 && !in_array($clip, knownClips($db), true))
     ) {

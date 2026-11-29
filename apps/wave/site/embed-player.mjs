@@ -1,4 +1,4 @@
-import { createPlaybackProgress } from './playback.mjs?v=1';
+import { createPlaybackProgress } from './playback.mjs?v=2';
 
 const rutubeOrigin = 'https://rutube.ru';
 

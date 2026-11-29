@@ -1,11 +1,3 @@
-export function watchedSeconds(ranges) {
-  let total = 0;
-  for (let index = 0; index < ranges.length; index++) {
-    total += ranges.end(index) - ranges.start(index);
-  }
-  return total;
-}
-
 function watchedShare(watched, duration) {
   if (!Number.isFinite(watched) || !Number.isFinite(duration) || duration <= 0) return 0;
   return Math.min(1, Math.max(0, watched / duration));

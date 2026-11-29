@@ -337,18 +337,12 @@ summary:focus-visible {
   background: #100d1159;
 }
 
-.video,
 .embed-player,
 .clip-preview {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-}
-
-.video {
-  cursor: pointer;
-  object-fit: contain;
 }
 
 .embed-player,

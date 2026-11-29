@@ -1486,7 +1486,7 @@ kbd {
   background: var(--peer-color);
   color: #fff;
   border: 2px solid white;
-  border-radius: 5px;
+  border-radius: 100%;
   text-align: center;
 }
 .participant-avatar + .participant-avatar {

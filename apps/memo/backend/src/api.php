@@ -44,8 +44,9 @@ function route(): never
     if ($method === 'POST' && in_array($path, ['/auth/register', '/auth/login'], true)) {
         $body = jsonBody();
         $email = strtolower(text($body['email'] ?? '', 254));
-        $password = $body['password'] ?? '';
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || !is_string($password) || strlen($password) < 8 || strlen($password) > 72) fail(422, 'Укажите email и пароль от 8 до 72 байт.');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail(422, 'Укажите действительный email.');
+        $password = passwordInput($body['password'] ?? null);
+        $emailVerified = false;
         $attempts = (int) ($_SESSION['login_attempts'] ?? 0);
         if (($_SESSION['login_since'] ?? 0) < time() - 900) { $attempts = 0; $_SESSION['login_since'] = time(); }
         if ($attempts >= 15) fail(429, 'Слишком много попыток. Попробуйте через 15 минут.');
@@ -59,8 +60,9 @@ function route(): never
             $user = query('SELECT * FROM users WHERE email=?', [$email])->fetch();
             if (!$user || $user['password_hash'] === null || !password_verify($password, $user['password_hash'])) fail(401, 'Неверный email или пароль.');
             $id = (int) $user['id'];
+            $emailVerified = (bool) $user['password_from_verified_email'];
         }
-        respond(startUserSession($id));
+        respond(startUserSession($id, $emailVerified));
     }
     if ($method === 'POST' && $path === '/auth/email-link') {
         requestEmailLogin(jsonBody()['email'] ?? '');
@@ -74,6 +76,10 @@ function route(): never
         respond(['user' => null, 'csrfToken' => $_SESSION['csrf']]);
     }
     $user = requireUser(); $owner = $user['id'];
+    if ($method === 'POST' && $path === '/auth/initial-password') {
+        setInitialPassword($owner, passwordInput(jsonBody()['password'] ?? null));
+        respond(null);
+    }
     $path = resolvePublicPath($path, $owner);
     if ($path === '/search' && $method === 'GET') respond(searchCards($owner));
     if ($path === '/trash' && $method === 'GET') respond(trashContents($owner));

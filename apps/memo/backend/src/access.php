@@ -9,7 +9,7 @@ function projectAccess(string $alias): string
 
 function memberAccount(int $user): int
 {
-    // Прежняя регистрация не проверяет почту. Доступ участника требует входа по ссылке из почты.
+    // Доступ участника требует подтверждённого входа через почту или через пароль, установленный после такого входа.
     return ($_SESSION['verified_email_user'] ?? null) === $user ? $user : 0;
 }
 

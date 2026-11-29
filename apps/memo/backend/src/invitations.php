@@ -134,5 +134,22 @@ function redeemEmailLink(mixed $value): array
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $error;
     }
-    return startUserSession($user, true) + ['project' => $project['publicId'] ?? null];
+    $needsPassword = (bool) query('SELECT password_hash IS NULL FROM users WHERE id=?', [$user])->fetchColumn();
+    return startUserSession($user, true) + ['project' => $project['publicId'] ?? null, 'needsPassword' => $needsPassword];
+}
+
+function setInitialPassword(int $user, string $password): void
+{
+    if (memberAccount($user) !== $user) fail(403, 'Сначала войдите по ссылке из письма.');
+
+    $changed = query('UPDATE users SET password_hash=?,password_from_verified_email=TRUE
+        WHERE id=? AND password_hash IS NULL', [password_hash($password, PASSWORD_DEFAULT), $user]);
+    if ($changed->rowCount() === 1) return;
+
+    // При потере ответа повтор той же установки безопасен. Существующий пароль не заменяем.
+    $account = query('SELECT password_hash,password_from_verified_email FROM users WHERE id=?', [$user])->fetch();
+    if (!$account || !$account['password_from_verified_email'] ||
+        !is_string($account['password_hash']) || !password_verify($password, $account['password_hash'])) {
+        fail(409, 'Пароль уже установлен. Продолжите работу или войдите с установленным паролем.');
+    }
 }

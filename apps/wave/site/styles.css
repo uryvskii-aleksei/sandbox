@@ -13,6 +13,8 @@
   --stage-gap: 0.75rem;
   --panel-gap: 0.65rem;
   --control-size: 2.75rem;
+  --transport-size: 4.125rem;
+  --control-highlight-size: calc((var(--control-size) + var(--transport-size)) / 2);
   --control-radius: 0.625rem;
 }
 
@@ -160,8 +162,11 @@ summary:focus-visible {
   line-height: 1;
 }
 
-.search-button {
+.control.search-button {
   position: relative;
+  inline-size: var(--control-highlight-size);
+  border: 0;
+  color: #fff;
 }
 
 .page-header:has(.header-search:not([hidden])) {
@@ -484,7 +489,6 @@ summary:focus-visible {
 
 .transport {
   --transport-gap: 0.35rem;
-  --transport-size: 4.125rem;
   --reaction-column: calc(var(--control-size) + var(--stage-gap) - var(--transport-gap));
   display: grid;
   grid-template-columns: var(--reaction-column) repeat(3, minmax(0, 1fr)) var(--reaction-column);
@@ -545,10 +549,7 @@ summary:focus-visible {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  inline-size: min(
-    100%,
-    calc((var(--control-size) + var(--transport-size, var(--control-size))) / 2)
-  );
+  inline-size: min(100%, var(--control-highlight-size));
   aspect-ratio: 1;
   border-radius: inherit;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -567,13 +568,11 @@ summary:focus-visible {
 
 .reaction {
   border-color: color-mix(in srgb, var(--accent) 42%, transparent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
+  color: #fff;
 }
 
 .reaction[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  background: var(--accent-button);
 }
 
 .transport .reaction:is(:hover, :focus-visible):not(:disabled) {
@@ -581,7 +580,7 @@ summary:focus-visible {
 }
 
 .transport .reaction[aria-pressed='true']:is(:hover, :focus-visible):not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-hover);
 }
 
 .symbol {

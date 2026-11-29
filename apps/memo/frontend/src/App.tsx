@@ -16,7 +16,7 @@ import { ProjectInviteDialog } from './ProjectInviteDialog';
 import { childPosition, excerpt } from './graph';
 import { parseRoute, routeUrl } from './routes';
 import type { EntityRef, Route } from './routes';
-import { canvasTools, isTextInput, shortcutHelp, toolbarTools } from './shortcuts';
+import { isTextInput, shortcutHelp, toolbarTools } from './shortcuts';
 import type { CanvasTool } from './shortcuts';
 import {
   clearGuestStorage,
@@ -904,7 +904,7 @@ export function App() {
         return;
       const tool =
         event.shiftKey && !busy && workspaceView && active && loaded && loadedKey === loadKey
-          ? canvasTools.find(({ key }) => event.code === `Key${key}`)
+          ? toolbarTools.find(({ key }) => event.code === `Key${key}`)
           : undefined;
       if (tool) {
         event.preventDefault();

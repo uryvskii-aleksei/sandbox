@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS card_documents (
 CREATE TABLE IF NOT EXISTS board_marks (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   project_id INT UNSIGNED NOT NULL,
-  kind ENUM('label','line','square','circle','stroke') NOT NULL,
+  kind ENUM('label','line','square','stroke') NOT NULL,
   label VARCHAR(128) NOT NULL DEFAULT '',
   label_scale DOUBLE NOT NULL DEFAULT 1,
   x DOUBLE NOT NULL,

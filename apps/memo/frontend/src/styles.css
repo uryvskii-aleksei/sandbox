@@ -2057,7 +2057,11 @@ kbd {
 .mark-lines .mark-fill {
   fill: #fff;
 }
-.mark-lines g:is([data-kind='square'], [data-kind='circle']) .mark-hit {
+.mark-lines .mark-fill,
+.mark-lines .mark-preview[data-kind='square'] {
+  stroke: var(--accent);
+}
+.mark-lines g[data-kind='square'] .mark-hit {
   pointer-events: all;
 }
 .shape-caption {
@@ -2071,23 +2075,40 @@ kbd {
   align-items: end;
   height: 100%;
 }
-.shape-caption-text,
+.shape-caption-fit,
 .shape-caption-pencil {
   grid-column: 2;
+}
+.shape-caption-text,
+.shape-caption-pencil {
   pointer-events: auto;
 }
-.shape-caption-text {
-  padding: 0;
+.shape-caption-fit {
+  position: relative;
+  max-width: var(--shape-caption-width);
   color: var(--accent);
-  font-size: 24px;
+  font-size: var(--shape-caption-font-size);
   font-weight: 650;
-  line-height: 1.18;
   text-align: center;
   overflow-wrap: anywhere;
 }
-.shape-caption-text > span,
-.shape-caption-mirror {
+.shape-caption-text {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+}
+.shape-caption-probe,
+.shape-caption-text > span {
   white-space: pre-wrap;
+}
+.shape-caption-probe {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--shape-caption-width);
+  visibility: hidden;
+  pointer-events: none;
+}
+.shape-caption-text > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -2127,7 +2148,7 @@ kbd {
 .connection-label:focus-visible {
   background: #f0f4fb;
 }
-.mark-lines .mark-preview {
+.mark-lines .mark-preview[data-kind='stroke'] {
   stroke-dasharray: 6 4;
 }
 .mark-lines .mark-preview {
@@ -2204,23 +2225,11 @@ kbd {
 .shape-caption-editor {
   transform: translate(-50%, -100%);
 }
-.shape-caption-draft {
-  display: grid;
-  color: var(--accent);
-  font-size: 24px;
-  font-weight: 650;
-  line-height: 1.18;
-  text-align: center;
-}
-.shape-caption-draft :is(textarea, .shape-caption-mirror) {
-  grid-area: 1 / 1;
+.shape-caption-input {
+  display: block;
+  width: var(--shape-caption-width);
+  height: var(--shape-caption-text-height, 1.18em);
   overflow-wrap: anywhere;
-}
-.shape-caption-mirror {
-  visibility: hidden;
-}
-.shape-caption-draft textarea {
-  height: 100%;
   min-height: 1.18em;
   padding: 0;
   border: 0;
@@ -2229,7 +2238,7 @@ kbd {
   text-align: center;
   resize: none;
 }
-.shape-caption-draft textarea:focus {
+.shape-caption-input:focus {
   outline: none;
 }
 @media (pointer: coarse) {
@@ -2612,7 +2621,7 @@ select {
 .board-marquee {
   position: absolute;
   z-index: 5;
-  border: 2px solid #334c78;
+  border: 2px dashed #334c78;
   background: #678bc728;
   pointer-events: none;
 }

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Card } from './types';
+import { defaultTitleFontSize, fitTitleFont } from './titleFit';
 
 type CardSize = NonNullable<Card['size']>;
 
@@ -20,18 +21,13 @@ export function CardTitleFit({
     if (!probe || !container) return;
 
     const available = container.clientHeight;
-    let minimum = 11;
-    let maximum = 28;
-    while (minimum < maximum) {
-      const font = Math.ceil((minimum + maximum) / 2);
-      probe.style.fontSize = `${font}px`;
-      if (probe.offsetHeight <= available) minimum = font;
-      else maximum = font - 1;
-    }
-
-    probe.style.fontSize = `${minimum}px`;
+    const fontSize = fitTitleFont(
+      probe,
+      defaultTitleFontSize,
+      () => probe.offsetHeight <= available,
+    );
     const lineHeight = Number.parseFloat(getComputedStyle(probe).lineHeight);
-    container.style.setProperty('--card-title-font-size', `${minimum}px`);
+    container.style.setProperty('--card-title-font-size', `${fontSize}px`);
     container.style.setProperty(
       '--card-title-text-height',
       `${Math.min(available, probe.offsetHeight)}px`,

@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -7,20 +7,33 @@ import type {
   Ref,
   SVGAttributes,
 } from 'react';
+import { cardWidth } from './graph';
 import { useWorkspaceClient } from './WorkspaceClient';
 import type { MarkTool } from './shortcuts';
 import type { BoardMark, BoardMarkUpdate, Card, NewBoardMark, Sketch } from './types';
+import { defaultTitleFontSize, fitTitleFont } from './titleFit';
 import { IconButton } from './ui';
 
 type Point = Card['coordinates'];
 export type StartShapeDrag = (event: ReactPointerEvent<HTMLElement>, id: number) => boolean;
-const captionGap = 8;
+const captionGap = 12;
+const captionLines = 3;
+const captionLineHeight = 1.18;
 const shapeCaptionAnchor = ({ at, end }: Sketch): Point => ({
   x: (at.x + end.x) / 2,
   y: Math.min(at.y, end.y) - captionGap,
 });
-const shapeCaptionWidth = ({ at, end }: Sketch) =>
-  Math.max(120, Math.min(420, Math.abs(end.x - at.x)));
+function shapeCaptionLayout({ at, end }: Sketch) {
+  const shapeWidth = Math.abs(end.x - at.x);
+  const inset = Math.min(40, shapeWidth * 0.12);
+  return {
+    width: Math.max(48, Math.min(420, shapeWidth - 2 * inset)),
+    maxFontSize: Math.max(
+      11,
+      Math.min(32, Math.round((shapeWidth * defaultTitleFontSize) / cardWidth)),
+    ),
+  };
+}
 const corners = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
 type Corner = (typeof corners)[number];
 type Handle = 'at' | 'end' | 'body' | Corner;
@@ -86,26 +99,14 @@ function moveMark(
     y: Math.max(-limit, Math.min(limit, point.y + dy)),
   });
   if (isCorner(handle)) {
-    if (mark.kind !== 'square' && mark.kind !== 'circle') return mark;
+    if (mark.kind !== 'square') return mark;
     const point = shapeCorner(mark, handle);
     const anchor = shapeCorner(mark, handle, true);
-    if (mark.kind === 'circle') {
-      const xSign = Math.sign(point.x - anchor.x);
-      const ySign = Math.sign(point.y - anchor.y);
-      // Указатель меняет диаметр вдоль диагонали, противоположный угол остаётся на месте.
-      const size = Math.max(1, Math.abs(point.x - anchor.x) + (dx * xSign + dy * ySign) / 2);
-      const target = { x: anchor.x + size * xSign, y: anchor.y + size * ySign };
-      return { ...mark, at: anchor, end: equalSides(anchor, target) };
-    }
     const target = shift(point);
     return { ...mark, at: anchor, end: constrain ? equalSides(anchor, target) : target };
   }
   if (mark.kind === 'label') return { ...mark, at: shift(mark.at) };
-  if (handle !== 'body') {
-    const target = shift(mark[handle]);
-    const anchor = handle === 'at' ? mark.end : mark.at;
-    return { ...mark, [handle]: mark.kind === 'line' ? target : equalSides(anchor, target) };
-  }
+  if (handle !== 'body') return { ...mark, [handle]: shift(mark[handle]) };
   dx = Math.max(
     -limit - Math.min(mark.at.x, mark.end.x),
     Math.min(limit - Math.max(mark.at.x, mark.end.x), dx),
@@ -122,7 +123,7 @@ export function useCanvasMarks(project: number) {
   const [items, setItems] = useState<BoardMark[]>([]);
   const [draft, setDraft] = useState<{
     id: number;
-    kind: 'label' | 'square' | 'circle';
+    kind: 'label' | 'square';
     at: Point;
     text: string;
     scale?: number;
@@ -252,7 +253,7 @@ export function useCanvasMarks(project: number) {
       setPreview(drawing.current);
       return true;
     }
-    if (current.kind === 'circle' || (current.kind === 'square' && straight)) {
+    if (current.kind === 'square' && straight) {
       end = equalSides(current.at, end);
     }
     drawing.current = { ...current, end };
@@ -340,9 +341,48 @@ function MarkStroke({ sketch, ...props }: { sketch: Sketch } & SVGAttributes<SVG
   const width = Math.abs(end.x - at.x);
   const x = Math.min(at.x, end.x);
   const y = Math.min(at.y, end.y);
-  if (kind === 'square')
-    return <rect {...props} x={x} y={y} width={width} height={Math.abs(end.y - at.y)} />;
-  return <circle {...props} cx={x + width / 2} cy={y + width / 2} r={width / 2} />;
+  return <rect {...props} x={x} y={y} width={width} height={Math.abs(end.y - at.y)} />;
+}
+
+function ShapeCaptionFit({
+  text,
+  layout: { width, maxFontSize },
+  children,
+}: {
+  text: string;
+  layout: ReturnType<typeof shapeCaptionLayout>;
+  children: ReactNode;
+}) {
+  const mirror = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const probe = mirror.current;
+    const container = probe?.parentElement;
+    if (!probe || !container) return;
+    const heightLimit = (fontSize: number) =>
+      Math.ceil(captionLines * captionLineHeight * fontSize);
+    const fontSize = fitTitleFont(
+      probe,
+      maxFontSize,
+      (size) => probe.offsetHeight <= heightLimit(size),
+    );
+    container.style.setProperty('--shape-caption-font-size', `${fontSize}px`);
+    container.style.setProperty(
+      '--shape-caption-text-height',
+      `${Math.min(probe.offsetHeight, heightLimit(fontSize))}px`,
+    );
+  }, [text, width, maxFontSize]);
+  const style: CSSProperties & { '--shape-caption-width': string } = {
+    '--shape-caption-width': `${width}px`,
+    lineHeight: captionLineHeight,
+  };
+  return (
+    <div className="shape-caption-fit" style={style}>
+      <span ref={mirror} className="shape-caption-probe" aria-hidden="true">
+        {!text || text.endsWith('\n') ? text + '\u200b' : text}
+      </span>
+      {children}
+    </div>
+  );
 }
 
 function ShapeCaption({
@@ -357,8 +397,9 @@ function ShapeCaption({
   children: ReactNode;
 }) {
   const anchor = shapeCaptionAnchor(sketch);
-  const width = shapeCaptionWidth(sketch) + 66;
-  const height = 88;
+  const layout = shapeCaptionLayout(sketch);
+  const width = layout.width + 66;
+  const height = Math.ceil(layout.maxFontSize * captionLineHeight * captionLines);
   return (
     <foreignObject
       className="shape-caption"
@@ -369,16 +410,18 @@ function ShapeCaption({
     >
       <div className="shape-caption-row" onPointerDown={(event) => event.stopPropagation()}>
         {sketch.text ? (
-          <button
-            type="button"
-            className="shape-caption-text"
-            aria-label={`Изменить подпись «${sketch.text}»`}
-            title="Изменить подпись"
-            disabled={disabled}
-            onClick={onEdit}
-          >
-            <span>{sketch.text}</span>
-          </button>
+          <ShapeCaptionFit text={sketch.text} layout={layout}>
+            <button
+              type="button"
+              className="shape-caption-text"
+              aria-label={`Изменить подпись «${sketch.text}»`}
+              title={sketch.text}
+              disabled={disabled}
+              onClick={onEdit}
+            >
+              <span>{sketch.text}</span>
+            </button>
+          </ShapeCaptionFit>
         ) : (
           <IconButton
             className="shape-caption-pencil"
@@ -399,13 +442,11 @@ const sketchNames: Record<Sketch['kind'], string> = {
   line: 'Линия разметки',
   stroke: 'Свободный штрих',
   square: 'Прямоугольник разметки',
-  circle: 'Круг разметки',
 };
 const sketchTrash: Record<Sketch['kind'], string> = {
   line: 'Удалить линию',
   stroke: 'Удалить штрих',
   square: 'Удалить прямоугольник',
-  circle: 'Удалить круг',
 };
 
 export function MarkLayer({
@@ -455,9 +496,7 @@ export function MarkLayer({
     return true;
   };
   useImperativeHandle(shapeDragRef, () => (event, id) => {
-    const shape = marks.items.find(
-      (mark) => mark.id === id && (mark.kind === 'circle' || mark.kind === 'square'),
-    );
+    const shape = marks.items.find((mark) => mark.id === id && mark.kind === 'square');
     return shape ? start(event, shape, 'body') : false;
   });
   const displacement = (event: PointerEvent, current: Gesture) => ({
@@ -656,7 +695,7 @@ export function MarkLayer({
           const point = isCorner(handle) ? shapeCorner(mark, handle) : mark[handle];
           const bounds = { x: point.x - 6, y: point.y - 6, width: 12, height: 12 };
           const name = isCorner(handle)
-            ? `${cornerNames[handle]} ${mark.kind === 'circle' ? 'круга' : 'прямоугольника'}`
+            ? `${cornerNames[handle]} прямоугольника`
             : handle === 'at'
               ? 'Начало линии разметки'
               : 'Конец линии разметки';
@@ -678,7 +717,11 @@ export function MarkLayer({
     );
   };
   const preview = marks.preview && (
-    <MarkStroke sketch={marks.preview} className="mark-stroke mark-preview" />
+    <MarkStroke
+      sketch={marks.preview}
+      className="mark-stroke mark-preview"
+      data-kind={marks.preview.kind}
+    />
   );
   return (
     <>
@@ -742,12 +785,10 @@ export function MarkLayer({
           }}
         >
           {draftShape ? (
-            <div className="shape-caption-draft" style={{ width: shapeCaptionWidth(draftShape) }}>
-              <span className="shape-caption-mirror" aria-hidden="true">
-                {draft.text + '\u200b'}
-              </span>
+            <ShapeCaptionFit text={draft.text} layout={shapeCaptionLayout(draftShape)}>
               <textarea
                 key={draft.id}
+                className="shape-caption-input"
                 autoFocus
                 rows={1}
                 aria-label="Подпись фигуры"
@@ -766,7 +807,7 @@ export function MarkLayer({
                   marks.saveLabel();
                 }}
               />
-            </div>
+            </ShapeCaptionFit>
           ) : (
             <input
               key={draft.id}

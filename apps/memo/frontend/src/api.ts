@@ -51,7 +51,7 @@ const isMark = (value: unknown): value is BoardMark =>
   ((value.kind === 'label' &&
     typeof value.text === 'string' &&
     (value.scale === undefined || number(value.scale))) ||
-    ((value.kind === 'line' || value.kind === 'square' || value.kind === 'circle') &&
+    ((value.kind === 'line' || value.kind === 'square') &&
       point(value.end) &&
       (value.text === undefined || typeof value.text === 'string')) ||
     (value.kind === 'stroke' &&

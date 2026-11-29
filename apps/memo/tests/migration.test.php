@@ -16,6 +16,21 @@ try {
     query('ALTER TABLE cards DROP COLUMN auto_height');
     query('INSERT INTO projects(owner_id,name) VALUES(?,?)', [$owner, 'Legacy migration fixture']);
     $project = (int) database()->lastInsertId();
+    query("ALTER TABLE board_marks MODIFY COLUMN kind ENUM('label','line','square','circle','stroke') NOT NULL");
+    query("INSERT INTO board_marks(project_id,kind,x,y,end_x,end_y) VALUES(?,'circle',0,0,40,40)", [$project]);
+    $removedMark = (int) database()->lastInsertId();
+    try {
+        require '/var/www/memo/database/migrate.php';
+        throw new LogicException('Migration accepted a database containing a circle');
+    } catch (RuntimeException $error) {
+        if (!str_contains($error->getMessage(), 'В базе есть сохранённые круги')) throw $error;
+    }
+    if (query('SELECT kind FROM board_marks WHERE id=?', [$removedMark])->fetchColumn() !== 'circle')
+        throw new RuntimeException('Migration did not preserve the unexpected mark');
+    query('DELETE FROM board_marks WHERE id=?', [$removedMark]);
+    query("INSERT INTO board_marks(project_id,kind,x,y,end_x,end_y,stroke_points)
+        VALUES(?,'stroke',0,0,40,40,?)", [$project, '[{"x":0,"y":0},{"x":1,"y":1}]']);
+    $stroke = (int) database()->lastInsertId();
     query('INSERT INTO cards(project_id,name) VALUES(?,?)', [$project, 'Parent']);
     $parent = (int) database()->lastInsertId();
     query('INSERT INTO cards(project_id,parent_id,name,height) VALUES(?,?,?,?)', [$project, $parent, 'Child', 248]);
@@ -33,7 +48,19 @@ try {
     $earlierDefault = (int) database()->lastInsertId();
     query('INSERT INTO cards(project_id,name,width,height) VALUES(?,?,?,?)', [$project, 'Square default', 188, 188]);
     $squareDefault = (int) database()->lastInsertId();
-    require '/var/www/memo/database/migrate.php';
+    $existingSqlMode = query('SELECT @@SESSION.sql_mode')->fetchColumn();
+    query("SET SESSION sql_mode=''");
+    try {
+        require '/var/www/memo/database/migrate.php';
+        if (query('SELECT @@SESSION.sql_mode')->fetchColumn() !== '')
+            throw new RuntimeException('Migration did not restore the previous SQL mode');
+    } finally {
+        query('SET SESSION sql_mode=?', [$existingSqlMode]);
+    }
+    $markKind = query("SHOW COLUMNS FROM board_marks WHERE Field='kind'")->fetch();
+    if ($markKind['Type'] !== "enum('label','line','square','stroke')" ||
+        query('SELECT kind FROM board_marks WHERE id=?', [$stroke])->fetchColumn() !== 'stroke')
+        throw new RuntimeException('Migration did not drop the circle kind or changed an existing stroke');
     $cursorBoard = query("SHOW COLUMNS FROM board_cursors WHERE Field='folder_id'")->fetch();
     if ($cursorBoard['Default'] !== '0') throw new RuntimeException('Old cursor table does not accept project-only updates');
     query('ALTER TABLE board_cursors DROP COLUMN folder_id');

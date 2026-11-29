@@ -52,7 +52,7 @@ export interface Card {
   openedAt?: string | null;
 }
 // Существующий тип square хранит и квадраты, и прямоугольники.
-export type SketchKind = 'line' | 'square' | 'circle';
+export type SketchKind = 'line' | 'square';
 export type Sketch = {
   at: Card['coordinates'];
   end: Card['coordinates'];

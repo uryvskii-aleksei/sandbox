@@ -3,13 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseClip, permitsPlayback } from '../catalog/import-rutube.mjs';
 import { searchClips } from '../site/library.mjs';
-import {
-  createPlaybackProgress,
-  playbackSignal,
-  watchedReplay,
-  watchedSeconds,
-} from '../site/playback.mjs';
-import { clipGenre, pickClip } from '../site/selection.mjs';
+import { createPlaybackProgress, playbackSignal, watchedReplay } from '../site/playback.mjs';
+import { clipGenre, isRutubeClipId, pickClip } from '../site/selection.mjs';
 
 const seed = { id: 'seed', artist: 'A', tags: ['pop', 'dance'] };
 const similar = { id: 'similar', artist: 'B', tags: ['pop', 'dance'] };
@@ -55,19 +50,6 @@ test('массовый импорт RUTUBE отбирает отдельные �
   assert.equal(permitsPlayback(options, id), true);
   assert.equal(permitsPlayback({ ...options, acl_access: { allowed: false } }, id), false);
   assert.equal(permitsPlayback(options, 'b'.repeat(32)), false);
-});
-
-test('оценка архивного клипа учитывается в подборе RUTUBE', () => {
-  const station = [similar, unrelated];
-  const archive = [seed];
-  assert.ok(
-    drawCount(station, { seed: 1 }, { archive }, (clip) => clip === similar) >
-      drawCount(station, {}, { archive }, (clip) => clip === similar),
-  );
-  assert.equal(
-    drawCount(station, { seed: 1 }, { archive }, (clip) => clip === seed),
-    0,
-  );
 });
 
 test('лайк и дизлайк меняют частоту клипов того же жанра от других исполнителей', () => {
@@ -118,10 +100,6 @@ test('доля просмотренного отличает ранний про
 });
 
 test('перемотка, пауза и повтор просмотренного отрезка не добавляют лишнее время', () => {
-  const ranges = { length: 2, start: (i) => [0, 177][i], end: (i) => [5, 180][i] };
-  assert.equal(watchedSeconds(ranges), 8);
-  assert.equal(playbackSignal('ended', watchedSeconds(ranges), 180), 0);
-
   const progress = createPlaybackProgress();
   progress.sample(0, 0);
   progress.sample(1, 1000);
@@ -203,9 +181,9 @@ test('серия дизлайков переключает жанры, пока 
 });
 
 test('в стартовой подборке слышны разные жанры даже при большом архиве поп-клипов', () => {
-  const station = JSON.parse(
-    readFileSync(new URL('../site/catalog.json', import.meta.url), 'utf8'),
-  );
+  const clips = JSON.parse(readFileSync(new URL('../site/catalog.json', import.meta.url), 'utf8'));
+  // Группируем интервалы вероятности, чтобы шаг выборки не зависел от порядка строк каталога.
+  const station = Object.values(Object.groupBy(clips, clipGenre)).flat();
   const draws = Array.from({ length: 200 }, (_, index) =>
     clipGenre(pickClip(station, {}, { random: () => (index + 0.5) / 200 })),
   );
@@ -331,30 +309,22 @@ test('поиск находит исполнителей по названию, 
   assert.deepEqual(searchClips(clips, ' … '), []);
 });
 
-test('у стартового каталога уникальные ID, теги и атрибуция', () => {
+test('в стартовом каталоге только клипы RUTUBE с уникальными ID, тегами и атрибуцией', () => {
   const clips = JSON.parse(readFileSync(new URL('../site/catalog.json', import.meta.url), 'utf8'));
   assert.equal(new Set(clips.map(({ id }) => id)).size, clips.length);
-  assert.equal(new Set(clips.map(({ video, embed }) => video ?? embed)).size, clips.length);
-  assert.deepEqual(new Set(clips.map(({ provider }) => provider)), new Set([undefined, 'rutube']));
+  assert.equal(new Set(clips.map(({ embed }) => embed)).size, clips.length);
+  assert.deepEqual(new Set(clips.map(({ provider }) => provider)), new Set(['rutube']));
   assert.ok(
     clips.every(
       ({ id, artist, title, tags, credit }) =>
-        /^[a-z0-9-]{1,64}$/.test(id) && artist && title && tags.length && credit,
+        isRutubeClipId(id) && artist && title && tags.length && credit,
     ),
   );
   for (const clip of clips) {
     const source = new URL(clip.source);
-    if (clip.provider === 'rutube') {
-      assert.equal(source.origin, 'https://rutube.ru');
-      assert.equal(clip.embed, `https://rutube.ru/play/embed/${clip.id.slice(7)}`);
-      assert.equal(new URL(clip.poster).origin, 'https://pic.rtbcdn.ru');
-    } else {
-      assert.equal(source.origin, 'https://commons.wikimedia.org');
-      assert.equal(new URL(clip.video).origin, 'https://upload.wikimedia.org');
-      assert.equal(new URL(clip.poster).origin, 'https://thumb.wikimedia.org');
-      assert.match(new URL(clip.poster).pathname, /\.webm\.jpg$/);
-      assert.match(clip.license.name, /^CC BY(?:-SA)? \d\.\d$/);
-      assert.equal(new URL(clip.license.url).origin, 'https://creativecommons.org');
-    }
+    assert.equal(source.origin, 'https://rutube.ru');
+    assert.equal(clip.embed, `https://rutube.ru/play/embed/${clip.id.slice(7)}`);
+    assert.equal(new URL(clip.poster).origin, 'https://pic.rtbcdn.ru');
+    assert.equal(clip.video, undefined);
   }
 });

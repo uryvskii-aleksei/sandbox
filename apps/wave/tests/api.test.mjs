@@ -9,7 +9,8 @@ import test from 'node:test';
 
 const app = new URL('../', import.meta.url);
 const catalog = JSON.parse(await readFile(new URL('site/catalog.json', app), 'utf8'));
-const [first, second, third] = catalog;
+const first = catalog.find((clip) => clip.tags[0] === 'electronic');
+const [second, third] = catalog.filter((clip) => clip !== first);
 
 function client(url) {
   let cookie = '';
@@ -243,6 +244,44 @@ test('оценки известных клипов сохраняются и с�
   assert.deepEqual(withoutDislike.playback, { [published.id]: 1 });
   await visit({ action: 'rate', id: embedded.id, value: 0 });
   assert.deepEqual((await visit()).ratings, {});
+});
+
+test('старые оценки остаются в базе, а API показывает только историю RUTUBE', async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'wave-retired-source-test-'));
+  const dbPath = path.join(temp, 'wave.sqlite3');
+  const root = await startPreview(t, temp, { dbPath });
+  const visit = client(root + '/wave/api.php');
+  await visit();
+  await visit({ action: 'register', login: 'retired-clips@example.invalid', password: 'test' });
+  await visit({ action: 'rate', id: first.id, value: 1 });
+  const legacyId = 'retired-track';
+  execFileSync('php', [
+    '-r',
+    `$db = new PDO('sqlite:' . $argv[1]);
+     $id = $db->query('SELECT id FROM users LIMIT 1')->fetchColumn();
+     $db->prepare('INSERT INTO ratings VALUES (?, ?, ?)')->execute([$id, $argv[2], -1]);
+     $db->prepare('INSERT INTO playback_preferences VALUES (?, ?, ?)')->execute([$id, $argv[2], 1]);`,
+    dbPath,
+    legacyId,
+  ]);
+  const state = await visit();
+  assert.deepEqual(state.ratings, { [first.id]: 1 });
+  assert.deepEqual(state.playback, {});
+  await visit({ action: 'rate', id: legacyId, value: 0 }, 400);
+  const persisted = execFileSync(
+    'php',
+    [
+      '-r',
+      `$db = new PDO('sqlite:' . $argv[1]);
+     $old = $db->prepare('SELECT value FROM ratings WHERE clip_id = ?');
+     $old->execute([$argv[2]]);
+     echo $old->fetchColumn();`,
+      dbPath,
+      legacyId,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(persisted, '-1');
 });
 
 test('лента принимает полный музыкальный клип и отбрасывает материалы о нём', () => {

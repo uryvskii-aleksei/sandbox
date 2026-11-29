@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#141116" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Wave — видеорадио Amodu</title>
-    <link rel="stylesheet" href="./styles.css?v=12" />
-    <script type="module" src="./radio.mjs?v=16"></script>
+    <link rel="stylesheet" href="./styles.css?v=14" />
+    <script type="module" src="./radio.mjs?v=17"></script>
   </head>
   <body>
     <canvas class="soundscape" id="soundscape" aria-hidden="true"></canvas>
@@ -73,17 +73,6 @@
       <div class="player-stage">
         <section class="deck" aria-label="Плеер Wave">
           <div class="screen" id="video-screen">
-            <video
-              class="video"
-              id="video"
-              playsinline
-              crossorigin="anonymous"
-              preload="auto"
-              aria-label="Музыкальный клип"
-              aria-keyshortcuts="F"
-              title="Полноэкранный режим · F"
-              hidden
-            ></video>
             <button
               class="clip-preview"
               id="clip-preview"
@@ -192,8 +181,7 @@
       </div>
       <p id="clip-credit" class="clip-credit"></p>
       <p class="clip-links">
-        <a id="video-source" target="_blank" rel="noopener">Wikimedia Commons</a>
-        <a id="clip-license" target="_blank" rel="noopener"></a>
+        <a id="video-source" target="_blank" rel="noopener">RUTUBE</a>
       </p>
     </dialog>
 

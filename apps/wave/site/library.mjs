@@ -1,4 +1,4 @@
-import { clipGenre, normalizeName } from './selection.mjs?v=8';
+import { clipGenre, isRutubeClipId, normalizeName } from './selection.mjs?v=9';
 
 const genreNames = {
   pop: 'Поп',
@@ -126,12 +126,12 @@ export function setupLibrary(account, selectClip, getStation) {
     searchResults.replaceChildren(...matches.slice(0, limit).map(searchResult));
   }
 
-  function ratedClipRow(id, clip, playable) {
+  function ratedClipRow(id, clip) {
     const row = document.createElement('li');
     row.className = 'rated-clip';
     row.dataset.clipId = id;
     const title = clip ? clip.artist + ' — ' + clip.title : id;
-    if (clip && playable.has(id)) {
+    if (clip) {
       row.append(
         clipButton(title, () => {
           profile.close();
@@ -141,8 +141,8 @@ export function setupLibrary(account, selectClip, getStation) {
     } else {
       const unavailable = document.createElement('span');
       const key = document.createElement('small');
-      unavailable.textContent = clip ? title : 'Клип недоступен';
-      key.textContent = clip ? 'Архив' : id;
+      unavailable.textContent = 'Клип недоступен';
+      key.textContent = id;
       unavailable.append(key);
       row.append(unavailable);
     }
@@ -163,11 +163,11 @@ export function setupLibrary(account, selectClip, getStation) {
     return row;
   }
 
-  function renderRatings(list, ids, byId, playable) {
+  function renderRatings(list, ids, byId) {
     const active = document.activeElement;
     const focusedRow = list.contains(active) ? active.closest('li') : null;
     const previousIndex = focusedRow ? Array.from(list.children).indexOf(focusedRow) : -1;
-    const rows = ids.map((id) => ratedClipRow(id, byId.get(id), playable));
+    const rows = ids.map((id) => ratedClipRow(id, byId.get(id)));
     list.replaceChildren(...rows);
     if (!focusedRow) return;
 
@@ -182,30 +182,29 @@ export function setupLibrary(account, selectClip, getStation) {
   }
 
   function renderProfile() {
-    const { catalog, archive } = getStation();
+    const { catalog } = getStation();
     if (!account.wave || !profile.open) return;
     const status = String(account.busy);
     for (const button of profile.querySelectorAll('.remove-rating')) {
       button.setAttribute('aria-disabled', status);
     }
-    const state = [account.wave, account.ratings, account.subscriptions, catalog, archive];
+    const state = [account.wave, account.ratings, account.subscriptions, catalog];
     if (previousProfile?.every((value, i) => value === state[i])) return;
     previousProfile = state;
     link.value = waveUrl(account.wave);
-    const playable = new Set(catalog.map((clip) => clip.id));
-    const byId = new Map([...archive, ...catalog].map((clip) => [clip.id, clip]));
-    const ratings = Object.entries(account.ratings);
+    const byId = new Map(catalog.map((clip) => [clip.id, clip]));
+    const ratings = Object.entries(account.ratings).filter(([id]) => isRutubeClipId(id));
     for (const [kind, value] of [
       ['liked', 1],
       ['disliked', -1],
     ]) {
       const ids = catalog.filter(({ id }) => account.ratings[id] === value).map(({ id }) => id);
       for (const [id, rating] of ratings) {
-        if (rating === value && !playable.has(id)) ids.push(id);
+        if (rating === value && !byId.has(id)) ids.push(id);
       }
       get(kind + '-count').textContent = String(ids.length);
       get(kind + '-empty').textContent = ids.length ? '' : 'Здесь появятся ваши оценки.';
-      renderRatings(get(kind + '-clips'), ids, byId, playable);
+      renderRatings(get(kind + '-clips'), ids, byId);
     }
     get('subscriptions-count').textContent = String(account.subscriptions.length);
     get('subscriptions-empty').textContent = account.subscriptions.length

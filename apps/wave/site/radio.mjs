@@ -1,9 +1,9 @@
 import { setupAccount } from './account.mjs?v=8';
-import { setupEmbedPlayer } from './embed-player.mjs?v=6';
-import { setupLibrary, sharedWaveKey } from './library.mjs?v=5';
-import { playbackSignal, watchedReplay, watchedSeconds } from './playback.mjs?v=1';
-import { pickClip } from './selection.mjs?v=8';
-import { setupSoundscape, trackHue } from './soundscape.mjs?v=4';
+import { setupEmbedPlayer } from './embed-player.mjs?v=7';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=6';
+import { playbackSignal, watchedReplay } from './playback.mjs?v=2';
+import { isRutubeClipId, pickClip } from './selection.mjs?v=9';
+import { setupSoundscape, trackHue } from './soundscape.mjs?v=5';
 
 const get = (id) => document.getElementById(id);
 const toggle = get('toggle');
@@ -11,16 +11,14 @@ const previous = get('previous');
 const next = get('next');
 const like = get('like');
 const dislike = get('dislike');
-const video = get('video');
 const clipPreview = get('clip-preview');
 const poster = get('clip-poster');
 const screen = get('video-screen');
 const deck = screen.closest('.deck');
-const soundscape = setupSoundscape(video, get('soundscape'), get('viewport-glow'));
+const soundscape = setupSoundscape(get('soundscape'), get('viewport-glow'));
 const trackDetails = get('track-details');
 const clipDetails = get('clip-details');
 const source = get('video-source');
-const license = get('clip-license');
 const message = get('player-message');
 const recentKey = 'wave:recent-clips';
 const shared = sharedWaveKey() !== null;
@@ -39,11 +37,9 @@ const shortcuts = new Map([
 ]);
 
 let catalog = [];
-let archive = [];
 let catalogFailed = false;
 let history = [];
 let position = -1;
-let playbackRequest = 0;
 let recent = shared ? [] : readRecent();
 let previewRatings;
 let embedState = 'idle';
@@ -63,14 +59,13 @@ const account = setupAccount(
   },
 );
 const current = () => history[position];
-const trackOnScreen = () => current() ?? history[0];
 const embedded = setupEmbedPlayer(screen, {
   onState: onEmbedState,
   onProgress: checkReplay,
   onSelection: selectEmbeddedClip,
 });
 const activeRatings = () => (shared ? {} : account.ratings);
-const library = setupLibrary(account, selectClip, () => ({ catalog, archive, catalogFailed }));
+const library = setupLibrary(account, selectClip, () => ({ catalog, catalogFailed }));
 
 function rateableClip() {
   if (shared || unlistedEmbed || unavailable.has(current()?.id)) return null;
@@ -82,7 +77,7 @@ function rateableClip() {
 function readRecent() {
   try {
     const ids = JSON.parse(localStorage.getItem(recentKey));
-    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string').slice(-recentLimit) : [];
+    return Array.isArray(ids) ? ids.filter(isRutubeClipId).slice(-recentLimit) : [];
   } catch {
     return [];
   }
@@ -103,9 +98,7 @@ function render() {
   const clip = current();
   const rated = rateableClip();
   const track = unlistedEmbed || unavailable.has(clip?.id) ? null : (clip ?? history[0] ?? rated);
-  const pause = clip?.embed
-    ? embedState === 'playing'
-    : !video.paused && !video.ended && !video.error;
+  const pause = embedState === 'playing';
   const label = pause ? 'Пауза' : 'Воспроизвести';
   get('toggle-icon').className = 'symbol ' + (pause ? 'pause' : 'play');
   toggle.setAttribute('aria-label', label);
@@ -126,31 +119,13 @@ function render() {
     get('track-title').textContent = track.title;
     get('clip-credit').textContent = track.credit;
     source.href = track.source;
-    source.textContent = track.embed ? 'RUTUBE' : 'Wikimedia Commons';
-    license.hidden = !track.license;
-    if (track.license) {
-      license.textContent = track.license.name;
-      license.href = track.license.url;
-    }
-    video.setAttribute('aria-label', track.artist + ' — ' + track.title);
   }
-}
-
-function playbackDetails() {
-  return current()?.embed
-    ? embedded.playback
-    : {
-        watched: watchedSeconds(video.played),
-        duration: video.duration,
-        canSkip:
-          !video.error && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
-      };
 }
 
 function checkReplay() {
   const clip = current();
   if (!replay || !clip || unlistedEmbed || shared || unavailable.has(clip.id)) return;
-  const { watched, duration } = playbackDetails();
+  const { watched, duration } = embedded.playback;
   if (!watchedReplay(watched, duration)) return;
   replay = false;
   account.likeReplay(clip.id);
@@ -161,7 +136,7 @@ function recordPlayback(outcome) {
   if (shared || !clip || unlistedEmbed || recordedPlayback || unavailable.has(clip.id)) return;
   checkReplay();
   if (account.ratings[clip.id]) return;
-  const details = playbackDetails();
+  const details = embedded.playback;
   if (outcome === 'skip' && !details.canSkip) return;
   const signal = playbackSignal(outcome, details.watched, details.duration);
   if (!signal || (signal === -1 && selectedRecommendation)) return;
@@ -170,20 +145,9 @@ function recordPlayback(outcome) {
   history = history.slice(0, position + 1);
 }
 
-function rejectClip(clip) {
-  unavailable.add(clip.id);
-  if (current()) {
-    clearNativeVideo();
-    advance();
-    return;
-  }
-  preparePreview();
-  render();
-}
-
 function onEmbedState(state) {
   embedState = state;
-  soundscape.setEmbeddedPlaying(state === 'playing');
+  soundscape.setPlaying(state === 'playing');
   const clip = current();
   if (state === 'ended') {
     recordPlayback('ended');
@@ -201,30 +165,13 @@ function onEmbedState(state) {
       message.textContent = '';
     }
   } else if (state === 'error' && clip) {
-    if (unlistedEmbed) advance();
-    else rejectClip(clip);
+    if (!unlistedEmbed) unavailable.add(clip.id);
+    advance();
     return;
   } else if (state === 'ready') {
     message.textContent = 'Нажмите ▶ в плеере, если клип не запустился.';
   }
   render();
-}
-
-function play() {
-  const request = ++playbackRequest;
-  soundscape.activate();
-  const promise = video.play();
-  render();
-  promise.catch((error) => {
-    if (request !== playbackRequest || error.name === 'AbortError') return;
-    if (error.name === 'NotAllowedError') {
-      message.textContent = 'Нажмите «Воспроизвести», чтобы продолжить.';
-    } else {
-      rejectClip(current());
-      return;
-    }
-    render();
-  });
 }
 
 function applyTrackTheme(clip) {
@@ -233,14 +180,6 @@ function applyTrackTheme(clip) {
   root.style.setProperty('--accent', `hsl(${hue} 88% 72%)`);
   root.classList.add('has-clip');
   return hue;
-}
-
-function clearNativeVideo() {
-  video.hidden = true;
-  if (!video.hasAttribute('src')) return;
-  playbackRequest++;
-  video.removeAttribute('src');
-  video.load();
 }
 
 function show(
@@ -253,25 +192,13 @@ function show(
   selectedRecommendation = recommended;
   unlistedEmbed = false;
   clipPreview.hidden = true;
-  soundscape.setEmbeddedPlaying(false);
+  soundscape.setPlaying(false);
   soundscape.cue(applyTrackTheme(clip));
   if (!keepPreviewRatio) deck.style.removeProperty('--video-ratio');
-  if (clip.embed) {
-    clearNativeVideo();
-    embedState = 'loading';
-    message.textContent = 'Загружаем плеер…';
-    if (!adoptEmbed) embedded.load(clip);
-    render();
-    return;
-  }
-  embedded.clear();
-  video.hidden = false;
-  video.controls = true;
-  if (clip.poster) video.poster = clip.poster;
-  else video.removeAttribute('poster');
-  video.src = clip.video;
-  message.textContent = 'Загружаем клип…';
-  play();
+  embedState = 'loading';
+  message.textContent = 'Загружаем плеер…';
+  if (!adoptEmbed) embedded.load(clip);
+  render();
 }
 
 function chooseClip(afterDislike) {
@@ -282,7 +209,6 @@ function chooseClip(afterDislike) {
     calibration,
     waveGenres: library.genres,
     playback: shared ? {} : account.playback,
-    archive,
     afterDislike,
   });
 }
@@ -358,12 +284,8 @@ function playOrPause() {
   } else if (unavailable.has(current().id)) {
     unavailable.delete(current().id);
     show(current());
-  } else if (current().embed) {
-    embedded.command(embedState === 'playing' ? 'pause' : 'play');
-  } else if (video.paused || video.ended) {
-    play();
   } else {
-    video.pause();
+    embedded.command(embedState === 'playing' ? 'pause' : 'play');
   }
 }
 
@@ -374,7 +296,6 @@ function preparePreview() {
   if (first === history[0] && first) return;
 
   history = first ? [first] : [];
-  clearNativeVideo();
   clipPreview.hidden = !first;
   deck.style.removeProperty('--video-ratio');
   if (!first) {
@@ -412,13 +333,12 @@ async function loadCatalog() {
   message.textContent = '';
   render();
   try {
-    const response = await fetch('./catalog.json?v=10', { signal: AbortSignal.timeout(25000) });
+    const response = await fetch('./catalog.json?v=11', { signal: AbortSignal.timeout(25000) });
     if (!response.ok) throw new Error();
     const clips = await response.json();
     if (!Array.isArray(clips) || !clips.length) throw new Error();
     await Promise.all([account.ready, library.ready]);
     catalog = clips.filter((clip) => clip.provider === 'rutube');
-    archive = clips.filter((clip) => clip.provider !== 'rutube');
     if (!catalog.length) throw new Error();
     preparePreview();
     void refreshCatalog();
@@ -433,11 +353,7 @@ async function loadCatalog() {
 async function toggleFullscreen() {
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else if (embedded.element) await embedded.element.requestFullscreen();
-    else if (video.webkitDisplayingFullscreen) video.webkitExitFullscreen();
-    else if (document.fullscreenEnabled) await video.requestFullscreen();
-    else if (video.webkitSupportsFullscreen) video.webkitEnterFullscreen();
-    else throw new Error();
+    else await (embedded.element ?? screen).requestFullscreen();
   } catch {
     message.textContent = 'Не удалось включить полноэкранный режим.';
   }
@@ -471,9 +387,6 @@ document.addEventListener('keydown', (event) => {
   }
 
   const space = event.code === 'Space' || event.key === ' ';
-  const arrow = event.code === 'ArrowLeft' || event.code === 'ArrowRight';
-  // Когда в фокусе встроенный видеоплеер, его клавиши управляют просмотром и перемоткой.
-  if ((space || arrow) && target === video && video.controls) return;
   if (space && target.closest('button, a[href]')) return;
 
   const button = space ? toggle : shortcuts.get(event.code);
@@ -513,39 +426,4 @@ poster.addEventListener('load', () => {
 poster.addEventListener('error', () => {
   poster.hidden = true;
 });
-video.addEventListener('resize', () => {
-  if (!trackOnScreen()?.embed && video.videoWidth && video.videoHeight) {
-    deck.style.setProperty('--video-ratio', String(video.videoWidth / video.videoHeight));
-  }
-});
-video.addEventListener('play', render);
-video.addEventListener('playing', () => {
-  const clip = current();
-  if (clip?.embed) return;
-  if (clip) {
-    unavailable.delete(clip.id);
-    rememberClip(clip);
-  }
-  message.textContent = '';
-  render();
-});
-video.addEventListener('timeupdate', checkReplay);
-video.addEventListener('pause', () => {
-  if (!trackOnScreen()?.embed && video.paused && !video.ended && !video.error)
-    message.textContent = '';
-  render();
-});
-video.addEventListener('waiting', () => {
-  if (!trackOnScreen()?.embed && !video.paused) message.textContent = 'Загружаем клип…';
-});
-video.addEventListener('ended', () => {
-  if (!current() || current().embed || !video.ended) return;
-  recordPlayback('ended');
-  advance();
-});
-video.addEventListener('error', () => {
-  const track = trackOnScreen();
-  if (track && !track.embed && video.error) rejectClip(track);
-});
-
 void loadCatalog();

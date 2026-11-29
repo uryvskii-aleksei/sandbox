@@ -95,10 +95,6 @@ button:disabled {
   outline-offset: 4px;
 }
 
-#account-button.restored-focus {
-  outline: none;
-}
-
 [hidden] {
   display: none !important;
 }
@@ -144,11 +140,58 @@ button:disabled {
   color: var(--muted);
 }
 
-#username {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.account,
+.shared-wave,
+#account-dialog {
+  --accent-button: color-mix(in srgb, var(--accent) 40%, #161019);
+  --accent-hover: color-mix(in srgb, var(--accent) 44%, #161019);
+}
+
+#account-button.avatar {
+  width: 2.75rem;
+  padding: 0;
+  border-radius: 50%;
+  color: white;
+  font-size: 1.15rem;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.search-button {
+  display: inline-flex;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.search-icon {
+  position: relative;
+  width: 0.84rem;
+  height: 0.84rem;
+  border: 1.5px solid currentColor;
+  border-radius: 100%;
+  margin-inline-end: 0.16rem;
+}
+
+.search-icon::after {
+  content: '';
+  position: absolute;
+  width: 0.39rem;
+  border-top: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transform-origin: left;
+  inset: 88% auto auto 88%;
+}
+
+@media (max-width: 27rem) {
+  .search-label {
+    display: none;
+  }
+
+  .search-button {
+    justify-content: center;
+    width: 2.75rem;
+    padding: 0;
+  }
 }
 
 .text-button {
@@ -171,6 +214,32 @@ button:disabled {
   grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
+}
+
+.station:has(.shared-wave:not([hidden])) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.shared-wave,
+.shared-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+}
+
+.shared-wave {
+  justify-content: space-between;
+  margin-inline: var(--stage-gap);
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: #211a22;
+}
+
+.shared-actions a {
+  color: var(--accent);
+  padding-block: 0.5rem;
 }
 
 .player-stage {
@@ -312,12 +381,19 @@ button:disabled {
 }
 
 .track {
-  display: grid;
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   max-width: 100%;
   min-height: var(--track-height);
-  place-items: center;
   padding-block-start: 0.25rem;
+}
+
+.related-button {
+  min-height: 2.25rem;
+  font-size: 0.8rem;
 }
 
 .track-details {
@@ -373,6 +449,11 @@ button:disabled {
     100%,
     calc(2 * var(--reaction-column) + 3 * var(--transport-size) + 4 * var(--transport-gap))
   );
+}
+
+.transport:has(.reaction[hidden]) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, calc(3 * var(--transport-size) + 2 * var(--transport-gap)));
 }
 
 .transport > .reaction:last-child {
@@ -596,66 +677,159 @@ dialog::backdrop {
   font-size: 1.5rem;
 }
 
-#account-dialog {
-  --account-line: color-mix(in srgb, var(--accent) 50%, #181218);
+#account-dialog,
+.library-dialog {
+  --account-line: color-mix(in srgb, var(--accent) 34%, #181218);
   border-color: var(--account-line);
-  background: color-mix(in srgb, var(--accent) 14%, #181218);
+  background: color-mix(in srgb, var(--accent) 10%, #181218);
 }
 
-#account-dialog .close:hover:not(:disabled),
-.mode-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+.library-dialog {
+  width: min(36rem, calc(100% - 2rem));
+}
+
+#account-dialog {
+  width: min(50rem, calc(100% - 2rem));
+  padding: 0;
+}
+
+.auth-layout {
+  display: grid;
+  grid-template-columns: 0.9fr 1fr;
+}
+
+.auth-close {
+  position: absolute;
+  z-index: 2;
+  inset: 0.6rem 0.6rem auto auto;
+}
+
+.auth-intro {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  align-content: start;
+  gap: 1.05rem;
+  padding: 2.25rem 1.75rem 1.75rem;
+  min-height: 23rem;
+  background:
+    radial-gradient(ellipse at 7% 10%, #15111b 12%, transparent 75%),
+    linear-gradient(145deg, #28172f, color-mix(in srgb, var(--accent) 47%, #201324));
+}
+
+.auth-intro p {
+  z-index: 1;
+  font-size: clamp(1.45rem, 4vw, 2.3rem);
+  font-weight: 720;
+  letter-spacing: -0.045em;
+  line-height: 1.06;
+  max-width: 9ch;
+}
+
+.auth-art {
+  position: absolute;
+  inset: 42% 0 0;
+  overflow: hidden;
+}
+
+.auth-disc {
+  position: absolute;
+  width: min(16rem, 78%);
+  aspect-ratio: 1;
+  inset: 5% 5% auto auto;
+  border-radius: 50%;
+  box-shadow: 0 12px 25px #0b070e99;
+  background:
+    radial-gradient(
+      circle,
+      #24142b 2%,
+      transparent 3%,
+      var(--accent) 4% 11%,
+      #211626 12% 21%,
+      transparent 22%
+    ),
+    repeating-radial-gradient(circle, #25182d 0 3px, #3b2944 4px, #201524 5px 7px);
+  transform: rotate(-15deg);
+}
+
+.auth-spectrum {
+  position: absolute;
+  inset: 37% 10% auto auto;
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.55rem 0.8rem;
+  height: 4rem;
+  border-radius: 0.65rem;
+  background: #1e1228d9;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  transform: rotate(-8deg);
+}
+
+.auth-spectrum i {
+  width: 0.21rem;
+  height: 30%;
+  border-radius: 1rem;
+  background: var(--accent);
+}
+
+.auth-spectrum i:nth-child(even) {
+  height: 58%;
+}
+
+.auth-spectrum i:nth-child(3n) {
+  height: 90%;
+}
+
+.auth-content {
+  padding: 3.25rem clamp(1rem, 4vw, 2rem) 2rem;
 }
 
 #account-description {
+  margin-top: 0.45rem;
   color: var(--muted);
   font-size: 0.9375rem;
   line-height: 1.45;
 }
 
 .account-form {
-  margin-top: 1.1rem;
   display: grid;
-  gap: 0.45rem;
+  gap: 0.65rem;
+  margin-top: 1.1rem;
 }
 
-.account-form input {
+.dialog-field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+}
+
+.library-dialog > .dialog-field {
+  margin-block: 0.8rem;
+}
+
+.dialog-field input,
+.share-actions input {
+  min-width: 0;
   width: 100%;
   color: inherit;
-  padding: 0.6rem;
+  padding: 0.65rem;
   border: 1px solid var(--account-line);
   border-radius: var(--control-radius);
-  background: color-mix(in srgb, var(--accent) 6%, #181218);
+  background: #1b151e;
   caret-color: var(--accent);
-}
-
-.account-form input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-@media (forced-colors: active) {
-  .account-form input:focus {
-    border-color: Highlight;
-  }
-}
-
-#password {
-  margin-top: 0.45rem;
-}
-
-.account-form input::placeholder {
-  color: var(--muted);
 }
 
 .form-error {
   color: #ffb6aa;
 }
 
+.message:empty {
+  display: none;
+}
+
 .submit {
   min-height: 2.75rem;
-  margin-top: 0.55rem;
   border: 0;
   border-radius: var(--control-radius);
   font-weight: 720;
@@ -665,4 +839,104 @@ dialog::backdrop {
   color: var(--accent);
   border-color: var(--account-line);
   white-space: normal;
+}
+
+.clip-list {
+  display: grid;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+}
+
+.clip-list:empty {
+  display: none;
+}
+
+.clip-list button,
+.clip-list a {
+  display: block;
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.clip-list a {
+  padding: 0.6rem;
+  color: var(--accent);
+}
+
+.clip-list small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+}
+
+.profile-share,
+.profile-sections,
+.profile-footer {
+  margin-block: 0.9rem;
+}
+
+.profile-share h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.share-actions,
+.profile-footer {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.share-actions input {
+  flex: 1 1 12rem;
+}
+
+.profile-footer {
+  justify-content: space-between;
+}
+
+.profile-footer small,
+.profile-sections summary span {
+  color: var(--muted);
+  margin-inline-start: 0.3rem;
+}
+
+.profile-sections details {
+  border-top: 1px solid var(--account-line);
+  padding: 0.45rem 0;
+}
+
+.profile-sections summary {
+  cursor: pointer;
+  padding-block: 0.45rem;
+}
+
+@media (max-width: 36rem) {
+  .auth-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-intro {
+    padding: 1.1rem;
+    min-height: 7.5rem;
+    gap: 0.45rem;
+  }
+
+  .auth-intro .wordmark {
+    font-size: 2rem;
+    line-height: 2rem;
+  }
+
+  .auth-art {
+    inset: 25% 15% 0 42%;
+  }
+
+  .auth-content {
+    padding-block: 1.1rem;
+  }
 }

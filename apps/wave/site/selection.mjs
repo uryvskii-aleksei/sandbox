@@ -16,7 +16,7 @@ export function clipGenre(clip) {
   return clip.tags.find((tag) => genres.has(tag)) ?? 'other';
 }
 
-function normalizeName(value) {
+export function normalizeName(value) {
   return value
     .normalize('NFKC')
     .toLowerCase()
@@ -48,8 +48,9 @@ function similarity(clip, rated, tagWeights) {
     if (rated.tags.has(tag)) sharedTags += tagWeights.get(tag);
   }
   return (
-    (sharesArtist(clip, rated) ? 1.35 : 0) +
-    (0.95 * sharedTags) / Math.max(1, clip.tags.size, rated.tags.size)
+    (clip.genre === rated.genre && clip.genre !== 'other' ? 0.75 : 0) +
+    (sharesArtist(clip, rated) ? 0.1 : 0) +
+    (0.55 * sharedTags) / Math.max(1, clip.tags.size, rated.tags.size)
   );
 }
 
@@ -66,20 +67,27 @@ function preference(clip, ratedClips, watchedClips, tagWeights) {
       disliked += match;
     }
   }
-  // Дополнительные оценки уточняют вкус, не перекрывая одну явную реакцию на артиста.
   const score =
-    favorite * 1.45 + Math.log1p(liked - favorite) * 0.4 - Math.log1p(disliked * 3) * 1.55;
+    favorite * 1.65 + Math.log1p(liked - favorite) * 0.32 - Math.log1p(disliked * 3) * 1.4;
   const viewing = watchedClips.reduce(
     (sum, track) => sum + similarity(clip, track, tagWeights) * track.signal,
     0,
   );
-  return Math.max(-4, Math.min(4, score + 0.6 * Math.tanh(viewing)));
+  return Math.max(-4, Math.min(4, score + 0.8 * Math.tanh(viewing / 2)));
 }
 
 export function pickClip(
   catalog,
   ratings,
-  { recent = [], unavailable = new Set(), playback = {}, afterDislike, random = Math.random } = {},
+  {
+    recent = [],
+    unavailable = new Set(),
+    playback = {},
+    afterDislike,
+    calibration = [],
+    waveGenres = [],
+    random = Math.random,
+  } = {},
 ) {
   const tracks = catalog.map(describeClip);
   const byId = new Map(tracks.map((track) => [track.clip.id, track]));
@@ -134,6 +142,21 @@ export function pickClip(
     else if (otherArtists.length) candidates = otherArtists;
   }
 
+  if (calibration.length && calibration.length < 5) {
+    const heard = new Set(calibration.map((id) => byId.get(id)?.genre));
+    const differentGenre = candidates.filter(({ genre }) => genre !== 'other' && !heard.has(genre));
+    if (differentGenre.length) candidates = differentGenre;
+  }
+
+  const recentArtists = recent
+    .slice(-4)
+    .map((id) => byId.get(id))
+    .filter(Boolean);
+  const otherArtists = candidates.filter(
+    (track) => !recentArtists.some((other) => sharesArtist(track, other)),
+  );
+  if (otherArtists.length) candidates = otherArtists;
+
   const tagCounts = new Map();
   for (const { tags } of tracks) {
     for (const tag of tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
@@ -160,7 +183,10 @@ export function pickClip(
   let familiarTotal = 0;
   let discoveryTotal = 0;
   const weights = candidates.map((track) => {
-    const affinity = preference(track, ratedClips, watchedClips, tagWeights);
+    const genreRank = waveGenres.indexOf(track.genre);
+    const affinity =
+      preference(track, ratedClips, watchedClips, tagWeights) +
+      (genreRank < 0 ? 0 : 1.75 - genreRank * 0.35);
     const ranked = Math.exp(affinity);
     const familiar = affinity >= 0.7 ? ranked : 0;
     const repeated = Math.max(0, (recentGenres.get(track.genre) ?? 0) - 1);

@@ -326,3 +326,66 @@ test(
     assert.equal(database.mode & 0o777, 0o600);
   },
 );
+
+test('ссылка постоянна, общая волна раскрывает только жанры, подписка принадлежит посетителю', async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'wave-sharing-test-'));
+  const root = await startPreview(t, temp, { dbPath: path.join(temp, 'wave.sqlite3') });
+  const api = root + '/wave/api.php';
+  const owner = client(api);
+  const visitor = client(api);
+  const anonymous = client(api);
+  const credentials = { login: 'owner@example.invalid', password: 'owner test' };
+  await owner();
+  const original = await owner({
+    action: 'register',
+    ...credentials,
+    ratings: { [first.id]: 1, [third.id]: -1 },
+  });
+  assert.match(original.wave, /^[a-f0-9]{32}$/);
+  assert.deepEqual(original.subscriptions, []);
+  const publicUrl = api + '?wave=' + original.wave;
+  const publicView = await fetch(publicUrl);
+  assert.equal(publicView.status, 200);
+  assert.equal(publicView.headers.get('set-cookie'), null);
+  assert.deepEqual(await publicView.json(), { genres: ['electronic'] });
+  assert.equal((await fetch(api + '?wave=invalid')).status, 404);
+  assert.equal((await fetch(api + '?wave=' + '0'.repeat(32))).status, 404);
+
+  await anonymous();
+  await anonymous({ action: 'subscription', wave: original.wave, following: true }, 401);
+  await visitor();
+  const guestAccount = await visitor({
+    action: 'register',
+    login: 'listener@example.invalid',
+    password: 'test',
+  });
+  assert.notEqual(guestAccount.wave, original.wave);
+  await owner({ action: 'subscription', wave: original.wave, following: true }, 400);
+  await visitor(
+    { action: 'subscription', wave: original.wave, following: true, csrf: 'invalid' },
+    403,
+  );
+  await visitor({ action: 'subscription', wave: original.wave, following: true });
+  await visitor({ action: 'subscription', wave: original.wave, following: true });
+  assert.deepEqual((await visitor()).subscriptions, [original.wave]);
+  assert.deepEqual((await owner()).subscriptions, []);
+  await visitor({ action: 'rate', id: first.id, value: -1, wave: original.wave });
+  assert.equal((await owner()).ratings[first.id], 1);
+  assert.deepEqual(await (await fetch(publicUrl)).json(), { genres: ['electronic'] });
+  await visitor({ action: 'subscription', wave: original.wave, following: false });
+  assert.deepEqual((await visitor()).subscriptions, []);
+  await owner({ action: 'logout' });
+  assert.equal((await owner({ action: 'login', ...credentials })).wave, original.wave);
+});
+
+test('лайк за повторный просмотр идемпотентен и сохраняет явный дизлайк', async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'wave-replay-test-'));
+  const root = await startPreview(t, temp, { dbPath: path.join(temp, 'wave.sqlite3') });
+  const visit = client(root + '/wave/api.php');
+  await visit();
+  await visit({ action: 'register', login: 'replay@example.invalid', password: 'test' });
+  await visit({ action: 'like-replay', id: first.id });
+  assert.equal((await visit({ action: 'like-replay', id: first.id })).ratings[first.id], 1);
+  await visit({ action: 'rate', id: first.id, value: -1 });
+  assert.equal((await visit({ action: 'like-replay', id: first.id })).ratings[first.id], -1);
+});

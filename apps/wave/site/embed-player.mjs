@@ -1,8 +1,8 @@
-import { createPlaybackProgress } from './playback.mjs';
+import { createPlaybackProgress } from './playback.mjs?v=1';
 
 const rutubeOrigin = 'https://rutube.ru';
 
-export function setupEmbedPlayer(screen, onState) {
+export function setupEmbedPlayer(screen, { onState, onProgress, onSelection }) {
   let frame;
   let timeout;
   let progress;
@@ -13,6 +13,21 @@ export function setupEmbedPlayer(screen, onState) {
   let playing;
   let seeking;
   let ad;
+  let activeVideoId;
+
+  function resetProgress() {
+    progress = createPlaybackProgress();
+    duration = undefined;
+    started = playing = seeking = ad = false;
+  }
+
+  function updateVideoId(id) {
+    if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id) || id === activeVideoId) return;
+    const fromGesture = document.activeElement === frame && navigator.userActivation?.isActive;
+    onSelection(id, fromGesture);
+    activeVideoId = id;
+    resetProgress();
+  }
 
   function clear() {
     clearTimeout(timeout);
@@ -40,11 +55,11 @@ export function setupEmbedPlayer(screen, onState) {
 
   function load(clip) {
     clear();
-    progress = createPlaybackProgress();
-    duration = undefined;
-    ready = playable = started = playing = seeking = ad = false;
+    resetProgress();
+    ready = playable = false;
 
     const url = new URL(clip.embed);
+    activeVideoId = url.pathname.split('/').filter(Boolean).at(-1);
     url.searchParams.set('getPlayOptions', 'id,acl_access,has_video,detail');
     frame = document.createElement('iframe');
     frame.className = 'embed-player';
@@ -71,7 +86,16 @@ export function setupEmbedPlayer(screen, onState) {
 
     const data = message?.data;
     switch (message?.type) {
+      case 'player:init':
+        updateVideoId(data?.videoId);
+        break;
+      case 'player:playStart':
+        updateVideoId(data?.video_id);
+        started = playing = true;
+        setState('playing');
+        break;
       case 'player:ready':
+        updateVideoId(data?.videoId);
         ready = true;
         command('play');
         if (playable && !started) setState('ready');
@@ -113,7 +137,10 @@ export function setupEmbedPlayer(screen, onState) {
         if (!ad && Number.isFinite(data?.duration) && data.duration > 0) duration = data.duration;
         break;
       case 'player:currentTime':
-        if (playing && !ad && !seeking) progress.sample(data?.time, performance.now());
+        if (playing && !ad && !seeking) {
+          progress.sample(data?.time, performance.now());
+          onProgress();
+        }
         break;
       case 'player:seeking':
       case 'player:seeked':
@@ -131,6 +158,7 @@ export function setupEmbedPlayer(screen, onState) {
         progress.interrupt();
         break;
       case 'player:playComplete':
+        playing = false;
         setState('ended');
         break;
       case 'player:error':

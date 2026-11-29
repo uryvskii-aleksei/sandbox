@@ -1,7 +1,8 @@
-import { setupAccount } from './account.mjs?v=6';
-import { setupEmbedPlayer } from './embed-player.mjs?v=5';
-import { playbackSignal, watchedSeconds } from './playback.mjs';
-import { pickClip } from './selection.mjs?v=6';
+import { setupAccount } from './account.mjs?v=7';
+import { setupEmbedPlayer } from './embed-player.mjs?v=6';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=1';
+import { playbackSignal, watchedReplay, watchedSeconds } from './playback.mjs?v=1';
+import { pickClip } from './selection.mjs?v=7';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=4';
 
 const get = (id) => document.getElementById(id);
@@ -22,10 +23,11 @@ const source = get('video-source');
 const license = get('clip-license');
 const message = get('player-message');
 const recentKey = 'wave:recent-clips';
+const shared = sharedWaveKey() !== null;
 const historyLimit = 100;
 const recentLimit = 600;
 const noRecommendations =
-  'Все клипы отмечены как «Не нравится». Снимите оценку у этого клипа, чтобы продолжить.';
+  'В подборке больше нет клипов. Измените оценки или найдите клип в поиске.';
 const noPlayable = 'Доступные клипы не загрузились. Нажмите «Воспроизвести», чтобы повторить.';
 
 const shortcuts = new Map([
@@ -41,10 +43,14 @@ let catalogFailed = false;
 let history = [];
 let position = -1;
 let playbackRequest = 0;
-let recent = readRecent();
+let recent = shared ? [] : readRecent();
 let previewRatings;
 let embedState = 'idle';
 let recordedPlayback = false;
+let replay = false;
+let selectedRecommendation = false;
+let unlistedEmbed = false;
+let nextAfterEmbed;
 const unavailable = new Set();
 const account = setupAccount(() => {
   if (position < 0 && catalog.length && previewRatings !== account.ratings) preparePreview();
@@ -52,10 +58,22 @@ const account = setupAccount(() => {
 });
 const current = () => history[position];
 const trackOnScreen = () => current() ?? history[0];
-const embedded = setupEmbedPlayer(screen, onEmbedState);
+const embedded = setupEmbedPlayer(screen, {
+  onState: onEmbedState,
+  onProgress: checkReplay,
+  onSelection: selectEmbeddedClip,
+});
+const activeRatings = () => (shared ? {} : account.ratings);
+const library = setupLibrary(account, selectClip, () => ({
+  catalog,
+  catalogFailed,
+  track: unlistedEmbed ? null : trackOnScreen(),
+  unavailable,
+  ratings: activeRatings(),
+}));
 
 function rateableClip() {
-  if (unavailable.has(current()?.id)) return null;
+  if (shared || unlistedEmbed || unavailable.has(current()?.id)) return null;
   return (
     current() ?? (history.length ? null : catalog.find((clip) => account.ratings[clip.id] === -1))
   );
@@ -73,6 +91,7 @@ function readRecent() {
 function rememberClip(clip) {
   if (recent.at(-1) === clip.id) return;
   recent = [...recent.filter((id) => id !== clip.id), clip.id].slice(-recentLimit);
+  if (shared) return;
   try {
     localStorage.setItem(recentKey, JSON.stringify(recent));
   } catch {
@@ -83,7 +102,7 @@ function rememberClip(clip) {
 function render() {
   const clip = current();
   const rated = rateableClip();
-  const track = unavailable.has(clip?.id) ? null : (clip ?? history[0] ?? rated);
+  const track = unlistedEmbed || unavailable.has(clip?.id) ? null : (clip ?? history[0] ?? rated);
   const pause = clip?.embed
     ? embedState === 'playing'
     : !video.paused && !video.ended && !video.error;
@@ -91,14 +110,18 @@ function render() {
   get('toggle-icon').className = 'symbol ' + (pause ? 'pause' : 'play');
   toggle.setAttribute('aria-label', label);
   toggle.dataset.tooltip = label + ' · Пробел';
-  toggle.disabled = !history.length && !catalogFailed && !unavailable.size;
+  toggle.disabled = !library.canPlay || (!history.length && !catalogFailed && !unavailable.size);
   previous.disabled =
-    position <= 0 || !history.slice(0, position).some((item) => !unavailable.has(item.id));
+    !unlistedEmbed &&
+    (position <= 0 || !history.slice(0, position).some((item) => !unavailable.has(item.id)));
   next.disabled = !clip;
+  like.hidden = dislike.hidden = shared;
   like.disabled = dislike.disabled = !rated || account.busy;
   like.setAttribute('aria-pressed', String(account.ratings[rated?.id] === 1));
   dislike.setAttribute('aria-pressed', String(account.ratings[rated?.id] === -1));
   trackDetails.hidden = !track;
+  get('related-button').hidden = !track;
+  library.render();
   if (track) {
     get('track-artist').textContent = track.artist;
     get('track-title').textContent = track.title;
@@ -114,20 +137,35 @@ function render() {
   }
 }
 
-function recordPlayback(outcome) {
-  const clip = current();
-  if (!clip || recordedPlayback || unavailable.has(clip.id)) return;
-  const details = clip.embed
+function playbackDetails() {
+  return current()?.embed
     ? embedded.playback
     : {
         watched: watchedSeconds(video.played),
         duration: video.duration,
         canSkip:
-          !video.error && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
+          !video.error && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
       };
+}
+
+function checkReplay() {
+  const clip = current();
+  if (!replay || !clip || unlistedEmbed || shared || unavailable.has(clip.id)) return;
+  const { watched, duration } = playbackDetails();
+  if (!watchedReplay(watched, duration)) return;
+  replay = false;
+  account.likeReplay(clip.id);
+}
+
+function recordPlayback(outcome) {
+  const clip = current();
+  if (shared || !clip || unlistedEmbed || recordedPlayback || unavailable.has(clip.id)) return;
+  checkReplay();
+  if (account.ratings[clip.id]) return;
+  const details = playbackDetails();
   if (outcome === 'skip' && !details.canSkip) return;
   const signal = playbackSignal(outcome, details.watched, details.duration);
-  if (!signal) return;
+  if (!signal || (signal === -1 && selectedRecommendation)) return;
   account.recordPlayback(clip.id, signal);
   recordedPlayback = true;
   history = history.slice(0, position + 1);
@@ -150,14 +188,22 @@ function onEmbedState(state) {
   const clip = current();
   if (state === 'ended') {
     recordPlayback('ended');
-    advance();
+    clearTimeout(nextAfterEmbed);
+    // Оставляем финальный экран плеера доступным перед автопереходом.
+    nextAfterEmbed = setTimeout(() => advance(), 4000);
+    render();
     return;
   }
-  if (state === 'playing') {
-    unavailable.delete(clip.id);
-    message.textContent = '';
-  } else if (state === 'error') {
-    rejectClip(clip);
+  if (state === 'playing' && clip) {
+    clearTimeout(nextAfterEmbed);
+    if (!unlistedEmbed) {
+      unavailable.delete(clip.id);
+      rememberClip(clip);
+      message.textContent = '';
+    }
+  } else if (state === 'error' && clip) {
+    if (unlistedEmbed) advance();
+    else rejectClip(clip);
     return;
   } else if (state === 'ready') {
     message.textContent = 'Нажмите ▶ в плеере, если клип не запустился.';
@@ -198,9 +244,15 @@ function clearNativeVideo() {
   video.load();
 }
 
-function show(clip, keepPreviewRatio = false) {
+function show(
+  clip,
+  { keepPreviewRatio = false, returning = false, recommended = false, adoptEmbed = false } = {},
+) {
+  clearTimeout(nextAfterEmbed);
   recordedPlayback = false;
-  rememberClip(clip);
+  replay = returning;
+  selectedRecommendation = recommended;
+  unlistedEmbed = false;
   clipPreview.hidden = true;
   soundscape.setEmbeddedPlaying(false);
   soundscape.cue(applyTrackTheme(clip));
@@ -209,7 +261,7 @@ function show(clip, keepPreviewRatio = false) {
     clearNativeVideo();
     embedState = 'loading';
     message.textContent = 'Загружаем плеер…';
-    embedded.load(clip);
+    if (!adoptEmbed) embedded.load(clip);
     render();
     return;
   }
@@ -224,10 +276,13 @@ function show(clip, keepPreviewRatio = false) {
 }
 
 function chooseClip(afterDislike) {
-  return pickClip(catalog, account.ratings, {
-    recent,
+  const calibration = !shared && recent.length < 5 ? recent : [];
+  return pickClip(catalog, activeRatings(), {
+    recent: current() && recent.at(-1) !== current().id ? [...recent, current().id] : recent,
     unavailable,
-    playback: account.playback,
+    calibration,
+    waveGenres: library.genres,
+    playback: shared ? {} : account.playback,
     afterDislike,
   });
 }
@@ -236,7 +291,7 @@ function advance(afterDislike) {
   const preview = position < 0 ? history[0] : null;
   const forward = history.findIndex(
     (clip, index) =>
-      index > position && account.ratings[clip.id] !== -1 && !unavailable.has(clip.id),
+      index > position && activeRatings()[clip.id] !== -1 && !unavailable.has(clip.id),
   );
   if (forward >= 0) {
     position = forward;
@@ -250,8 +305,33 @@ function advance(afterDislike) {
     history = [...history.slice(0, position + 1), clip].slice(-historyLimit);
     position = history.length - 1;
   }
-  show(current(), current() === preview);
+  show(current(), { keepPreviewRatio: current() === preview });
   return true;
+}
+
+function selectClip(clip, kind, adoptEmbed = false) {
+  if (!library.canPlay) return;
+  const recommended = kind === 'recommendation';
+  if (clip === current() && !unlistedEmbed) return;
+  recordPlayback('leave');
+  if (!shared && recommended && !account.ratings[clip.id]) account.recordPlayback(clip.id, 1);
+  unavailable.delete(clip.id);
+  history = [...history.slice(0, position + 1), clip].slice(-historyLimit);
+  position = history.length - 1;
+  show(clip, { recommended, adoptEmbed });
+}
+
+function selectEmbeddedClip(id, fromGesture) {
+  clearTimeout(nextAfterEmbed);
+  const clip = catalog.find((item) => item.id === 'rutube-' + id);
+  if (clip) {
+    selectClip(clip, fromGesture ? 'recommendation' : 'embedded', true);
+    return;
+  }
+  recordPlayback('leave');
+  unlistedEmbed = true;
+  message.textContent = 'Видео вне каталога Wave';
+  render();
 }
 
 function rateCurrent(direction) {
@@ -268,6 +348,7 @@ function rateCurrent(direction) {
 }
 
 function playOrPause() {
+  if (!library.canPlay) return;
   if (!catalog.length) {
     if (catalogFailed) void loadCatalog();
   } else if (!current()) {
@@ -289,6 +370,7 @@ function playOrPause() {
 
 function preparePreview() {
   previewRatings = account.ratings;
+  if (!library.canPlay) return;
   const first = chooseClip();
   if (first === history[0] && first) return;
 
@@ -331,11 +413,11 @@ async function loadCatalog() {
   message.textContent = '';
   render();
   try {
-    const response = await fetch('./catalog.json?v=7', { signal: AbortSignal.timeout(8000) });
+    const response = await fetch('./catalog.json?v=8', { signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error();
     const clips = await response.json();
     if (!Array.isArray(clips) || !clips.length) throw new Error();
-    await account.ready;
+    await Promise.all([account.ready, library.ready]);
     catalog = clips;
     preparePreview();
     void refreshCatalog();
@@ -405,11 +487,16 @@ next.addEventListener('click', () => {
   advance();
 });
 previous.addEventListener('click', () => {
+  if (unlistedEmbed) {
+    show(current());
+    return;
+  }
   if (position <= 0) return;
   const index = history.slice(0, position).findLastIndex((clip) => !unavailable.has(clip.id));
   if (index >= 0) {
+    recordPlayback('leave');
     position = index;
-    show(current());
+    show(current(), { returning: true });
   }
 });
 like.addEventListener('click', () => rateCurrent(1));
@@ -432,10 +519,14 @@ video.addEventListener('play', render);
 video.addEventListener('playing', () => {
   const clip = current();
   if (clip?.embed) return;
-  if (clip) unavailable.delete(clip.id);
+  if (clip) {
+    unavailable.delete(clip.id);
+    rememberClip(clip);
+  }
   message.textContent = '';
   render();
 });
+video.addEventListener('timeupdate', checkReplay);
 video.addEventListener('pause', () => {
   if (!trackOnScreen()?.embed && video.paused && !video.ended && !video.error)
     message.textContent = '';

@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#141116" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Wave — видеорадио Amodu</title>
-    <link rel="stylesheet" href="./styles.css?v=7" />
-    <script type="module" src="./radio.mjs?v=10"></script>
+    <link rel="stylesheet" href="./styles.css?v=8" />
+    <script type="module" src="./radio.mjs?v=11"></script>
   </head>
   <body>
     <canvas class="soundscape" id="soundscape" aria-hidden="true"></canvas>
@@ -16,13 +16,43 @@
     <header class="page-header">
       <h1 class="wordmark">wave</h1>
       <div class="account">
-        <span id="username" hidden></span>
-        <button class="text-button accent-button" id="account-button" type="button">Войти</button>
+        <button
+          class="text-button search-button"
+          id="search-button"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="search-dialog"
+          aria-label="Поиск"
+        >
+          <span class="search-icon" aria-hidden="true"></span
+          ><span class="search-label">Поиск</span>
+        </button>
+        <button
+          class="text-button accent-button"
+          id="account-button"
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="account-dialog"
+        >
+          Войти
+        </button>
       </div>
       <p class="message account-message" id="account-message" role="status"></p>
     </header>
 
     <main class="station">
+      <div class="shared-wave" id="shared-wave" hidden>
+        <div>
+          <strong id="shared-title"></strong>
+          <p class="message" id="shared-description" role="status"></p>
+        </div>
+        <div class="shared-actions">
+          <a href="./">Своя волна</a>
+          <button class="text-button accent-button" id="follow-wave" type="button" hidden>
+            Подписаться
+          </button>
+        </div>
+      </div>
       <div class="player-stage">
         <section class="deck" aria-label="Плеер Wave">
           <div class="screen" id="video-screen">
@@ -68,6 +98,16 @@
               <span class="track-artist" id="track-artist"></span>
               <span class="track-separator" aria-hidden="true">—</span>
               <span class="track-title" id="track-title"></span>
+            </button>
+            <button
+              class="text-button related-button"
+              id="related-button"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="related-dialog"
+              hidden
+            >
+              Похожие
             </button>
           </div>
         </section>
@@ -150,42 +190,119 @@
       </p>
     </dialog>
 
-    <dialog id="account-dialog" aria-labelledby="account-title">
+    <dialog class="library-dialog" id="search-dialog" aria-labelledby="search-title">
       <div class="dialog-header">
-        <h2 id="account-title">Войти</h2>
+        <h2 id="search-title">Поиск клипов</h2>
         <form method="dialog">
           <button class="control close" type="submit" aria-label="Закрыть">×</button>
         </form>
       </div>
-      <p id="account-description">Сохраняйте свои оценки и продолжайте на другом устройстве.</p>
-      <form class="account-form" id="account-form">
-        <label for="login">Email</label>
-        <input
-          id="login"
-          name="login"
-          inputmode="email"
-          autocomplete="username"
-          spellcheck="false"
-          autocapitalize="none"
-          maxlength="254"
-          required
-          autofocus
-        />
-        <input
-          id="password"
-          name="password"
-          type="password"
-          aria-label="Пароль"
-          placeholder="Пароль"
-          autocomplete="current-password"
-          required
-        />
-        <p class="message form-error" id="form-message" role="alert"></p>
-        <button class="submit accent-button" id="account-submit" type="submit">Войти</button>
-        <button class="text-button mode-button" id="account-mode" type="button">
-          Создать аккаунт
-        </button>
-      </form>
+      <label class="dialog-field">
+        Исполнитель, название или жанр
+        <input id="search-query" type="search" maxlength="120" autofocus />
+      </label>
+      <p class="message" id="search-status" role="status"></p>
+      <ul class="clip-list" id="search-results"></ul>
+    </dialog>
+
+    <dialog class="library-dialog" id="related-dialog" aria-labelledby="related-title">
+      <div class="dialog-header">
+        <h2 id="related-title">Похожие клипы</h2>
+        <form method="dialog">
+          <button class="control close" type="submit" aria-label="Закрыть">×</button>
+        </form>
+      </div>
+      <p class="message" id="related-status"></p>
+      <ul class="clip-list" id="related-results"></ul>
+    </dialog>
+
+    <dialog class="library-dialog" id="profile-dialog" aria-labelledby="profile-title">
+      <div class="dialog-header">
+        <h2 id="profile-title">Личный кабинет</h2>
+        <form method="dialog">
+          <button class="control close" type="submit" aria-label="Закрыть" autofocus>×</button>
+        </form>
+      </div>
+      <section class="profile-share" aria-labelledby="profile-wave-title">
+        <h3 id="profile-wave-title">Моя волна</h3>
+        <div class="share-actions">
+          <input id="wave-link" aria-label="Ссылка на мою волну" type="url" readonly />
+          <button class="text-button" id="copy-wave" type="button">Копировать</button>
+        </div>
+      </section>
+      <div class="profile-sections" id="profile-sections">
+        <details open>
+          <summary>Понравившиеся <span id="liked-count"></span></summary>
+          <p class="message" id="liked-empty"></p>
+          <ul class="clip-list" id="liked-clips"></ul>
+        </details>
+        <details>
+          <summary>Не понравившиеся <span id="disliked-count"></span></summary>
+          <p class="message" id="disliked-empty"></p>
+          <ul class="clip-list" id="disliked-clips"></ul>
+        </details>
+        <details>
+          <summary>Подписки на волны <span id="subscriptions-count"></span></summary>
+          <p class="message" id="subscriptions-empty"></p>
+          <ul class="clip-list" id="subscriptions"></ul>
+        </details>
+      </div>
+      <div class="profile-footer">
+        <div title="Создание клипов появится позже">
+          <button class="text-button" type="button" aria-describedby="ai-clip-status" disabled>
+            Создать AI-клип
+          </button>
+          <small id="ai-clip-status">Скоро</small>
+        </div>
+        <button class="text-button" id="logout" type="button">Выйти</button>
+      </div>
+      <p class="message" id="profile-status" role="status"></p>
+    </dialog>
+
+    <dialog id="account-dialog" aria-labelledby="account-title">
+      <div class="auth-layout">
+        <form class="auth-close" method="dialog">
+          <button class="control close" type="submit" aria-label="Закрыть">×</button>
+        </form>
+        <div class="auth-intro">
+          <span class="wordmark" aria-hidden="true">wave</span>
+          <p>У каждого своя волна</p>
+          <div class="auth-art" aria-hidden="true">
+            <div class="auth-disc"></div>
+            <div class="auth-spectrum">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+        </div>
+        <div class="auth-content">
+          <h2 id="account-title">Войти</h2>
+          <p id="account-description">Сохраняйте свои оценки и продолжайте на другом устройстве.</p>
+          <form class="account-form" id="account-form">
+            <label class="dialog-field">
+              <span id="login-label">Email или имя пользователя</span>
+              <input
+                name="login"
+                inputmode="email"
+                autocomplete="username"
+                spellcheck="false"
+                autocapitalize="none"
+                maxlength="254"
+                required
+                autofocus
+              />
+            </label>
+            <label class="dialog-field">
+              Пароль
+              <input name="password" type="password" autocomplete="current-password" required />
+            </label>
+            <p class="message form-error" id="form-message" role="alert"></p>
+            <button class="submit accent-button" id="account-submit" type="submit">Войти</button>
+            <button class="text-button mode-button" id="account-mode" type="button">
+              Создать аккаунт
+            </button>
+          </form>
+        </div>
+      </div>
     </dialog>
   </body>
 </html>

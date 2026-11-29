@@ -6,10 +6,22 @@ export function watchedSeconds(ranges) {
   return total;
 }
 
+function watchedShare(watched, duration) {
+  if (!Number.isFinite(watched) || !Number.isFinite(duration) || duration <= 0) return 0;
+  return Math.min(1, Math.max(0, watched / duration));
+}
+
+export function watchedReplay(watched, duration) {
+  return watchedShare(watched, duration) >= 0.5;
+}
+
 export function playbackSignal(outcome, watched, duration) {
-  if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(watched)) return 0;
-  if (outcome === 'ended') return watched >= duration * 0.85 ? 1 : 0;
-  return outcome === 'skip' && watched >= 1 && watched <= Math.min(10, duration * 0.5) ? -1 : 0;
+  const share = watchedShare(watched, duration);
+  if (outcome === 'ended') return share >= 0.85 ? 1 : 0;
+  if (outcome === 'leave') return share >= 0.65 ? 1 : 0;
+  if (outcome !== 'skip') return 0;
+  if (share >= 0.65) return 1;
+  return watched >= 2 && watched <= 30 && share > 0 && share <= 0.15 ? -1 : 0;
 }
 
 export function createPlaybackProgress() {

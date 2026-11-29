@@ -1,7 +1,12 @@
 AddType text/javascript .mjs
 
 RewriteEngine On
+
+# Прокси Timeweb завершает TLS до Apache.
+RewriteCond %{HTTP_HOST} ^(?:amodu\.ru|cj999935\.tw1\.ru)$ [NC]
+RewriteRule ^ - [E=WAVE_REDIRECT_ORIGIN:https://%{HTTP_HOST}]
+
 RewriteCond %{QUERY_STRING} ^wave=([a-f0-9]{32})$
-RewriteRule ^$ /wave/%1 [R=301,L,QSD]
-RewriteRule ^([a-f0-9]{32})/$ /wave/$1 [R=301,L]
+RewriteRule ^$ %{ENV:WAVE_REDIRECT_ORIGIN}/wave/%1 [R=301,L,QSD]
+RewriteRule ^([a-f0-9]{32})/$ %{ENV:WAVE_REDIRECT_ORIGIN}/wave/$1 [R=301,L]
 RewriteRule ^[a-f0-9]{32}$ index.html [L]

@@ -114,7 +114,7 @@ export function CardTitleEditor({
         ref={field}
         rows={1}
         className="card-title-input"
-        aria-label={card.kind === 'folder' ? 'Название папки' : 'Название записи'}
+        aria-label="Название записи"
         aria-invalid={!!error}
         aria-describedby={error ? errorId : undefined}
         maxLength={128}

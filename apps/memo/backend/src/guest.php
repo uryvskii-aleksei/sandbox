@@ -33,29 +33,17 @@ function importGuestProject(int $owner, array $body): array
         $cards = [];
         foreach (guestList($body['cards'] ?? null) as $card) {
             $id = positiveId($card['id'] ?? null);
-            $kind = $card['kind'] ?? 'record';
-            if (isset($cards[$id]) || !in_array($kind, ['record', 'folder'], true)) fail(422, 'Некорректная карточка.');
+            requireProjectBoard($card['folder'] ?? null);
+            if (isset($cards[$id]) || ($card['kind'] ?? 'record') !== 'record') fail(422, 'Некорректная карточка.');
             $cards[$id] = [
-                'kind' => $kind, 'name' => text($card['name'] ?? ''),
-                'folder' => folderId($card['folder'] ?? null),
+                'name' => text($card['name'] ?? ''),
                 'point' => coordinates($card['coordinates'] ?? null),
                 'size' => cardSize($card['size'] ?? null),
                 'autoHeight' => cardAutoHeight($card['autoHeight'] ?? true),
-                'document' => $kind === 'record' ? ($card['document'] ?? null) : null,
+                'document' => $card['document'] ?? noteDocument(''),
             ];
         }
         $incoming = array_fill_keys(array_keys($cards), 0);
-        $folderOutgoing = [];
-        $folderIncoming = $incoming;
-        foreach ($cards as $id => $card) {
-            $parent = $card['folder'];
-            if ($parent === null) continue;
-            if (($cards[$parent]['kind'] ?? null) !== 'folder') fail(422, 'Папка гостевой карточки не найдена.');
-            $folderOutgoing[$parent][] = $id;
-            $folderIncoming[$id]++;
-        }
-        requireGuestDag($folderIncoming, $folderOutgoing, 'Гостевые папки образуют цикл.');
-
         $links = [];
         $outgoing = [];
         foreach (guestList($body['links'] ?? null) as $link) {
@@ -72,17 +60,12 @@ function importGuestProject(int $owner, array $body): array
         $projectId = (int) database()->lastInsertId();
         $map = [];
         foreach ($cards as $id => $card) {
-            query('INSERT INTO cards(public_id,project_id,kind,name,x,y,width,height,auto_height) VALUES(?,?,?,?,?,?,?,?,?)',
-                [newPublicId(),$projectId,$card['kind'],$card['name'],$card['point']['x'],$card['point']['y'],
+            query('INSERT INTO cards(public_id,project_id,name,x,y,width,height,auto_height) VALUES(?,?,?,?,?,?,?,?)',
+                [newPublicId(),$projectId,$card['name'],$card['point']['x'],$card['point']['y'],
                     $card['size']['width'],$card['size']['height'],(int) $card['autoHeight']]);
             $map[$id] = (int) database()->lastInsertId();
-            if ($card['document'] !== null) {
-                saveDocument($map[$id], $card['document']);
-                syncCardMedia($map[$id], $owner);
-            }
-        }
-        foreach ($cards as $id => $card) {
-            if ($card['folder'] !== null) query('UPDATE cards SET folder_id=? WHERE id=?', [$map[$card['folder']], $map[$id]]);
+            saveDocument($map[$id], $card['document']);
+            syncCardMedia($map[$id], $owner);
         }
         foreach ($links as $source => $targets) {
             foreach ($targets as $target => $label) {
@@ -91,9 +74,8 @@ function importGuestProject(int $owner, array $body): array
             }
         }
         foreach (guestList($body['marks'] ?? null) as $mark) {
-            $folder = folderId($mark['folder'] ?? null);
-            if ($folder !== null && ($cards[$folder]['kind'] ?? null) !== 'folder') fail(422, 'Папка гостевой разметки не найдена.');
-            storeBoardMark($projectId, $folder === null ? null : $map[$folder], $mark);
+            requireProjectBoard($mark['folder'] ?? null);
+            storeBoardMark($projectId, $mark);
         }
         $project = project($projectId, $owner);
         if ($map) $project['cardIds'] = $map;

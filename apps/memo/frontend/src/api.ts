@@ -1,4 +1,3 @@
-import { fieldTypes } from './types';
 import { isPublicId } from './routes';
 import type { EntityRef } from './routes';
 import type {
@@ -10,9 +9,6 @@ import type {
   BoardMove,
   NewBoardMark,
   MemoDocument,
-  Field,
-  FieldGroup,
-  Folder,
   GuestProjectSnapshot,
   ImportedGuestProject,
   LinkPreview,
@@ -97,29 +93,6 @@ const isImportedGuestProject = (value: unknown): value is ImportedGuestProject =
           /^[1-9]\d*$/.test(from) && typeof to === 'number' && Number.isSafeInteger(to) && to > 0,
       ))) &&
   isProject(value);
-const isFolder = (value: unknown): value is Folder =>
-  record(value) &&
-  number(value.id) &&
-  isPublicId(value.publicId) &&
-  typeof value.name === 'string' &&
-  (value.folder === null || number(value.folder));
-const isField = (value: unknown): value is Field =>
-  record(value) &&
-  number(value.id) &&
-  typeof value.type === 'string' &&
-  fieldTypes.some((type) => type === value.type) &&
-  typeof value.title === 'string' &&
-  number(value.order) &&
-  Array.isArray(value.value) &&
-  value.value.every((item: unknown) => typeof item === 'string');
-const isGroup = (value: unknown): value is FieldGroup =>
-  record(value) &&
-  number(value.id) &&
-  typeof value.name === 'string' &&
-  number(value.order) &&
-  typeof value.collapsed === 'boolean' &&
-  Array.isArray(value.fields) &&
-  value.fields.every(isField);
 export const isCard = (value: unknown): value is Card =>
   record(value) &&
   number(value.id) &&
@@ -127,14 +100,11 @@ export const isCard = (value: unknown): value is Card =>
   number(value.project) &&
   typeof value.name === 'string' &&
   (value.parent === null || number(value.parent)) &&
-  (value.kind === undefined || value.kind === 'record' || value.kind === 'folder') &&
-  (value.folder === undefined || value.folder === null || number(value.folder)) &&
+  (value.kind === undefined || value.kind === 'record') &&
   number(value.version) &&
   record(value.coordinates) &&
   number(value.coordinates.x) &&
   number(value.coordinates.y) &&
-  Array.isArray(value.content) &&
-  value.content.every(isGroup) &&
   (value.size === undefined ||
     (record(value.size) && number(value.size.width) && number(value.size.height))) &&
   (value.autoHeight === undefined || typeof value.autoHeight === 'boolean') &&
@@ -265,14 +235,13 @@ export const api = {
     }),
   cursors: (
     project: number,
-    folder: number | null,
     clientId: string,
     cursor: BoardCursor['point'] | null,
     signal: AbortSignal,
   ) =>
     request(`/projects/${project}/cursors`, array(isBoardCursor), {
       method: 'POST',
-      body: JSON.stringify({ folder, clientId, cursor, presence: true }),
+      body: JSON.stringify({ clientId, cursor, presence: true }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
     }),
   auth: (mode: 'login' | 'register', email: string, password: string) =>
@@ -294,10 +263,8 @@ export const api = {
   renameProject: (id: number, name: string) =>
     request(`/projects/${id}`, isProject, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteProject: (id: number) => request(`/projects/${id}`, isNull, { method: 'DELETE' }),
-  cards: (project: number, folder: number | null, signal?: AbortSignal) =>
-    request(`/projects/${project}/cards?folder=${folder ?? 'root'}`, array(isCard), { signal }),
-  folders: (project: EntityRef, signal?: AbortSignal) =>
-    request(`/projects/${project}/folders`, array(isFolder), { signal }),
+  cards: (project: number, signal?: AbortSignal) =>
+    request(`/projects/${project}/cards`, array(isCard), { signal }),
   createCard: (project: number, parent: number | null, coordinates: Card['coordinates']) =>
     request(`/projects/${project}/cards`, isCard, {
       method: 'POST',
@@ -309,7 +276,6 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({
         ...body,
-        ...(card.document ? { content: undefined } : {}),
         requestId,
       }),
     });
@@ -360,10 +326,7 @@ export const api = {
     name?: string;
     text?: string;
     project?: number;
-    folder?: number;
-    kind?: Card['kind'];
     parent?: number;
-    content?: FieldGroup[];
     document?: MemoDocument;
     coordinates?: Card['coordinates'];
   }) => request('/capture', isCard, { method: 'POST', body: JSON.stringify(body) }),
@@ -374,17 +337,10 @@ export const api = {
     body: {
       requestId: string;
       project: number;
-      folder: number | null;
       coordinates: Card['coordinates'];
     },
   ) => request(`/cards/${id}/copy`, isCard, { method: 'POST', body: JSON.stringify(body) }),
-  moveSelection: (
-    project: number,
-    folder: number | null,
-    cards: Card[],
-    marks: number[],
-    move: BoardMove,
-  ) =>
+  moveSelection: (project: number, cards: Card[], marks: number[], move: BoardMove) =>
     request(
       `/projects/${project}/move-selection`,
       (value): value is { cards: Card[]; marks: BoardMark[] } =>
@@ -392,7 +348,6 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify({
-          folder,
           cards: cards.map(({ id, version }) => ({ id, version })),
           marks,
           ...move,
@@ -417,26 +372,20 @@ export const api = {
       }),
     }),
   deleteCard: (id: number) => request(`/cards/${id}`, isNull, { method: 'DELETE' }),
-  marks: (project: number, folder: number | null, signal?: AbortSignal) =>
-    request(`/projects/${project}/marks?folder=${folder ?? 'root'}`, array(isMark), { signal }),
-  createMark: (project: number, folder: number | null, mark: NewBoardMark, requestId: string) =>
+  marks: (project: number, signal?: AbortSignal) =>
+    request(`/projects/${project}/marks`, array(isMark), { signal }),
+  createMark: (project: number, mark: NewBoardMark, requestId: string) =>
     request(`/projects/${project}/marks`, isMark, {
       method: 'POST',
-      body: JSON.stringify({ ...mark, folder, requestId }),
+      body: JSON.stringify({ ...mark, requestId }),
     }),
   editMark: (id: number, patch: BoardMarkUpdate) =>
     request(`/marks/${id}`, isMark, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteMark: (id: number) => request(`/marks/${id}`, isNull, { method: 'DELETE' }),
-  trashSelection: (
-    project: number,
-    folder: number | null,
-    cards: number[],
-    marks: number[],
-    requestId: string,
-  ) =>
+  trashSelection: (project: number, cards: number[], marks: number[], requestId: string) =>
     request(`/projects/${project}/trash-selection`, isNull, {
       method: 'POST',
-      body: JSON.stringify({ folder, cards, marks, requestId }),
+      body: JSON.stringify({ cards, marks, requestId }),
     }),
   preview: (url: string) =>
     request('/preview', isPreview, { method: 'POST', body: JSON.stringify({ url }) }),

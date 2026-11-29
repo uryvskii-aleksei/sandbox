@@ -71,7 +71,6 @@ export function hasEditableText(node: DocumentNode): boolean {
   return (
     node.type === 'paragraph' ||
     node.type === 'heading' ||
-    node.type === 'memoPopover' ||
     (node.content?.some(hasEditableText) ?? false)
   );
 }
@@ -99,9 +98,10 @@ export function withoutEmptySections(card: Card): Card {
 }
 
 export function recordSections(card: Card): RecordSection[] {
-  const document = card.document ?? legacyDocument(card);
+  const document = card.document;
+  if (!document) return [];
   if (!document.content.every((node) => node.type === 'memoSection'))
-    return [{ id: 'legacy', title: '', document }];
+    return [{ id: 'text', title: '', document }];
   return document.content.map((node, index) => ({
     id: typeof node.attrs?.id === 'string' ? node.attrs.id : `section-${index}`,
     title: typeof node.attrs?.title === 'string' ? node.attrs.title : '',
@@ -129,44 +129,6 @@ export const documentUrl = (value: string) =>
     ? safeUrl(value)
     : '';
 
-export function legacyDocument(card: Card): MemoDocument {
-  const content: DocumentNode[] = [];
-  const addText = (value: string, type = 'paragraph', attrs?: DocumentNode['attrs']) => {
-    if (!value) return;
-    const parts = value
-      .split(/\r?\n/)
-      .flatMap((line, index) => [
-        ...(index ? [{ type: 'hardBreak' }] : []),
-        ...(line ? [{ type: 'text', text: line }] : []),
-      ]);
-    content.push({ type, attrs, content: parts });
-  };
-  for (const group of card.content) {
-    if (group.name && group.name !== 'Заметка') addText(group.name, 'heading', { level: 2 });
-    for (const field of group.fields) {
-      if (field.title) addText(field.title, 'heading', { level: 3 });
-      for (const value of field.value) {
-        if (!value) continue;
-        const url = documentUrl(value);
-        if (url && field.type === 'url') {
-          content.push({
-            type: 'paragraph',
-            content: [
-              { type: 'text', text: value, marks: [{ type: 'link', attrs: { href: url } }] },
-            ],
-          });
-        } else if (url && ['image', 'video', 'audio'].includes(field.type)) {
-          content.push({
-            type: 'memoMedia',
-            attrs: { kind: field.type, src: url, title: field.title },
-          });
-        } else addText(value);
-      }
-    }
-  }
-  return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] };
-}
-
 export function recordImages(card: Card): string[] {
   const images: string[] = [];
   const visit = (node: DocumentNode) => {
@@ -180,6 +142,6 @@ export function recordImages(card: Card): string[] {
     }
     node.content?.forEach(visit);
   };
-  visit(card.document ?? legacyDocument(card));
+  if (card.document) visit(card.document);
   return images;
 }

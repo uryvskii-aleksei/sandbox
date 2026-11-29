@@ -35,13 +35,11 @@ interface Props {
   cards: Card[];
   links: CardLink[];
   projectId: number;
-  folderId: number | null;
   presence: ReturnType<typeof useBoardPresence> | null;
   drawingTool: (typeof markTools)[number]['kind'] | null;
   consumeDrawingTool: () => void;
   reportDrawingTool: (kind: Props['drawingTool']) => void;
   closeEditor: () => boolean;
-  setMoveError: (message: string) => void;
   locate: (card: Card) => void;
   busy: boolean;
   keyboardDisabled: boolean;
@@ -55,7 +53,6 @@ interface Props {
   pasteCard: (source: number, at: Card['coordinates']) => void;
   createRecord: (at: Card['coordinates']) => void;
   open: (card: Card, editing?: boolean) => void;
-  enter: (card: Card) => void;
   rename: (id: number, name: string) => Promise<Card>;
   moveSelection: (cards: Card[], marks: number[], move: BoardMove) => Promise<BoardMark[]>;
   remove: (card: Card) => Promise<void>;
@@ -204,13 +201,11 @@ export function Board({
   cards,
   links,
   projectId,
-  folderId,
   presence,
   drawingTool,
   consumeDrawingTool,
   reportDrawingTool,
   closeEditor,
-  setMoveError,
   locate,
   busy,
   keyboardDisabled,
@@ -224,7 +219,6 @@ export function Board({
   pasteCard,
   createRecord,
   open,
-  enter,
   rename,
   moveSelection,
   remove,
@@ -245,7 +239,6 @@ export function Board({
   );
   const [temporary, setTemporary] = useState<Record<number, Card['coordinates']>>({});
   const [resizePreview, setResizePreview] = useState<(Bounds & { id: number }) | null>(null);
-  const [dropFolder, setDropFolder] = useState<{ id: number; allowed: boolean } | null>(null);
   const [trashCandidate, setTrashCandidate] = useState<Card | null>(null);
   const [marquee, setMarquee] = useState<{ rect: DOMRect; selection: BoardSelection } | null>(null);
   const [groupOffset, setGroupOffset] = useState<Card['coordinates'] | null>(null);
@@ -308,13 +301,12 @@ export function Board({
   } | null>(null);
   const suppressLinkClick = useRef(false);
   const linkFocus = useRef<HTMLElement | SVGElement | null>(null);
-  const marks = useCanvasMarks(projectId, folderId);
+  const marks = useCanvasMarks(projectId);
   useEffect(() => {
     reportDrawingTool(marks.tool);
     return () => reportDrawingTool(null);
   }, [marks.tool, reportDrawingTool]);
-  const onThisBoard = (card: Card) =>
-    card.project === projectId && (card.folder ?? null) === folderId;
+  const onThisBoard = (card: Card) => card.project === projectId;
   const highlightCard = (id: number) => {
     marks.cancel();
     setGroup(emptySelection);
@@ -323,8 +315,7 @@ export function Board({
   const selectCard = (card: Card) => {
     highlightCard(card.id);
     centerCard(card);
-    if (card.kind === 'folder') enter(card);
-    else open(card, true);
+    open(card, true);
   };
   const saveTitle = async (id: number, name: string) => {
     const renamed = await rename(id, name);
@@ -651,9 +642,6 @@ export function Board({
     if (target && 'card' in target) {
       const card = target.card;
       return [
-        ...(card.kind === 'folder'
-          ? [{ label: 'Открыть', icon: 'folder' as const, action: () => selectCard(card) }]
-          : []),
         {
           label: 'Редактировать',
           icon: 'pencil',
@@ -674,15 +662,7 @@ export function Board({
               },
             ]
           : []),
-        ...(card.kind === 'folder'
-          ? []
-          : [
-              {
-                label: 'Копировать',
-                icon: 'copy' as const,
-                action: () => copy({ cardId: card.id }),
-              },
-            ]),
+        { label: 'Копировать', icon: 'copy', action: () => copy({ cardId: card.id }) },
         {
           label: 'Удалить',
           icon: 'trash',
@@ -824,7 +804,6 @@ export function Board({
       marks.start(worldPoint(event));
       return;
     }
-    setMoveError('');
     const selection = moveGroup || (card && group.cards.includes(card.id)) ? group : null;
     const selecting = !card && !selection && !pan && event.pointerType !== 'touch';
     const fromCardHalo = !!card && event.currentTarget === root.current;
@@ -893,37 +872,6 @@ export function Board({
       setResizePreview(null);
     }
   };
-  const findDropFolder = (event: PointerEvent<HTMLElement>, moving: number[]) => {
-    const rect = root.current?.getBoundingClientRect();
-    if (
-      !rect ||
-      event.clientX < rect.left ||
-      event.clientX > rect.right ||
-      event.clientY < rect.top ||
-      event.clientY > rect.bottom
-    )
-      return;
-    const cursor = worldPoint(event);
-    return cards
-      .slice()
-      .reverse()
-      .find((candidate) => {
-        if (moving.includes(candidate.id) || candidate.kind !== 'folder') return false;
-        const { x, y } = point(candidate);
-        const { width, height } = size(candidate);
-        return cursor.x >= x && cursor.x <= x + width && cursor.y >= y && cursor.y <= y + height;
-      });
-  };
-  const linkedMoveError =
-    'Для переноса в папку выделите всю группу связанных карточек на этом полотне.';
-  const canMoveToFolder = (ids: number[]) => {
-    const local = new Set(cards.map((card) => card.id));
-    const moving = new Set(ids);
-    return links.every(
-      ({ source, target }) =>
-        !local.has(source) || !local.has(target) || moving.has(source) === moving.has(target),
-    );
-  };
   const selectionIn = (box: DOMRect, board: HTMLElement): BoardSelection => {
     const covered = (selector: string, id: string) =>
       [...board.querySelectorAll<HTMLElement | SVGElement>(selector)].flatMap((element) => {
@@ -971,13 +919,8 @@ export function Board({
       };
     });
     setSelectedId(null);
-    setMoveError('');
     marks.cancel();
   };
-  const dropFor = (event: PointerEvent<HTMLElement>, current: Drag) =>
-    current.selection || (current.card && onThisBoard(current.card))
-      ? findDropFolder(event, current.selection?.cards ?? (current.card ? [current.card.id] : []))
-      : undefined;
   const offsetFor = (event: PointerEvent<HTMLElement>, current: Drag) => {
     const x = (event.clientX - current.x) / camera.scale;
     const y = (event.clientY - current.y) / camera.scale;
@@ -1086,8 +1029,6 @@ export function Board({
       });
     } else if (current.selection || current.card) {
       const ids = current.selection?.cards ?? (current.card ? [current.card.id] : []);
-      const folder = dropFor(event, current);
-      setDropFolder(folder ? { id: folder.id, allowed: canMoveToFolder(ids) } : null);
       const offset = offsetFor(event, current);
       if (current.selection) {
         setGroupOffset(offset);
@@ -1151,7 +1092,6 @@ export function Board({
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
     drag.current = null;
-    setDropFolder(null);
     const moved =
       current.moved ||
       Math.abs(event.clientX - current.x) + Math.abs(event.clientY - current.y) > 5;
@@ -1180,25 +1120,10 @@ export function Board({
         return;
       }
       const offset = offsetFor(event, current);
-      const folder = dropFor(event, current);
-      if (current.selection || folder) {
-        const movingCards = current.selection
-          ? cards.filter(({ id }) => current.selection?.cards.includes(id))
-          : current.card
-            ? [current.card]
-            : [];
-        if (folder && !canMoveToFolder(movingCards.map(({ id }) => id))) {
-          setMoveError(linkedMoveError);
-          return;
-        }
-        const movingMarks = current.selection?.marks ?? [];
-        const saved = await moveSelection(
-          movingCards,
-          movingMarks,
-          folder ? { destination: folder.id } : { offset },
-        );
-        marks.applyMoved(saved, Boolean(folder));
-        if (folder) setGroup(emptySelection);
+      if (current.selection) {
+        const moving = current.selection;
+        const movingCards = cards.filter(({ id }) => moving.cards.includes(id));
+        marks.applyMoved(await moveSelection(movingCards, moving.marks, { offset }));
       } else if (current.card) {
         const card = current.card;
         const coordinates = { x: current.startX + offset.x, y: current.startY + offset.y };
@@ -1554,11 +1479,6 @@ export function Board({
           }}
         />
       )}
-      {dropFolder?.allowed === false && (
-        <div className="board-move-error" role="status">
-          {linkedMoveError}
-        </div>
-      )}
       {marks.error && (
         <div className="mark-error" role="alert" onPointerDown={(event) => event.stopPropagation()}>
           {marks.error}{' '}
@@ -1645,8 +1565,7 @@ export function Board({
         {visible.map((card) => {
           const connected = source !== null && target === card.id;
           const local = onThisBoard(card);
-          const isFolder = card.kind === 'folder';
-          const images = isFolder ? [] : recordImages(card);
+          const images = recordImages(card);
           const grouped = highlightedGroup.cards.includes(card.id);
           const cardSize = size(card);
           const style = {
@@ -1659,10 +1578,9 @@ export function Board({
             <article
               key={card.id}
               data-card-id={card.id}
-              data-card-kind={card.kind}
               data-has-images={images.length > 0 || undefined}
               data-actions-dismissed={dismissedCardActions === card.id || undefined}
-              className={`mind-card ${local ? '' : 'reference-card'} ${connected ? (validTarget(source ?? card.id, card.id) ? 'valid-target' : 'invalid-target') : ''} ${grouped ? 'grouped-card' : selection === card.id ? 'focused-card' : neighbors.has(card.id) ? 'related-card' : ''} ${dropFolder?.id === card.id ? (dropFolder.allowed ? 'folder-drop-target' : 'folder-drop-rejected') : ''} ${temporary[card.id] ? 'dragging-card' : ''}`}
+              className={`mind-card ${local ? '' : 'reference-card'} ${connected ? (validTarget(source ?? card.id, card.id) ? 'valid-target' : 'invalid-target') : ''} ${grouped ? 'grouped-card' : selection === card.id ? 'focused-card' : neighbors.has(card.id) ? 'related-card' : ''} ${temporary[card.id] ? 'dragging-card' : ''}`}
               style={style}
               onPointerDown={(event) => start(event, card)}
             >
@@ -1697,11 +1615,7 @@ export function Board({
                     title={card.name}
                     aria-keyshortcuts={source === null ? 'F2' : undefined}
                     aria-label={
-                      source !== null
-                        ? `Связать с ${card.name}`
-                        : isFolder
-                          ? `Открыть папку ${card.name}`
-                          : `Открыть запись ${card.name}`
+                      source !== null ? `Связать с ${card.name}` : `Открыть запись ${card.name}`
                     }
                     aria-pressed={source === null ? grouped || selection === card.id : undefined}
                     onFocus={() => {

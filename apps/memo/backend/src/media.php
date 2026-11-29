@@ -5,7 +5,6 @@ namespace Memo;
 function mediaReferences(array $card): array
 {
     $values = [];
-    foreach ($card['content'] as $group) foreach ($group['fields'] as $field) array_push($values, ...$field['value']);
     if (isset($card['document'])) {
         array_walk_recursive($card['document'], static function ($value, $key) use (&$values): void {
             if (in_array($key, ['src', 'href'], true)) $values[] = $value;
@@ -45,9 +44,7 @@ function migrateCardMedia(): void
     $last = 0;
     while ($cards = query("SELECT c.*,p.owner_id FROM cards c JOIN projects p ON p.id=c.project_id
         LEFT JOIN card_documents cd ON cd.card_id=c.id WHERE c.id>? AND
-        (CAST(cd.document AS CHAR) LIKE '%/api/media/%' OR EXISTS (
-            SELECT 1 FROM field_groups g JOIN fields f ON f.group_id=g.id
-            WHERE g.card_id=c.id AND CAST(f.values_json AS CHAR) LIKE '%/api/media/%'))
+        CAST(cd.document AS CHAR) LIKE '%/api/media/%'
         ORDER BY c.id LIMIT 200", [$last])->fetchAll()) {
         foreach ($cards as $card) {
             $last = (int) $card['id'];

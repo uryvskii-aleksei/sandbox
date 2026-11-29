@@ -6,7 +6,6 @@ export type WorkspaceDataClient = Pick<
   | 'project'
   | 'projects'
   | 'renameProject'
-  | 'folders'
   | 'cards'
   | 'card'
   | 'visit'

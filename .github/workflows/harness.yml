@@ -50,6 +50,3 @@ jobs:
       - run: npm run test:memo
         env:
           MEMO_TEST_PHP_VERSION: ${{ matrix.php }}
-      - run: npm run test:legacy:memo
-        env:
-          MEMO_TEST_PHP_VERSION: ${{ matrix.php }}

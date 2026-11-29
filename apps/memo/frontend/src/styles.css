@@ -228,26 +228,12 @@ button {
   stroke-dasharray: 4 4;
 }
 .auth-illustration .auth-diagram-card {
-  top: 10%;
-  left: 35%;
   justify-content: center;
-  width: 30%;
-  height: 31%;
   min-height: 0;
   padding: 2px 4px;
   font-size: clamp(8px, 1vw, 13px);
   text-align: center;
   pointer-events: none;
-}
-.auth-illustration .auth-diagram-card:nth-of-type(2),
-.auth-illustration .auth-diagram-card:nth-of-type(3) {
-  top: 64%;
-}
-.auth-illustration .auth-diagram-card:nth-of-type(2) {
-  left: 1.67%;
-}
-.auth-illustration .auth-diagram-card:nth-of-type(3) {
-  left: 68.33%;
 }
 .auth-form {
   width: 100%;
@@ -790,9 +776,6 @@ button {
 }
 .mind-card.invalid-target {
   outline: 4px solid #bb465e;
-}
-.mind-card[data-card-kind='folder'] {
-  border-style: dashed;
 }
 .mind-card:is(.focused-card, .grouped-card) {
   border-color: var(--accent);
@@ -1902,27 +1885,6 @@ kbd {
   font-size: 13px;
   font-weight: 400;
 }
-.board-breadcrumbs,
-.board-breadcrumbs > span {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 6px;
-}
-.board-breadcrumbs {
-  max-width: 47%;
-  color: #dbe6ff;
-  font-size: 12px;
-}
-.board-breadcrumbs button {
-  min-width: 0;
-  padding: 4px 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .mind-card.related-card {
   border-color: #5378c2;
   box-shadow: 0 0 0 2px #5378c240;
@@ -1978,14 +1940,6 @@ kbd {
 .entry-materials > h2 {
   margin: 0 0 12px;
   font-size: 15px;
-}
-.entry-materials .group-fields {
-  padding-inline: 0;
-}
-.entry-materials .group-fields h3 {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
 }
 .move-entry .form-row {
   flex-wrap: wrap;
@@ -2055,13 +2009,6 @@ kbd {
 .mind-card.dragging-card {
   z-index: 2;
   opacity: 0.82;
-}
-.mind-card.folder-drop-target {
-  z-index: 3;
-  outline: 3px solid #16816a;
-  outline-offset: 1px;
-  background: #e1f8ef;
-  pointer-events: none;
 }
 .board-marking,
 .board-marking .board-world {
@@ -2652,23 +2599,6 @@ select {
 }
 .mind-card.grouped-card {
   background: #edf3ff;
-}
-.mind-card.folder-drop-rejected {
-  z-index: 3;
-  outline: 4px solid #bb465e;
-  background: #fff0f2;
-}
-.board-move-error {
-  position: absolute;
-  z-index: 6;
-  top: 12px;
-  left: 12px;
-  max-width: calc(100% - 24px);
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: #fff0f2;
-  color: #8c2541;
-  pointer-events: none;
 }
 .mark-lines .mark-grouped {
   stroke: #285cd0;

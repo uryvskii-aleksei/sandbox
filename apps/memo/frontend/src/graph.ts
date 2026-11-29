@@ -158,25 +158,37 @@ export function copiedContent(content: FieldGroup[]): FieldGroup[] {
   }));
 }
 
-export function ancestorLinks(links: CardLink[], card: number | null): Set<CardLink> {
+export function activeLinks(links: CardLink[], card: number | null): Set<CardLink> {
   const result = new Set<CardLink>();
   if (card === null) return result;
+  const active = card;
+
   const incoming = new Map<number, CardLink[]>();
+  const outgoing = new Map<number, CardLink[]>();
+  const add = (index: Map<number, CardLink[]>, id: number, link: CardLink) => {
+    const branch = index.get(id);
+    if (branch) branch.push(link);
+    else index.set(id, [link]);
+  };
   for (const link of links) {
-    const parents = incoming.get(link.target) ?? [];
-    parents.push(link);
-    incoming.set(link.target, parents);
+    add(incoming, link.target, link);
+    add(outgoing, link.source, link);
   }
-  const pending = [card];
-  const visited = new Set<number>();
-  while (pending.length) {
-    const child = pending.pop();
-    if (child === undefined || visited.has(child)) continue;
-    visited.add(child);
-    for (const link of incoming.get(child) ?? []) {
-      result.add(link);
-      pending.push(link.source);
+
+  const walk = (index: Map<number, CardLink[]>, next: 'source' | 'target') => {
+    const pending = [active];
+    const visited = new Set<number>();
+    while (pending.length) {
+      const id = pending.pop();
+      if (id === undefined || visited.has(id)) continue;
+      visited.add(id);
+      for (const link of index.get(id) ?? []) {
+        result.add(link);
+        pending.push(link[next]);
+      }
     }
-  }
+  };
+  walk(incoming, 'source');
+  walk(outgoing, 'target');
   return result;
 }

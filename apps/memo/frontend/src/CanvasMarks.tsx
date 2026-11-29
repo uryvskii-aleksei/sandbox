@@ -611,92 +611,96 @@ export function MarkLayer({
       onClick={() => marks.remove(mark.id)}
     />
   );
+  const renderSketch = (mark: Sketch & { id: number }) => {
+    const selected = marks.selected === mark.id || moving?.id === mark.id;
+    const grouped = group.includes(mark.id);
+    const openPath = mark.kind === 'line' || mark.kind === 'stroke';
+    const handles =
+      mark.kind === 'stroke' ? [] : mark.kind === 'line' ? (['at', 'end'] as const) : corners;
+    return (
+      <g
+        key={mark.id}
+        data-kind={mark.kind}
+        data-active={selected || undefined}
+        data-menu-mark={mark.id}
+      >
+        <MarkStroke
+          sketch={mark}
+          className={`mark-stroke ${openPath ? '' : 'mark-fill'} ${grouped ? 'mark-grouped' : ''}`}
+          data-mark-id={mark.id}
+        />
+        {openPath && <MarkStroke sketch={mark} className="canvas-controls-range" />}
+        <MarkStroke
+          sketch={mark}
+          className="mark-hit"
+          role="button"
+          tabIndex={0}
+          aria-label={
+            mark.text ? `${sketchNames[mark.kind]}: ${mark.text}` : sketchNames[mark.kind]
+          }
+          aria-pressed={selected || grouped}
+          {...pointer(mark)}
+          onDoubleClick={() => {
+            if (!openPath && !actionsDisabled) marks.choose(mark);
+          }}
+        />
+        {openPath ? (
+          <foreignObject
+            className="mark-trash"
+            width={27}
+            height={27}
+            x={(mark.at.x + mark.end.x) / 2 - 13.5}
+            y={(mark.at.y + mark.end.y) / 2 - 30}
+          >
+            {trash(mark, sketchTrash[mark.kind])}
+          </foreignObject>
+        ) : (
+          marks.draft?.id !== mark.id && (
+            <ShapeCaption
+              sketch={mark}
+              disabled={actionsDisabled}
+              onEdit={() => marks.choose(mark)}
+            >
+              {trash(mark, sketchTrash[mark.kind])}
+            </ShapeCaption>
+          )
+        )}
+        {handles.map((handle) => {
+          const point = isCorner(handle) ? shapeCorner(mark, handle) : mark[handle];
+          const name = isCorner(handle)
+            ? `${cornerNames[handle]} ${mark.kind === 'circle' ? 'круга' : 'прямоугольника'}`
+            : handle === 'at'
+              ? 'Начало линии разметки'
+              : 'Конец линии разметки';
+          return (
+            <rect
+              key={handle}
+              className={`mark-endpoint ${handle}`}
+              role="button"
+              tabIndex={0}
+              aria-label={name}
+              x={point.x - 6}
+              y={point.y - 6}
+              width={12}
+              height={12}
+              rx={2}
+              {...pointer(mark, handle)}
+            />
+          );
+        })}
+      </g>
+    );
+  };
+  const preview = marks.preview && (
+    <MarkStroke sketch={marks.preview} className="mark-stroke mark-preview" />
+  );
   return (
     <>
       <svg className="mark-lines" width="1" height="1" aria-label="Разметка полотна">
-        {sketches.map((mark) => {
-          const selected = marks.selected === mark.id || moving?.id === mark.id;
-          const grouped = group.includes(mark.id);
-          const openPath = mark.kind === 'line' || mark.kind === 'stroke';
-          const handles =
-            mark.kind === 'stroke' ? [] : mark.kind === 'line' ? (['at', 'end'] as const) : corners;
-          return (
-            <g
-              key={mark.id}
-              data-kind={mark.kind}
-              data-active={selected || undefined}
-              data-menu-mark={mark.id}
-            >
-              <MarkStroke
-                sketch={mark}
-                className={`mark-stroke ${openPath ? '' : 'mark-fill'} ${grouped ? 'mark-grouped' : ''}`}
-                data-mark-id={mark.id}
-              />
-              {openPath && <MarkStroke sketch={mark} className="canvas-controls-range" />}
-              <MarkStroke
-                sketch={mark}
-                className="mark-hit"
-                role="button"
-                tabIndex={0}
-                aria-label={
-                  mark.text ? `${sketchNames[mark.kind]}: ${mark.text}` : sketchNames[mark.kind]
-                }
-                aria-pressed={selected || grouped}
-                {...pointer(mark)}
-                onDoubleClick={() => {
-                  if (!openPath && !actionsDisabled) marks.choose(mark);
-                }}
-              />
-              {openPath ? (
-                <foreignObject
-                  className="mark-trash"
-                  width={27}
-                  height={27}
-                  x={(mark.at.x + mark.end.x) / 2 - 13.5}
-                  y={(mark.at.y + mark.end.y) / 2 - 30}
-                >
-                  {trash(mark, sketchTrash[mark.kind])}
-                </foreignObject>
-              ) : (
-                marks.draft?.id !== mark.id && (
-                  <ShapeCaption
-                    sketch={mark}
-                    disabled={actionsDisabled}
-                    onEdit={() => marks.choose(mark)}
-                  >
-                    {trash(mark, sketchTrash[mark.kind])}
-                  </ShapeCaption>
-                )
-              )}
-              {handles.map((handle) => {
-                const point = isCorner(handle) ? shapeCorner(mark, handle) : mark[handle];
-                const name = isCorner(handle)
-                  ? `${cornerNames[handle]} ${mark.kind === 'circle' ? 'круга' : 'прямоугольника'}`
-                  : handle === 'at'
-                    ? 'Начало линии разметки'
-                    : 'Конец линии разметки';
-                return (
-                  <rect
-                    key={handle}
-                    className={`mark-endpoint ${handle}`}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={name}
-                    x={point.x - 6}
-                    y={point.y - 6}
-                    width={12}
-                    height={12}
-                    rx={2}
-                    {...pointer(mark, handle)}
-                  />
-                );
-              })}
-            </g>
-          );
-        })}
-        {marks.preview && (
-          <MarkStroke sketch={marks.preview} className="mark-stroke mark-preview" />
-        )}
+        {sketches.filter((mark) => mark.kind !== 'stroke').map(renderSketch)}
+        {marks.preview?.kind !== 'stroke' && preview}
+        {sketches.filter((mark) => mark.kind === 'stroke').map(renderSketch)}
+        {marks.preview?.kind === 'stroke' && preview}
       </svg>
       {items.map(
         (mark) =>

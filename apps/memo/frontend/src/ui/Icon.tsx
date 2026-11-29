@@ -18,7 +18,6 @@ export type IconName =
   | 'text'
   | 'line'
   | 'rectangle'
-  | 'circle'
   | 'keyboard'
   | 'search'
   | 'sidebar'
@@ -53,7 +52,6 @@ const paths: Record<IconName, string> = {
   text: 'M4 6V4h16v2M12 4v16M8 20h8',
   line: 'M4 20 20 4',
   rectangle: 'M3 6h18v12H3Z',
-  circle: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
   keyboard: 'M2 5h20v14H2ZM6 9h1m4 0h1m4 0h1M6 13h1m4 0h1m4 0h1M8 16h8',
   search: 'M20 20l-4.5-4.5M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z',
   sidebar: 'M3 5h18v14H3ZM9 5v14',

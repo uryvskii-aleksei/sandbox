@@ -287,7 +287,7 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
       },
     ],
     links: [{ source: 9, target: 2, label: 'Тема' }],
-    marks: [{ kind: 'circle', at: { x: 1, y: 2 }, end: { x: 31, y: 32 }, text: 'Фигура' }],
+    marks: [{ kind: 'square', at: { x: 1, y: 2 }, end: { x: 31, y: 32 }, text: 'Фигура' }],
   };
   await guest('/session');
   await guest('/projects/import-guest', 'POST', payload, 401);
@@ -337,6 +337,14 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
     (await owner('/projects')).some(({ name }) => name === bad.name),
     false,
   );
+  const removedShape = {
+    ...payload,
+    requestId: randomUUID(),
+    name: 'Перенос круга',
+    marks: [{ ...payload.marks[0], kind: 'circle' }],
+  };
+  await owner('/projects/import-guest', 'POST', removedShape, 422);
+  assert.ok(!(await owner('/projects')).some(({ name }) => name === removedShape.name));
   const cycle = {
     ...bad,
     marks: [],
@@ -584,32 +592,27 @@ test('visual documents and all types of board marks persist on the project canva
   assert.equal(rectangle.text, 'Скопированная фигура');
   await owner(`/marks/${rectangle.id}`, 'PATCH', { end }, 422);
   await owner(`/marks/${rectangle.id}`, 'DELETE');
-  for (const kind of ['square', 'circle']) {
-    await owner(board + '/marks', 'POST', { kind, at, end: kind === 'circle' ? newEnd : end }, 422);
-    const figure = await owner(
-      board + '/marks',
-      'POST',
-      { kind, at, end: { x: 120, y: 160 } },
-      201,
-    );
-    const figureRoute = `/marks/${figure.id}`;
-    const corner = { x: -80, y: kind === 'circle' ? -40 : -60 };
-    await owner(figureRoute, 'PATCH', { end }, 422);
-    await outsider(figureRoute, 'PATCH', { text: 'Чужая фигура' }, 404);
-    const named = await owner(figureRoute, 'PATCH', { text: '  Область задач  ' });
-    assert.deepEqual(named, { ...figure, text: 'Область задач' });
-    await owner(figureRoute, 'PATCH', { text: 'x'.repeat(129) }, 422);
-    const movedFigure = { ...named, at: corner };
-    assert.deepEqual(await owner(figureRoute, 'PATCH', { at: corner }), movedFigure);
-    assert.deepEqual(await owner(board + '/marks'), [updatedLabel, movedFigure]);
-    assert.ok(
-      (await owner(board + '/export')).marks.some(
-        (mark) => mark.id === figure.id && mark.text === named.text,
-      ),
-    );
-    assert.deepEqual(await owner(figureRoute, 'PATCH', { text: '' }), { ...figure, at: corner });
-    await owner(figureRoute, 'DELETE');
-  }
+  const figureEnd = { x: 120, y: 160 };
+  await owner(board + '/marks', 'POST', { kind: 'circle', at, end: figureEnd }, 422);
+  await owner(board + '/marks', 'POST', { kind: 'square', at, end }, 422);
+  const figure = await owner(board + '/marks', 'POST', { kind: 'square', at, end: figureEnd }, 201);
+  const figureRoute = `/marks/${figure.id}`;
+  const corner = { x: -80, y: -60 };
+  await owner(figureRoute, 'PATCH', { end }, 422);
+  await outsider(figureRoute, 'PATCH', { text: 'Чужая фигура' }, 404);
+  const named = await owner(figureRoute, 'PATCH', { text: '  Область задач  ' });
+  assert.deepEqual(named, { ...figure, text: 'Область задач' });
+  await owner(figureRoute, 'PATCH', { text: 'x'.repeat(129) }, 422);
+  const movedFigure = { ...named, at: corner };
+  assert.deepEqual(await owner(figureRoute, 'PATCH', { at: corner }), movedFigure);
+  assert.deepEqual(await owner(board + '/marks'), [updatedLabel, movedFigure]);
+  assert.ok(
+    (await owner(board + '/export')).marks.some(
+      (mark) => mark.id === figure.id && mark.text === named.text,
+    ),
+  );
+  assert.deepEqual(await owner(figureRoute, 'PATCH', { text: '' }), { ...figure, at: corner });
+  await owner(figureRoute, 'DELETE');
   const strokeBody = {
     kind: 'stroke',
     at,

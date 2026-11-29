@@ -9,6 +9,22 @@ require_once $backend . '/media.php';
 $schema = file_get_contents(__DIR__ . '/schema.sql');
 \Memo\database()->exec($schema);
 $pdo = \Memo\database();
+$markKind = $pdo->query("SHOW COLUMNS FROM board_marks WHERE Field = 'kind'")->fetch();
+$supportedMarkKinds = "enum('label','line','square','stroke')";
+if ($markKind['Type'] !== $supportedMarkKinds) {
+    if (str_contains($markKind['Type'], "'circle'") &&
+        $pdo->query("SELECT 1 FROM board_marks WHERE kind='circle' LIMIT 1")->fetchColumn()) {
+        throw new RuntimeException('В базе есть сохранённые круги. Изменение схемы разметки остановлено.');
+    }
+    // В строгом режиме параллельно добавленный круг останавливает ALTER TABLE.
+    $sqlMode = $pdo->query('SELECT @@SESSION.sql_mode')->fetchColumn();
+    $pdo->exec("SET SESSION sql_mode=CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'STRICT_ALL_TABLES')");
+    try {
+        $pdo->exec("ALTER TABLE board_marks MODIFY COLUMN kind $supportedMarkKinds NOT NULL");
+    } finally {
+        \Memo\query('SET SESSION sql_mode=?', [$sqlMode]);
+    }
+}
 $passwordHash = $pdo->query("SHOW COLUMNS FROM users WHERE Field = 'password_hash'")->fetch();
 if ($passwordHash && $passwordHash['Null'] === 'NO') {
     $pdo->exec('ALTER TABLE users MODIFY COLUMN password_hash VARCHAR(255) NULL');
@@ -33,10 +49,6 @@ if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'auto_height'")->fetch()
 }
 if (!$pdo->query("SHOW COLUMNS FROM board_cursors WHERE Field = 'has_cursor'")->fetch()) {
     $pdo->exec('ALTER TABLE board_cursors ADD COLUMN has_cursor BOOLEAN NOT NULL DEFAULT TRUE');
-}
-$markKind = $pdo->query("SHOW COLUMNS FROM board_marks WHERE Field = 'kind'")->fetch();
-if ($markKind && !str_contains($markKind['Type'], "'stroke'")) {
-    $pdo->exec("ALTER TABLE board_marks MODIFY COLUMN kind ENUM('label','line','square','circle','stroke') NOT NULL");
 }
 if (!$pdo->query("SHOW COLUMNS FROM board_marks WHERE Field = 'stroke_points'")->fetch()) {
     $pdo->exec('ALTER TABLE board_marks ADD COLUMN stroke_points JSON NULL');

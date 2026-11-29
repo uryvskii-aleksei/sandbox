@@ -5,7 +5,7 @@ export function isTextInput(event: KeyboardEvent): boolean {
   );
 }
 
-const drawingTools = [
+export const markTools = [
   {
     kind: 'square',
     icon: 'rectangle',
@@ -18,19 +18,15 @@ const drawingTools = [
 
 export const toolbarTools = [
   { kind: 'record', icon: 'record', name: 'Запись', label: 'Режим добавления записи', key: 'N' },
-  ...drawingTools,
+  ...markTools,
 ] as const;
 
-const circleTool = { kind: 'circle', icon: 'circle', label: 'Нарисовать круг', key: 'C' } as const;
-export const markTools = [...drawingTools, circleTool] as const;
-
-export const canvasTools = [...toolbarTools, circleTool] as const;
 export type MarkTool = (typeof markTools)[number]['kind'];
-export type CanvasTool = (typeof canvasTools)[number]['kind'];
+export type CanvasTool = (typeof toolbarTools)[number]['kind'];
 
 export const shortcutHelp = [
   ['Поиск', '⌘ / Ctrl + K'],
-  ...canvasTools.map(({ label, key }) => [label, `Alt + Shift + ${key}`] as const),
+  ...toolbarTools.map(({ label, key }) => [label, `Alt + Shift + ${key}`] as const),
   ['Редактировать выбранную запись', 'E'],
   ['Начать связь от выбранной записи', 'L'],
   ['Выделить рамкой', 'Перетаскивание ЛКМ'],

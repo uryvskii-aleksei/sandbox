@@ -17,11 +17,7 @@ export function nearbyControls(
 
   const reach = controlsReach * scale;
   const separation = (element: Element) => {
-    const { left, right, top, bottom, width } = element.getBoundingClientRect();
-    if (element instanceof SVGCircleElement) {
-      const radius = width / 2;
-      return Math.max(0, Math.hypot(clientX - left - radius, clientY - top - radius) - radius);
-    }
+    const { left, right, top, bottom } = element.getBoundingClientRect();
     return Math.hypot(
       Math.max(left - clientX, clientX - right, 0),
       Math.max(top - clientY, clientY - bottom, 0),

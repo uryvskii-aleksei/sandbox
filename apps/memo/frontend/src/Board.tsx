@@ -110,9 +110,7 @@ interface Drag {
 }
 const emptySelection: BoardSelection = { cards: [], marks: [] };
 const shapeDragId = (owner: Element | null) =>
-  owner?.matches('g:is([data-kind="square"], [data-kind="circle"])')
-    ? owner.getAttribute('data-menu-mark')
-    : null;
+  owner?.matches('g[data-kind="square"]') ? owner.getAttribute('data-menu-mark') : null;
 const nativeContextTargets =
   'input,textarea,select,[contenteditable],.mark-error,.zoom-controls,.board-trash,.connection-control,.link-hit';
 type MenuTarget = { card: Card } | { mark: BoardMark } | null;
@@ -692,7 +690,7 @@ export function Board({
     }
     if (target && 'mark' in target) {
       const { id, ...mark } = target.mark;
-      const hasCaption = mark.kind === 'square' || mark.kind === 'circle';
+      const hasCaption = mark.kind === 'square';
       return [
         ...(mark.kind === 'stroke'
           ? []

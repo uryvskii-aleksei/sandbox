@@ -482,8 +482,6 @@ function validateMarkGeometry(string $kind, array $at, array $end): void
         if (hypot($width, $height) < 1) fail(422, 'У линии должны быть разные начало и конец.');
     } elseif ($width < 1 || $height < 1) {
         fail(422, 'У фигуры должны быть положительные ширина и высота.');
-    } elseif ($kind === 'circle' && abs($width - $height) > 0.001) {
-        fail(422, 'У круга должны быть одинаковые ширина и высота.');
     }
 }
 
@@ -500,7 +498,7 @@ function storeBoardMark(int $project, array $body): array
 {
     $at = coordinates($body['at'] ?? null);
     $kind = $body['kind'] ?? '';
-    if (!in_array($kind, ['label', 'line', 'square', 'circle', 'stroke'], true)) fail(422, 'Неизвестный элемент полотна.');
+    if (!in_array($kind, ['label', 'line', 'square', 'stroke'], true)) fail(422, 'Неизвестный элемент полотна.');
     $end = $kind === 'label' ? null : coordinates($body['end'] ?? null);
     if ($end) validateMarkGeometry($kind, $at, $end);
     $points = null;

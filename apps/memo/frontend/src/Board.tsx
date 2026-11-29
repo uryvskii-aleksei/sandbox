@@ -319,9 +319,11 @@ export function Board({
   const linkFocus = useRef<HTMLElement | SVGElement | null>(null);
   const marks = useCanvasMarks(projectId);
   const onThisBoard = (card: Card) => card.project === projectId;
-  const draggedCards = (current: Drag) =>
-    current.selection?.cards ??
-    (current.card && onThisBoard(current.card) ? [current.card.id] : []);
+  const draggedSelection = (current: Drag): BoardSelection =>
+    current.selection ??
+    (current.card && onThisBoard(current.card)
+      ? { cards: [current.card.id], marks: [] }
+      : emptySelection);
   const overTrash = ({ clientX, clientY }: MenuPosition) => {
     const bounds = trashButton.current?.getBoundingClientRect();
     return (
@@ -1070,7 +1072,8 @@ export function Board({
         selection: selectionIn(box, root.current),
       });
     } else if (current.selection || current.card) {
-      setTrashHovered(draggedCards(current).length > 0 && overTrash(event));
+      const { cards: draggedCards, marks: draggedMarks } = draggedSelection(current);
+      setTrashHovered((draggedCards.length > 0 || draggedMarks.length > 0) && overTrash(event));
       const ids = current.selection?.cards ?? (current.card ? [current.card.id] : []);
       const offset = offsetFor(event, current);
       if (current.selection) {
@@ -1169,10 +1172,10 @@ export function Board({
         return;
       }
       if (overTrash(event)) {
-        const ids = draggedCards(current);
-        if (ids.length) {
+        const selection = draggedSelection(current);
+        if (selection.cards.length || selection.marks.length) {
           if (busy) return;
-          confirmGroup({ cards: ids, marks: [] });
+          confirmGroup(selection);
           return;
         }
       }
@@ -1623,6 +1626,8 @@ export function Board({
           group={highlightedGroup.marks}
           offset={groupOffset}
           shapeDragRef={startShapeDrag}
+          overTrash={overTrash}
+          onTrashHover={setTrashHovered}
           requestRemove={(id) => confirmGroup({ cards: [], marks: [id] })}
         />
         <svg className="connections" width="1" height="1" aria-hidden="true">

@@ -446,6 +446,8 @@ export function MarkLayer({
   group,
   offset,
   shapeDragRef,
+  overTrash,
+  onTrashHover,
   requestRemove,
 }: {
   marks: Marks;
@@ -454,6 +456,8 @@ export function MarkLayer({
   group: number[];
   offset: Point | null;
   shapeDragRef: Ref<StartShapeDrag>;
+  overTrash: (event: PointerEvent) => boolean;
+  onTrashHover: (hovered: boolean) => void;
   requestRemove: (id: number) => void;
 }) {
   const gesture = useRef<Gesture | null>(null);
@@ -537,6 +541,8 @@ export function MarkLayer({
   const finish = (event: PointerEvent | null, cancelled = false) => {
     const current = gesture.current;
     if (!current || (event && event.pointerId !== current.pointer)) return;
+    const canTrash = current.handle === 'body';
+    if (canTrash) onTrashHover(false);
     event?.stopPropagation();
     gesture.current = null;
     current.listeners.abort();
@@ -548,6 +554,11 @@ export function MarkLayer({
     }
     const { x, y } = displacement(event, current);
     const moved = current.moved || Math.abs(x) + Math.abs(y) > 4;
+    if (moved && canTrash && overTrash(event)) {
+      setMoving(null);
+      requestRemove(current.mark.id);
+      return;
+    }
     marks.choose(
       current.mark,
       current.mark.kind === 'label' && !moved && current.handle === 'body',
@@ -564,7 +575,10 @@ export function MarkLayer({
     event.stopPropagation();
     const { x, y } = displacement(event, current);
     current.moved ||= Math.abs(x) + Math.abs(y) > 4;
-    if (current.moved) setMoving(movedMark(current, x, y, event.shiftKey));
+    if (current.moved) {
+      if (current.handle === 'body') onTrashHover(overTrash(event));
+      setMoving(movedMark(current, x, y, event.shiftKey));
+    }
   };
   const keys = (event: KeyboardEvent, mark: BoardMark, handle: Handle) => {
     if (busy || marks.locked) return;

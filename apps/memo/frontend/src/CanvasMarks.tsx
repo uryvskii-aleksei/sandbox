@@ -8,7 +8,7 @@ import type {
   SVGAttributes,
 } from 'react';
 import { useWorkspaceClient } from './WorkspaceClient';
-import type { markTools } from './shortcuts';
+import type { MarkTool } from './shortcuts';
 import type { BoardMark, BoardMarkUpdate, Card, NewBoardMark, Sketch } from './types';
 import { IconButton } from './ui';
 
@@ -120,7 +120,6 @@ function moveMark(
 export function useCanvasMarks(project: number) {
   const api = useWorkspaceClient();
   const [items, setItems] = useState<BoardMark[]>([]);
-  const [tool, setTool] = useState<(typeof markTools)[number]['kind'] | null>(null);
   const [draft, setDraft] = useState<{
     id: number;
     kind: 'label' | 'square' | 'circle';
@@ -158,7 +157,6 @@ export function useCanvasMarks(project: number) {
 
   const cancel = () => {
     if (blocked.current) return;
-    setTool(null);
     setDraft(null);
     setSelected(null);
     drawing.current = null;
@@ -205,11 +203,6 @@ export function useCanvasMarks(project: number) {
     run(async () => {
       replace(await api.editMark(mark, patch));
     });
-  const arm = (next: NonNullable<typeof tool>) => {
-    if (blocked.current || loading) return;
-    cancel();
-    setTool(tool === next ? null : next);
-  };
   const choose = (mark: BoardMark, edit = true) => {
     if (blocked.current) return;
     setSelected(mark.id);
@@ -225,15 +218,15 @@ export function useCanvasMarks(project: number) {
         : null,
     );
   };
-  const start = (at: Point) => {
-    if (tool && !drawing.current) {
-      if (tool === 'stroke') stroke.current = [at];
-      drawing.current =
-        tool === 'stroke'
-          ? { kind: tool, at, end: at, points: [{ x: 0, y: 0 }] }
-          : { kind: tool, at, end: at };
-      setPreview(drawing.current);
-    }
+  const start = (tool: MarkTool, at: Point) => {
+    if (loading || blocked.current || drawing.current) return false;
+    if (tool === 'stroke') stroke.current = [at];
+    drawing.current =
+      tool === 'stroke'
+        ? { kind: tool, at, end: at, points: [{ x: 0, y: 0 }] }
+        : { kind: tool, at, end: at };
+    setPreview(drawing.current);
+    return true;
   };
   const move = (end: Point, straight: boolean) => {
     const current = drawing.current;
@@ -266,19 +259,15 @@ export function useCanvasMarks(project: number) {
     setPreview(drawing.current);
     return true;
   };
-  const finish = (cancelled: boolean) => {
+  const finish = () => {
     const sketch = drawing.current;
-    if (!sketch) return;
-    if (cancelled) {
-      cancel();
-      return;
-    }
+    if (!sketch) return false;
     drawing.current = null;
     stroke.current = [];
     setPreview(null);
-    if (sketchSize(sketch) < 4) return;
-    if (sketch.kind !== 'stroke') setTool(null);
+    if (sketchSize(sketch) < 4) return false;
     void store(sketch);
+    return true;
   };
   const setText = (text: string) => setDraft((current) => current && { ...current, text });
   const saveLabel = () => {
@@ -310,8 +299,6 @@ export function useCanvasMarks(project: number) {
         }),
       );
     },
-    tool,
-    arm,
     start,
     store,
     move,
@@ -441,7 +428,7 @@ export function MarkLayer({
   const [moving, setMoving] = useState<BoardMark | null>(null);
   useEffect(() => () => gesture.current?.listeners.abort(), []);
   const start = (event: ReactPointerEvent<Element>, mark: BoardMark, handle: Handle) => {
-    if (busy || marks.locked || marks.tool || gesture.current || event.button !== 0) return false;
+    if (busy || marks.locked || gesture.current || event.button !== 0) return false;
     event.stopPropagation();
     const target = event.currentTarget;
     const listeners = new AbortController();
@@ -549,7 +536,7 @@ export function MarkLayer({
     if (current.moved) setMoving(movedMark(current, x, y, event.shiftKey));
   };
   const keys = (event: KeyboardEvent, mark: BoardMark, handle: Handle) => {
-    if (busy || marks.locked || marks.tool) return;
+    if (busy || marks.locked) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       marks.choose(mark, handle === 'body');
@@ -586,7 +573,7 @@ export function MarkLayer({
           : mark,
     );
   const sketches = items.filter((mark) => mark.kind !== 'label');
-  const actionsDisabled = busy || marks.locked || !!marks.tool;
+  const actionsDisabled = busy || marks.locked;
   const draft = marks.draft;
   const draftShape =
     draft && draft.kind !== 'label' ? sketches.find(({ id }) => id === draft.id) : undefined;
@@ -667,25 +654,24 @@ export function MarkLayer({
         )}
         {handles.map((handle) => {
           const point = isCorner(handle) ? shapeCorner(mark, handle) : mark[handle];
+          const bounds = { x: point.x - 6, y: point.y - 6, width: 12, height: 12 };
           const name = isCorner(handle)
             ? `${cornerNames[handle]} ${mark.kind === 'circle' ? 'круга' : 'прямоугольника'}`
             : handle === 'at'
               ? 'Начало линии разметки'
               : 'Конец линии разметки';
           return (
-            <rect
+            <g
               key={handle}
               className={`mark-endpoint ${handle}`}
               role="button"
               tabIndex={0}
               aria-label={name}
-              x={point.x - 6}
-              y={point.y - 6}
-              width={12}
-              height={12}
-              rx={2}
               {...pointer(mark, handle)}
-            />
+            >
+              <rect className="mark-endpoint-hit" {...bounds} />
+              <rect className="mark-endpoint-grip" {...bounds} rx={2} />
+            </g>
           );
         })}
       </g>

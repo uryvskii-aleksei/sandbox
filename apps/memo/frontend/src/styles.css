@@ -675,6 +675,7 @@ button {
   cursor: grabbing;
 }
 .board-world {
+  --resize-padding: calc(2px / var(--board-scale));
   position: absolute;
   top: 0;
   left: 0;
@@ -1873,12 +1874,19 @@ kbd {
   min-height: var(--workspace-control-height);
   padding: 4px 8px;
   gap: 5px;
+  border: 1px solid var(--accent);
   font-size: 13px;
   white-space: nowrap;
 }
-.board-tools button[aria-pressed='true'] {
-  background: #e0e9f8;
-  box-shadow: inset 0 0 0 1px var(--accent);
+.board-tools .secondary {
+  background: #fff;
+}
+.board-tools .secondary:hover:not(:disabled) {
+  background: #e8eef9;
+}
+.board-tools .ui-button:focus-visible {
+  outline: 2px solid #6f92dc;
+  outline-offset: 2px;
 }
 .add-button {
   min-height: var(--workspace-control-height);
@@ -1948,6 +1956,9 @@ kbd {
 
 .mind-card {
   --edge-grip: clamp(5px, calc(6px / var(--board-scale)), 22px);
+  --edge-inside: calc(var(--edge-grip) + var(--resize-padding));
+  --edge-outside: calc(1px + var(--resize-padding));
+  --top-edge-outside: calc(var(--card-top-border) + var(--resize-padding));
 }
 .card-edge {
   position: absolute;
@@ -1956,44 +1967,45 @@ kbd {
 }
 .card-edge.top,
 .card-edge.bottom {
-  left: var(--edge-grip);
-  right: var(--edge-grip);
-  height: var(--edge-grip);
+  left: var(--edge-inside);
+  right: var(--edge-inside);
+  height: calc(var(--edge-inside) + var(--edge-outside));
   cursor: ns-resize;
 }
 .card-edge.left,
 .card-edge.right {
-  top: var(--edge-grip);
-  bottom: var(--edge-grip);
-  width: var(--edge-grip);
+  top: var(--edge-inside);
+  bottom: var(--edge-inside);
+  width: calc(var(--edge-inside) + var(--edge-outside));
   cursor: ew-resize;
 }
 .card-edge.top,
 .card-edge.top-left,
 .card-edge.top-right {
-  top: 0;
+  top: calc(-1 * var(--top-edge-outside));
+  height: calc(var(--edge-inside) + var(--top-edge-outside));
 }
 .card-edge.bottom,
 .card-edge.bottom-left,
 .card-edge.bottom-right {
-  bottom: 0;
+  bottom: calc(-1 * var(--edge-outside));
+  height: calc(var(--edge-inside) + var(--edge-outside));
 }
 .card-edge.left,
 .card-edge.top-left,
 .card-edge.bottom-left {
-  left: 0;
+  left: calc(-1 * var(--edge-outside));
 }
 .card-edge.right,
 .card-edge.top-right,
 .card-edge.bottom-right {
-  right: 0;
+  right: calc(-1 * var(--edge-outside));
 }
 .card-edge.top-left,
 .card-edge.top-right,
 .card-edge.bottom-left,
 .card-edge.bottom-right {
-  width: var(--edge-grip);
-  height: var(--edge-grip);
+  width: calc(var(--edge-inside) + var(--edge-outside));
 }
 .card-edge.top-left,
 .card-edge.bottom-right {
@@ -2011,13 +2023,11 @@ kbd {
   z-index: 2;
   opacity: 0.82;
 }
-.board-marking,
-.board-marking .board-world {
+.board[data-tool] {
   cursor: crosshair;
 }
-.board-marking .board-world,
-.board-marking .board-world * {
-  pointer-events: none !important;
+.board[data-tool='record'] {
+  cursor: copy;
 }
 .mark-error {
   position: absolute;
@@ -2125,12 +2135,21 @@ kbd {
 }
 .mark-endpoint {
   visibility: hidden;
+  cursor: move;
+  touch-action: none;
+}
+.mark-endpoint > .mark-endpoint-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: calc(4px + 2px * var(--board-scale));
+  vector-effect: non-scaling-stroke;
+  pointer-events: visible;
+}
+.mark-endpoint > .mark-endpoint-grip {
   fill: white;
   stroke: #7183a4;
   stroke-width: 2;
-  pointer-events: all;
-  cursor: move;
-  touch-action: none;
+  pointer-events: none;
 }
 .mark-endpoint.top-left,
 .mark-endpoint.bottom-right {
@@ -2148,7 +2167,7 @@ kbd {
 .mark-lines g[data-active] .mark-endpoint {
   visibility: visible;
 }
-.mark-endpoint:focus-visible {
+.mark-endpoint:focus-visible > .mark-endpoint-grip {
   fill: #dbe3ed;
 }
 .canvas-label {
@@ -2628,6 +2647,11 @@ select {
   opacity: 0;
   cursor: nwse-resize;
   touch-action: none;
+}
+.canvas-label-resize::before {
+  position: absolute;
+  inset: calc(-1px - var(--resize-padding));
+  content: '';
 }
 .canvas-label-resize.top-left,
 .canvas-label-resize.top-right {

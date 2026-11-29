@@ -5,7 +5,7 @@ export function isTextInput(event: KeyboardEvent): boolean {
   );
 }
 
-export const toolbarTools = [
+const drawingTools = [
   {
     kind: 'square',
     icon: 'rectangle',
@@ -13,18 +13,24 @@ export const toolbarTools = [
     label: 'Нарисовать прямоугольник',
     key: 'Q',
   },
-  { kind: 'stroke', icon: 'pen', name: 'Перо', label: 'Рисовать пером', key: 'P' },
+  { kind: 'stroke', icon: 'marker', name: 'Маркер', label: 'Рисовать маркером', key: 'P' },
 ] as const;
 
-export const markTools = [
-  ...toolbarTools,
-  { kind: 'circle', icon: 'circle', label: 'Нарисовать круг', key: 'C' },
+export const toolbarTools = [
+  { kind: 'record', icon: 'record', name: 'Запись', label: 'Режим добавления записи', key: 'N' },
+  ...drawingTools,
 ] as const;
+
+const circleTool = { kind: 'circle', icon: 'circle', label: 'Нарисовать круг', key: 'C' } as const;
+export const markTools = [...drawingTools, circleTool] as const;
+
+export const canvasTools = [...toolbarTools, circleTool] as const;
+export type MarkTool = (typeof markTools)[number]['kind'];
+export type CanvasTool = (typeof canvasTools)[number]['kind'];
 
 export const shortcutHelp = [
   ['Поиск', '⌘ / Ctrl + K'],
-  ['Добавить запись', 'Alt + Shift + N'],
-  ...markTools.map(({ label, key }) => [label, `Alt + Shift + ${key}`] as const),
+  ...canvasTools.map(({ label, key }) => [label, `Alt + Shift + ${key}`] as const),
   ['Редактировать выбранную запись', 'E'],
   ['Начать связь от выбранной записи', 'L'],
   ['Выделить рамкой', 'Перетаскивание ЛКМ'],
@@ -32,6 +38,6 @@ export const shortcutHelp = [
   ['Удалить выделенное', 'Delete / Backspace'],
   ['Изменить масштаб', '+ / −'],
   ['Сохранить изменения записи', '⌘ / Ctrl + S'],
-  ['Отменить действие или снять выделение', 'Esc'],
+  ['Выключить инструмент, отменить действие или снять выделение', 'Esc'],
   ['Показать сочетания клавиш', 'Alt + Shift + H'],
 ] as const;

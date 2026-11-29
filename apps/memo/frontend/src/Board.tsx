@@ -16,6 +16,7 @@ import { LinkControl } from './LinkControl';
 import { IconButton } from './ui';
 import { activeLinks, canConnect, cardDimensions, clampCardSize } from './graph';
 import { isTextInput, markTools } from './shortcuts';
+import type { CanvasTool } from './shortcuts';
 import { readLocal, writeLocal } from './storage';
 import { TrashDialog } from './TrashDialog';
 import type {
@@ -28,7 +29,7 @@ import type {
   NewBoardMark,
 } from './types';
 
-export type BoardFocus = { id: number; center: boolean; editTitle?: boolean };
+export type BoardFocus = { id: number; center: boolean; editTitle?: boolean; keepCamera?: boolean };
 type TitleEdit = { id: number; initialText?: string; selectText?: boolean };
 
 interface Props {
@@ -36,9 +37,9 @@ interface Props {
   links: CardLink[];
   projectId: number;
   presence: ReturnType<typeof useBoardPresence> | null;
-  drawingTool: (typeof markTools)[number]['kind'] | null;
-  consumeDrawingTool: () => void;
-  reportDrawingTool: (kind: Props['drawingTool']) => void;
+  tool: CanvasTool | null;
+  toggleTool: (tool: CanvasTool) => void;
+  clearTool: () => void;
   closeEditor: () => boolean;
   locate: (card: Card) => void;
   busy: boolean;
@@ -202,9 +203,9 @@ export function Board({
   links,
   projectId,
   presence,
-  drawingTool,
-  consumeDrawingTool,
-  reportDrawingTool,
+  tool,
+  toggleTool,
+  clearTool,
   closeEditor,
   locate,
   busy,
@@ -288,7 +289,12 @@ export function Board({
   const nearbyControlOwner = useRef<Element | null>(null);
   const mousePosition = useRef<MenuPosition | null>(null);
   const handledRightPress = useRef(false);
-  const canvasPress = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const canvasPress = useRef<{
+    x: number;
+    y: number;
+    moved: boolean;
+    tool: CanvasTool | null;
+  } | null>(null);
   const appliedFocus = useRef<BoardFocus | null>(null);
   const modifierSelectionHandled = useRef(false);
   const markPointer = useRef<number | null>(null);
@@ -304,10 +310,6 @@ export function Board({
   const suppressLinkClick = useRef(false);
   const linkFocus = useRef<HTMLElement | SVGElement | null>(null);
   const marks = useCanvasMarks(projectId);
-  useEffect(() => {
-    reportDrawingTool(marks.tool);
-    return () => reportDrawingTool(null);
-  }, [marks.tool, reportDrawingTool]);
   const onThisBoard = (card: Card) => card.project === projectId;
   const draggedCards = (current: Drag) =>
     current.selection?.cards ??
@@ -495,6 +497,7 @@ export function Board({
         ?.getBoundingClientRect();
       if (
         !focus.center &&
+        !focus.keepCamera &&
         board &&
         bounds &&
         (bounds.left < board.left ||
@@ -624,16 +627,17 @@ export function Board({
     setTrashError('');
     setTrashGroup({ selection, requestId: crypto.randomUUID() });
   };
-  const armMark = (tool: NonNullable<typeof marks.tool>) => {
-    cancelLink();
-    setGroup(emptySelection);
-    marks.arm(tool);
-  };
-  useEffect(() => {
-    if (!drawingTool || busy || marks.locked) return;
-    consumeDrawingTool();
-    armMark(drawingTool);
-  }, [drawingTool, busy, marks.locked]);
+  useLayoutEffect(() => {
+    if (canvasPress.current) canvasPress.current.moved = true;
+    if (tool || markPointer.current !== null) {
+      marks.cancel();
+      markPointer.current = null;
+    }
+    if (tool) {
+      cancelLink();
+      setGroup(emptySelection);
+    }
+  }, [tool]);
   const dismissMenu = () => {
     const trigger = contextMenu?.returnFocus;
     if (trigger && document.activeElement?.closest('.board-context-menu')) trigger.focus();
@@ -737,7 +741,7 @@ export function Board({
         label,
         icon,
         disabled: marks.locked,
-        action: () => armMark(kind),
+        action: () => toggleTool(kind),
       })),
     ];
   };
@@ -785,7 +789,7 @@ export function Board({
     end: Card['coordinates'],
   ) => {
     event.stopPropagation();
-    if (busy || source !== null || marks.tool || event.button !== 0) return;
+    if (busy || source !== null || tool || event.button !== 0) return;
     const point = worldPoint(event);
     const fromStart = Math.hypot(point.x - start.x, point.y - start.y);
     const fromEnd = Math.hypot(point.x - end.x, point.y - end.y);
@@ -812,13 +816,15 @@ export function Board({
     )
       return;
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    if (!pan && marks.tool) {
-      setSelectedId(null);
-      markPointer.current = event.pointerId;
-      marks.start(worldPoint(event));
+    if (!pan && tool) {
+      if (tool !== 'record' && marks.start(tool, worldPoint(event))) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setSelectedId(null);
+        markPointer.current = event.pointerId;
+      }
       return;
     }
+    event.currentTarget.setPointerCapture(event.pointerId);
     const selection = moveGroup || (card && group.cards.includes(card.id)) ? group : null;
     const selecting = !card && !selection && !pan && event.pointerType !== 'touch';
     const fromCardHalo = !!card && event.currentTarget === root.current;
@@ -972,7 +978,7 @@ export function Board({
   };
   const controlOwnerAt = (target: EventTarget | null, position: MenuPosition) => {
     const board = root.current;
-    if (!board || marks.tool || source !== null) return null;
+    if (!board || tool || source !== null) return null;
     return nearbyControls(
       board,
       target,
@@ -997,7 +1003,7 @@ export function Board({
     if (position && !drag.current) {
       updateNearbyControls(document.elementFromPoint(position.clientX, position.clientY), position);
     }
-  }, [camera, marks.tool, source]);
+  }, [camera, tool, source]);
   const move = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse' && !event.buttons) {
       const position = { clientX: event.clientX, clientY: event.clientY };
@@ -1009,7 +1015,8 @@ export function Board({
         setResizePreview({ id: resizing.current.card.id, ...resized(event, resizing.current) });
       return;
     }
-    if (marks.tool && marks.move(worldPoint(event), event.shiftKey)) return;
+    if (markPointer.current === event.pointerId && marks.move(worldPoint(event), event.shiftKey))
+      return;
     if (linking.current && source !== null && root.current) {
       const press = linkPress.current;
       if (press && press.pointer !== event.pointerId) return;
@@ -1076,8 +1083,13 @@ export function Board({
     }
     if (markPointer.current === event.pointerId) {
       markPointer.current = null;
-      marks.move(worldPoint(event), event.shiftKey);
-      marks.finish(cancelled);
+      if (cancelled) {
+        marks.cancel();
+        clearTool();
+      } else {
+        marks.move(worldPoint(event), event.shiftKey);
+        if (marks.finish() && tool !== 'stroke') clearTool();
+      }
       return;
     }
     if (linking.current && source !== null) {
@@ -1192,10 +1204,10 @@ export function Board({
         (event.target instanceof Element && !!event.target.closest('dialog[open]'))
       )
         return;
+      if (event.key === 'Escape' && tool) return;
       if (
         event.key === 'Escape' &&
         (source !== null ||
-          marks.tool ||
           marks.draft ||
           marks.selected !== null ||
           group.cards.length ||
@@ -1221,14 +1233,14 @@ export function Board({
         !event.repeat &&
         !event.shiftKey &&
         (event.key === 'Delete' || event.key === 'Backspace') &&
-        !marks.tool &&
+        !tool &&
         !marks.draft
       ) {
         event.preventDefault();
         if (group.cards.length || group.marks.length) confirmGroup(group);
         else if (marks.selected !== null) confirmGroup({ cards: [], marks: [marks.selected] });
         else if (card) setTrashCandidate(card);
-      } else if (!event.repeat && !event.shiftKey && card && !marks.tool && !marks.draft) {
+      } else if (!event.repeat && !event.shiftKey && card && !tool && !marks.draft) {
         if (event.code === 'KeyE') {
           event.preventDefault();
           centerCard(card);
@@ -1242,7 +1254,7 @@ export function Board({
       if (
         !event.defaultPrevented &&
         card &&
-        !marks.tool &&
+        !tool &&
         !marks.draft &&
         !group.cards.length &&
         !group.marks.length &&
@@ -1314,7 +1326,8 @@ export function Board({
   return (
     <section
       ref={root}
-      className={`board ${marks.tool ? 'board-marking' : ''}`}
+      className="board"
+      data-tool={tool ?? undefined}
       aria-label="Полотно проекта"
       tabIndex={0}
       onContextMenu={(event) => {
@@ -1330,7 +1343,7 @@ export function Board({
               !modifierSelectionHandled.current &&
               !busy &&
               !marks.locked &&
-              !marks.tool &&
+              !tool &&
               source === null
             ) {
               toggleSelection(item);
@@ -1347,6 +1360,21 @@ export function Board({
       onClickCapture={(event) => {
         const press = canvasPress.current;
         canvasPress.current = null;
+        if (tool === 'record' || press?.tool === 'record') {
+          if (
+            !busy &&
+            tool === 'record' &&
+            press?.tool === 'record' &&
+            !press.moved &&
+            event.button === 0 &&
+            event.target === event.currentTarget
+          ) {
+            keepCameraOnEditorClose.current = editingCardId !== null;
+            if (closeEditor() || editingCardId === null) createRecord(worldPoint(event));
+            else keepCameraOnEditorClose.current = false;
+          }
+          return;
+        }
         if (
           event.button === 0 &&
           !press?.moved &&
@@ -1377,7 +1405,7 @@ export function Board({
           event.target instanceof Element &&
           !busy &&
           !marks.locked &&
-          !marks.tool &&
+          !tool &&
           source === null
         ) {
           const target = selectionTarget(event.target);
@@ -1395,7 +1423,7 @@ export function Board({
       }}
       onPointerDownCapture={(event) => {
         canvasPress.current =
-          event.button === 0 ? { x: event.clientX, y: event.clientY, moved: false } : null;
+          event.button === 0 ? { x: event.clientX, y: event.clientY, moved: false, tool } : null;
         modifierSelectionHandled.current = false;
         handledRightPress.current = false;
         if (
@@ -1403,7 +1431,7 @@ export function Board({
           event.target instanceof Element &&
           !busy &&
           !marks.locked &&
-          !marks.tool &&
+          !tool &&
           source === null
         ) {
           const item = selectionTarget(event.target);
@@ -1496,7 +1524,7 @@ export function Board({
         icon="trash"
         label="Переместить выбранные записи в корзину"
         data-drop-active={trashHovered || undefined}
-        disabled={busy || source !== null || !!marks.tool || !trashableCards.length}
+        disabled={busy || source !== null || !!tool || !trashableCards.length}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => confirmGroup({ cards: trashableCards, marks: [] })}
       />
@@ -1545,7 +1573,7 @@ export function Board({
           </button>
         </div>
       )}
-      <div className="board-world" style={worldStyle}>
+      <div className="board-world" style={worldStyle} inert={tool !== null}>
         <MarkLayer
           marks={marks}
           scale={camera.scale}
@@ -1668,7 +1696,7 @@ export function Board({
                       if (!linking.current) setTarget(null);
                     }}
                     onKeyDown={(event) => {
-                      if (event.key !== 'F2' || busy || source !== null || marks.tool) return;
+                      if (event.key !== 'F2' || busy || source !== null || tool) return;
                       event.preventDefault();
                       highlightCard(card.id);
                       setTitleEdit({ id: card.id });
@@ -1684,7 +1712,7 @@ export function Board({
                 </CardTitleFit>
               )}
               {local &&
-                !marks.tool &&
+                !tool &&
                 source === null &&
                 resizeEdges.map((edge) => {
                   const keyboard = edge === 'bottom-right';
@@ -1776,7 +1804,7 @@ export function Board({
           );
         })}
       </div>
-      {!allCards.length && !marks.items.length && !marks.tool && !marks.draft && (
+      {!allCards.length && !marks.items.length && !tool && !marks.draft && (
         <div className="board-empty">
           <span>✧</span>
           <h2>Здесь пока пусто</h2>

@@ -1499,13 +1499,6 @@ kbd {
   font-size: 13px;
   line-height: 15px;
 }
-.participant-avatar small {
-  max-width: 27px;
-  overflow: hidden;
-  font-size: 7px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .participant-more-compact {
   display: none;
 }
@@ -1889,7 +1882,15 @@ kbd {
 
 .board-tools {
   display: flex;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.board-tools .ui-button {
+  min-height: var(--workspace-control-height);
+  padding: 4px 8px;
+  gap: 5px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 .board-tools button[aria-pressed='true'] {
   background: #e0e9f8;
@@ -2403,7 +2404,7 @@ kbd {
 .card-actions .link-output {
   width: 30px;
   height: 30px;
-  border: 2px solid var(--accent);
+  border: 1px solid var(--accent);
   border-radius: 50%;
 }
 .shape-caption-pencil.icon-button:hover:not(:disabled),
@@ -2479,27 +2480,22 @@ select {
 .record-block > :only-child {
   grid-column: 1 / -1;
 }
-.record-block-menu {
+.record-block-delete {
   height: var(--workspace-control-height);
+}
+.record-block-delete:hover:not(:disabled) {
+  background: #fff0f2;
+}
+.record-block-fields,
+.record-document-fields {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 .record-typed-input {
   display: grid;
   gap: 8px;
   overflow-wrap: anywhere;
-}
-.record-content-popover {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-}
-.record-content-popover > .ui-popover {
-  margin-top: 4px;
-  padding: 10px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.record-content-popover > .ui-popover p {
-  margin: 0;
 }
 .record-block + .record-block {
   position: relative;
@@ -2949,6 +2945,18 @@ select {
   }
   .panel-divider-left {
     display: none;
+  }
+}
+
+@container (max-width: 550px) {
+  .project-toolbar .board-tools {
+    grid-column: 1 / -1;
+  }
+  .project-toolbar .view-switch {
+    justify-self: start;
+  }
+  .project-toolbar .project-collaboration {
+    grid-column: 3;
   }
 }
 

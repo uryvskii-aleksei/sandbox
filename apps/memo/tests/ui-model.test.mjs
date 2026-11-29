@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { linkPort, routeBoardLinks, routeConnection } from '../frontend/src/connectionRoutes.ts';
+import { inlineText, replaceInlineText } from '../frontend/src/inline-text.ts';
 import { parseRoute, routeUrl } from '../frontend/src/routes.ts';
 import {
   ancestorLinks,
@@ -36,6 +37,45 @@ const group = (id, field, value) => ({
   order: 0,
   collapsed: false,
   fields: [{ id: field, type: 'textarea', title: '', order: 0, value: [value] }],
+});
+
+test('editing a formatted heading keeps its kind, emoji and unchanged links', () => {
+  const bold = [{ type: 'bold' }];
+  const link = {
+    type: 'text',
+    text: ' источник',
+    marks: [{ type: 'link', attrs: { href: 'https://example.test/' } }],
+  };
+  const heading = {
+    type: 'heading',
+    attrs: { level: 3 },
+    content: [{ type: 'text', text: '🟦 Старый', marks: bold }, link],
+  };
+  const changed = replaceInlineText(heading, '🟩 Новый источник');
+  assert.equal(changed.type, 'heading');
+  assert.deepEqual(changed.attrs, { level: 3 });
+  assert.equal(inlineText(changed.content), '🟩 Новый источник');
+  assert.ok(changed.content.slice(0, -1).every((part) => part.marks === bold));
+  assert.strictEqual(changed.content.at(-1), link);
+  assert.equal(inlineText(heading.content), '🟦 Старый источник');
+});
+
+test('editing archived descriptions preserves paragraph line breaks and empty content', () => {
+  const paragraph = {
+    type: 'paragraph',
+    content: [
+      { type: 'text', text: 'Первая' },
+      { type: 'hardBreak' },
+      { type: 'text', text: 'Строка' },
+    ],
+  };
+  const updated = replaceInlineText(paragraph, 'Новая\nСтрока');
+  assert.deepEqual(updated.content, [
+    { type: 'text', text: 'Новая' },
+    { type: 'hardBreak' },
+    { type: 'text', text: 'Строка' },
+  ]);
+  assert.deepEqual(replaceInlineText(updated, '').content, []);
 });
 
 test('active cards highlight every incoming branch through the roots', () => {

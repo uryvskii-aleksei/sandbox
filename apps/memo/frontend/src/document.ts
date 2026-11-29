@@ -1,4 +1,5 @@
 import { safeUrl } from './types';
+import { textNodes } from './inline-text';
 import type { Card, DocumentNode, MemoDocument } from './types';
 
 export interface RecordSection {
@@ -13,7 +14,6 @@ export const recordBlockOptions = [
   { kind: 'date', label: 'Дата', icon: 'calendar' },
   { kind: 'link', label: 'Ссылка', icon: 'link' },
   { kind: 'file', label: 'Файл', icon: 'record' },
-  { kind: 'popover', label: 'Поповер', icon: 'popover' },
 ] as const;
 
 export type RecordBlockKind = (typeof recordBlockOptions)[number]['kind'];
@@ -26,9 +26,7 @@ export function blockDocument(kind: RecordBlockKind, value = '', title = ''): Me
       ? { type: 'memoMedia', attrs: { kind, src: value, title } }
       : kind === 'link'
         ? { type: 'memoLink', attrs: { href: value } }
-        : kind === 'date'
-          ? { type: 'memoDate', attrs: { value } }
-          : { type: 'memoPopover', attrs: { value } };
+        : { type: 'memoDate', attrs: { value } };
   return { type: 'doc', content: [node] };
 }
 
@@ -45,7 +43,6 @@ export function structuredBlock(document: MemoDocument): {
   }
   if (type === 'memoLink') return { kind: 'link', value: string('href'), title: '' };
   if (type === 'memoDate') return { kind: 'date', value: string('value'), title: '' };
-  if (type === 'memoPopover') return { kind: 'popover', value: string('value'), title: '' };
   return null;
 }
 
@@ -70,13 +67,17 @@ export function sectionText({ document }: RecordSection): string | null {
   return paragraphs.join('\n');
 }
 
+export function hasEditableText(node: DocumentNode): boolean {
+  return (
+    node.type === 'paragraph' ||
+    node.type === 'heading' ||
+    node.type === 'memoPopover' ||
+    (node.content?.some(hasEditableText) ?? false)
+  );
+}
+
 export function textDocument(text: string): MemoDocument {
-  const content = text
-    .split('\n')
-    .flatMap((line, index): DocumentNode[] => [
-      ...(index ? [{ type: 'hardBreak' }] : []),
-      ...(line ? [{ type: 'text', text: line }] : []),
-    ]);
+  const content = textNodes(text);
   return {
     type: 'doc',
     content: [content.length ? { type: 'paragraph', content } : { type: 'paragraph' }],

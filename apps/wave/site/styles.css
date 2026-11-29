@@ -22,6 +22,7 @@
 
 * {
   box-sizing: border-box;
+  outline: 0;
 }
 
 body,
@@ -90,9 +91,11 @@ button:disabled {
   cursor: default;
 }
 
-:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 65%, white);
-  outline-offset: 4px;
+a:focus-visible,
+summary:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 [hidden] {
@@ -249,8 +252,8 @@ button:disabled {
   white-space: nowrap;
 }
 
-.text-button:hover:not(:disabled),
-.close:hover:not(:disabled) {
+.text-button:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']),
+.close:is(:hover, :focus-visible):not(:disabled) {
   background-color: #402b36;
 }
 
@@ -377,8 +380,8 @@ button:disabled {
   content: '';
 }
 
-.clip-preview:focus-visible {
-  outline-offset: -4px;
+.clip-preview:focus-visible .symbol {
+  color: var(--accent);
 }
 
 .deck-panel {
@@ -533,7 +536,7 @@ button:disabled {
   position: relative;
 }
 
-.transport-skip:hover:not(:disabled)::before {
+.transport-skip:is(:hover, :focus-visible):not(:disabled)::before {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -551,7 +554,7 @@ button:disabled {
   color: #fff;
 }
 
-.accent-button:hover:not(:disabled) {
+.accent-button:is(:hover, :focus-visible):not(:disabled) {
   background: var(--accent-hover);
 }
 
@@ -566,11 +569,11 @@ button:disabled {
   background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
-.transport .reaction:hover:not(:disabled) {
+.transport .reaction:is(:hover, :focus-visible):not(:disabled) {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.transport .reaction[aria-pressed='true']:hover:not(:disabled) {
+.transport .reaction[aria-pressed='true']:is(:hover, :focus-visible):not(:disabled) {
   background: color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
@@ -844,6 +847,16 @@ dialog::backdrop {
   caret-color: var(--accent);
 }
 
+input:focus {
+  border-color: var(--accent);
+}
+
+@media (forced-colors: active) {
+  input:focus {
+    border-color: Highlight;
+  }
+}
+
 .form-error {
   color: #ffb6aa;
 }
@@ -919,11 +932,41 @@ dialog::backdrop {
 }
 
 .rated-clip .remove-rating {
-  width: auto;
-  padding-inline: 0.55rem;
-  text-align: center;
+  display: grid;
+  place-items: center;
+  width: var(--control-size);
+  padding: 0;
   color: var(--accent);
-  font-size: 0.8125rem;
+}
+
+.remove-rating-icon {
+  position: relative;
+  display: block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-block-start: 0.25rem;
+  border: 1.5px solid currentColor;
+  border-block-start: 0;
+  border-radius: 0 0 0.15rem 0.15rem;
+}
+
+.remove-rating-icon::before,
+.remove-rating-icon::after {
+  position: absolute;
+  content: '';
+}
+
+.remove-rating-icon::before {
+  inset: -0.12rem -0.18rem auto;
+  border-block-start: 1.5px solid currentColor;
+}
+
+.remove-rating-icon::after {
+  inset: -0.33rem 0.13rem auto;
+  height: 0.21rem;
+  border: 1.5px solid currentColor;
+  border-block-end: 0;
+  border-radius: 0.12rem 0.12rem 0 0;
 }
 
 .remove-rating[aria-disabled='true'] {

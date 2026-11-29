@@ -135,8 +135,12 @@ export function setupLibrary(account, selectClip, getStation) {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'text-button remove-rating';
-    remove.textContent = 'Снять оценку';
+    remove.title = 'Снять оценку';
     remove.setAttribute('aria-label', 'Снять оценку: ' + title);
+    const icon = document.createElement('span');
+    icon.className = 'remove-rating-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    remove.append(icon);
     remove.setAttribute('aria-disabled', String(account.busy));
     remove.addEventListener('click', () => {
       if (!account.busy) void account.rate(id, 0);

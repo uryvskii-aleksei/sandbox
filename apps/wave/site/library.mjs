@@ -1,4 +1,4 @@
-import { clipGenre, normalizeName } from './selection.mjs?v=7';
+import { clipGenre, normalizeName } from './selection.mjs?v=8';
 
 const genreNames = {
   pop: 'Поп',
@@ -12,6 +12,10 @@ const genreNames = {
   blues: 'Блюз',
   classical: 'Классика',
   chanson: 'Шансон',
+  country: 'Кантри',
+  reggae: 'Регги',
+  rnb: 'Ритм-н-блюз',
+  latin: 'Латиноамериканская музыка',
 };
 
 const get = (id) => document.getElementById(id);
@@ -35,18 +39,24 @@ export function searchClips(catalog, query) {
   const terms = normalizeName(query).split(' ').filter(Boolean);
   if (!terms.length) return [];
   return catalog.filter((clip) => {
-    const text = normalizeName(
-      [
-        clip.artist,
-        clip.title,
-        ...(clip.aliases ?? []),
-        ...clip.tags,
-        ...clip.tags.map((tag) => genreNames[tag] ?? ''),
-      ].join(' '),
-    );
+    let text = searchText.get(clip);
+    if (text === undefined) {
+      text = normalizeName(
+        [
+          clip.artist,
+          clip.title,
+          ...(clip.aliases ?? []),
+          ...clip.tags,
+          ...clip.tags.map((tag) => genreNames[tag] ?? ''),
+        ].join(' '),
+      );
+      searchText.set(clip, text);
+    }
     return terms.every((term) => text.includes(term));
   });
 }
+
+const searchText = new WeakMap();
 
 export function setupLibrary(account, selectClip, getStation) {
   const query = get('search-query');
@@ -116,12 +126,12 @@ export function setupLibrary(account, selectClip, getStation) {
     searchResults.replaceChildren(...matches.slice(0, limit).map(searchResult));
   }
 
-  function ratedClipRow(id, clip) {
+  function ratedClipRow(id, clip, playable) {
     const row = document.createElement('li');
     row.className = 'rated-clip';
     row.dataset.clipId = id;
     const title = clip ? clip.artist + ' — ' + clip.title : id;
-    if (clip) {
+    if (clip && playable.has(id)) {
       row.append(
         clipButton(title, () => {
           profile.close();
@@ -131,8 +141,8 @@ export function setupLibrary(account, selectClip, getStation) {
     } else {
       const unavailable = document.createElement('span');
       const key = document.createElement('small');
-      unavailable.textContent = 'Клип недоступен';
-      key.textContent = id;
+      unavailable.textContent = clip ? title : 'Клип недоступен';
+      key.textContent = clip ? 'Архив' : id;
       unavailable.append(key);
       row.append(unavailable);
     }
@@ -153,11 +163,11 @@ export function setupLibrary(account, selectClip, getStation) {
     return row;
   }
 
-  function renderRatings(list, ids, byId) {
+  function renderRatings(list, ids, byId, playable) {
     const active = document.activeElement;
     const focusedRow = list.contains(active) ? active.closest('li') : null;
     const previousIndex = focusedRow ? Array.from(list.children).indexOf(focusedRow) : -1;
-    const rows = ids.map((id) => ratedClipRow(id, byId.get(id)));
+    const rows = ids.map((id) => ratedClipRow(id, byId.get(id), playable));
     list.replaceChildren(...rows);
     if (!focusedRow) return;
 
@@ -172,17 +182,18 @@ export function setupLibrary(account, selectClip, getStation) {
   }
 
   function renderProfile() {
-    const { catalog } = getStation();
+    const { catalog, archive } = getStation();
     if (!account.wave || !profile.open) return;
     const status = String(account.busy);
     for (const button of profile.querySelectorAll('.remove-rating')) {
       button.setAttribute('aria-disabled', status);
     }
-    const state = [account.wave, account.ratings, account.subscriptions, catalog];
+    const state = [account.wave, account.ratings, account.subscriptions, catalog, archive];
     if (previousProfile?.every((value, i) => value === state[i])) return;
     previousProfile = state;
     link.value = waveUrl(account.wave);
-    const byId = new Map(catalog.map((clip) => [clip.id, clip]));
+    const playable = new Set(catalog.map((clip) => clip.id));
+    const byId = new Map([...archive, ...catalog].map((clip) => [clip.id, clip]));
     const ratings = Object.entries(account.ratings);
     for (const [kind, value] of [
       ['liked', 1],
@@ -190,11 +201,11 @@ export function setupLibrary(account, selectClip, getStation) {
     ]) {
       const ids = catalog.filter(({ id }) => account.ratings[id] === value).map(({ id }) => id);
       for (const [id, rating] of ratings) {
-        if (rating === value && !byId.has(id)) ids.push(id);
+        if (rating === value && !playable.has(id)) ids.push(id);
       }
       get(kind + '-count').textContent = String(ids.length);
       get(kind + '-empty').textContent = ids.length ? '' : 'Здесь появятся ваши оценки.';
-      renderRatings(get(kind + '-clips'), ids, byId);
+      renderRatings(get(kind + '-clips'), ids, byId, playable);
     }
     get('subscriptions-count').textContent = String(account.subscriptions.length);
     get('subscriptions-empty').textContent = account.subscriptions.length

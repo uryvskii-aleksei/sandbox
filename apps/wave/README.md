@@ -43,3 +43,18 @@ npm run build:sites -- wave
 ```
 
 Сборка создаёт `apps/wave/dist/` для PHP-хостинга. Адрес, расположение базы и порядок поставки описаны в [инструкции публикации](deployment.md).
+
+## 6. Каталог YouTube
+
+[Сборщик](catalog/collect-wikidata.mjs) выгружает из [Wikidata](https://www.wikidata.org/wiki/Property:P1651) ссылки на музыкальные видео, синглы и песни, имена исполнителей и жанры. Он удаляет дубли по ID видео. Если у записи нет жанра, используется жанр исполнителя. Выгруженные таблицы сохраняются в рабочем каталоге, чтобы продолжить прерванный сбор. Для следующей полной выгрузки укажите новую рабочую папку.
+
+```bash
+wave_catalog_work="$(mktemp -d)"
+node apps/wave/catalog/collect-wikidata.mjs "$wave_catalog_work"
+node apps/wave/catalog/verify-youtube.mjs \
+  "$wave_catalog_work/youtube-candidates.json" "$wave_catalog_work/youtube-catalog.json"
+```
+
+Команда проверки читает ключ [YouTube Data API v3](https://developers.google.com/youtube/data/getting-started) из переменной окружения `WAVE_YOUTUBE_API_KEY`. Переменная `WAVE_YOUTUBE_REGIONS` задаёт страны через запятую, по умолчанию `RU`. Импорт проверяет до 50 ID за запрос, исключает закрытые и недоступные для встраивания видео, возрастные ограничения, эфиры и явно помеченные аудиозаписи. Импорт записывает новый каталог после полной проверки. У импортированных данных срок 29 дней от начала проверки.
+
+Чтобы включить YouTube в локальной Wave, поместите проверенный `youtube-catalog.json` в закрытую папку рядом с `WAVE_DB_PATH`. В этом режиме поиск и воспроизведение используют YouTube. Оценки старых клипов остаются в кабинете и учитываются при подборе. Качество изображения выбирает [встроенный проигрыватель YouTube](https://developers.google.com/youtube/iframe_api_reference). Проверьте реальный запуск на сети аудитории Wave перед переключением сайта.

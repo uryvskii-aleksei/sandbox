@@ -1427,6 +1427,15 @@ export function App() {
             {active && (
               <div className="board-tools" role="group" aria-label="Инструменты полотна">
                 <Button
+                  icon="board"
+                  data-tooltip="Полотно · Alt+Shift+B"
+                  aria-keyshortcuts="Alt+Shift+B"
+                  aria-pressed={viewMode === 'board'}
+                  onClick={() => setViewMode('board')}
+                >
+                  Полотно
+                </Button>
+                <Button
                   variant="primary"
                   icon="record"
                   aria-label="Добавить запись"
@@ -1459,14 +1468,6 @@ export function App() {
             )}
             {active && (
               <div className="view-switch" role="group" aria-label="Вид проекта">
-                <IconButton
-                  label="Полотно"
-                  tooltip="Полотно · Alt+Shift+B"
-                  aria-keyshortcuts="Alt+Shift+B"
-                  icon="board"
-                  aria-pressed={viewMode === 'board'}
-                  onClick={() => setViewMode('board')}
-                />
                 <IconButton
                   label="Список"
                   tooltip="Список · Alt+Shift+V"

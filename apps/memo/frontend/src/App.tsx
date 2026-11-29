@@ -347,6 +347,7 @@ export function App() {
   const active = projects.find((project) => project.id === selected) ?? currentBoard?.project;
   const canInvite = !guestMode && active && !active.inbox;
   const presence = useBoardPresence(canInvite ? active.id : null);
+  const otherParticipants = presence.peers.filter((peer) => peer.user !== user?.id);
   const boardRoute: Route | null = currentBoard
     ? {
         view: 'project',
@@ -1345,7 +1346,9 @@ export function App() {
             )}
             {active && canInvite && (
               <div className="project-collaboration">
-                <BoardParticipants key={active.id} user={user} peers={presence.peers} />
+                {otherParticipants.length > 0 && (
+                  <BoardParticipants key={active.id} peers={otherParticipants} />
+                )}
                 <Button
                   ref={projectInviteButton}
                   className="project-invite-button"

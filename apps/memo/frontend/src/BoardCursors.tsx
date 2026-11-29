@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { api } from './api';
-import type { BoardCursor, User } from './types';
+import type { BoardCursor } from './types';
 import { Popover } from './ui';
 
 type LocalBoardCursor = { point: NonNullable<BoardCursor['point']>; movedAt: number } | null;
@@ -107,14 +107,12 @@ export function BoardCursors({
   );
 }
 
-export function BoardParticipants({ user, peers }: { user: User; peers: BoardCursor[] }) {
+export function BoardParticipants({ peers }: { peers: BoardCursor[] }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const people = new Map([[user.id, user.email]]);
+  const people = new Map<number, string>();
   for (const peer of peers) people.set(peer.user, peer.email);
-  const participants = [...people].sort(([a], [b]) =>
-    a === user.id ? -1 : b === user.id ? 1 : a - b,
-  );
+  const participants = [...people].sort(([a], [b]) => a - b);
   const visible = 4;
   const avatar = (id: number, email: string) => (
     <span key={id} className="participant-avatar" style={peerColor(id)}>
@@ -160,10 +158,7 @@ export function BoardParticipants({ user, peers }: { user: User; peers: BoardCur
                 <span className="participant-letter" aria-hidden="true" style={peerColor(id)}>
                   {email.charAt(0).toUpperCase()}
                 </span>
-                <span>
-                  {email}
-                  {id === user.id ? ' (вы)' : ''}
-                </span>
+                <span>{email}</span>
               </li>
             ))}
           </ul>

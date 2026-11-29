@@ -19,7 +19,7 @@ import type { RecordBlockKind, RecordSection } from './document';
 import { BoardContextMenu } from './BoardContextMenu';
 import { RecordBlockInput } from './RecordBlockInput';
 import { RecordContent, RecordTextInput } from './RecordContent';
-import { contentSignature, copiedContent, excerpt, reconcileSaved } from './graph';
+import { contentSignature, excerpt, reconcileSaved } from './graph';
 import { draftKey, guestUserId, readDraft, removeLocal, writeLocal } from './storage';
 import { TrashDialog } from './TrashDialog';
 import type { Draft, SaveAttempt } from './storage';
@@ -54,11 +54,9 @@ export function CardEditor({
   copied,
 }: Props) {
   const api = useWorkspaceClient();
-  const [titleDraft, setTitleDraft] = useState<string | null>(() =>
-    initiallyEditing && card.kind === 'folder' ? card.name : null,
-  );
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [editingSections, setEditingSections] = useState<string[]>(() => {
-    if (!initiallyEditing || card.kind === 'folder') return [];
+    if (!initiallyEditing) return [];
     const first = recordSections(card).find(
       (section) => hasSectionContent(section) && canEditSection(section),
     );
@@ -92,7 +90,7 @@ export function CardEditor({
     setAddMenu(null);
   };
   const sectionsWithTitle = useRef(new Set<string>());
-  const sections = useMemo(() => recordSections(edit), [edit.document, edit.content]);
+  const sections = useMemo(() => recordSections(edit), [edit.document]);
   const copyKey = useRef(`draft-copy-${card.id}-${recovery?.savedAt ?? Date.now()}`);
   const savedCallback = useRef(saved);
   savedCallback.current = saved;
@@ -322,10 +320,7 @@ export function CardEditor({
       const result = await api.capture({
         requestId: copyKey.current,
         project: card.project,
-        folder: card.folder ?? undefined,
-        kind: card.kind,
         name: `${source.name.slice(0, 108)} (черновик)`,
-        content: copiedContent(source.content),
         document: source.document,
       });
       removeLocal(draftKey(userId, card.id));
@@ -356,7 +351,7 @@ export function CardEditor({
                     autoFocus
                     rows={1}
                     className="editor-title"
-                    aria-label={card.kind === 'folder' ? 'Название папки' : 'Название записи'}
+                    aria-label="Название записи"
                     maxLength={128}
                     value={titleDraft}
                     disabled={!canEdit}
@@ -502,103 +497,101 @@ export function CardEditor({
                 </div>
               </div>
             )}
-            {card.kind !== 'folder' && (
-              <div className="editor-body record-sections">
-                {visibleSections.map((section, index) => {
-                  const text = sectionText(section);
-                  const block = structuredBlock(section.document);
-                  const editing = editingSections.includes(section.id);
-                  return (
-                    <div className="record-block" key={section.id}>
-                      {editing ? (
-                        <div className="record-block-fields">
-                          {(section.title || sectionsWithTitle.current.has(section.id)) && (
-                            <input
-                              aria-label="Заголовок блока"
-                              placeholder="Заголовок блока"
-                              maxLength={128}
-                              value={section.title}
-                              readOnly={!editable}
-                              onChange={(event) => {
-                                sectionsWithTitle.current.add(section.id);
-                                updateSection(section.id, { title: event.target.value });
-                              }}
-                            />
-                          )}
-                          {block ? (
-                            <RecordBlockInput
-                              block={block}
-                              guest={userId === guestUserId}
-                              disabled={!editable}
-                              autoFocus={editable && editingSections.at(-1) === section.id}
-                              change={(document) => updateSection(section.id, { document })}
-                              pending={setWorking}
-                              error={setError}
-                            />
-                          ) : text !== null ? (
-                            <RecordTextInput
-                              label={`Текст ${index + 1}`}
-                              value={text}
-                              autoFocus={editable && editingSections.at(-1) === section.id}
-                              readOnly={!editable}
-                              change={(value) =>
-                                updateSection(section.id, { document: textDocument(value) })
-                              }
-                            />
-                          ) : (
-                            <RecordContent
-                              section={section}
-                              index={index}
-                              change={(document) => updateSection(section.id, { document })}
-                              autoFocus={editable && editingSections.at(-1) === section.id}
-                              readOnly={!editable}
-                            />
-                          )}
-                        </div>
-                      ) : (
-                        <RecordContent
-                          section={section}
-                          edit={
-                            editable && canEditSection(section)
-                              ? () => editSection(section.id)
-                              : undefined
-                          }
-                          index={index}
-                        />
-                      )}
-                      <IconButton
-                        className="record-block-delete danger"
-                        icon="trash"
-                        label={`Удалить блок ${index + 1}`}
-                        disabled={!editable}
-                        onClick={() => removeSection(section.id)}
+            <div className="editor-body record-sections">
+              {visibleSections.map((section, index) => {
+                const text = sectionText(section);
+                const block = structuredBlock(section.document);
+                const editing = editingSections.includes(section.id);
+                return (
+                  <div className="record-block" key={section.id}>
+                    {editing ? (
+                      <div className="record-block-fields">
+                        {(section.title || sectionsWithTitle.current.has(section.id)) && (
+                          <input
+                            aria-label="Заголовок блока"
+                            placeholder="Заголовок блока"
+                            maxLength={128}
+                            value={section.title}
+                            readOnly={!editable}
+                            onChange={(event) => {
+                              sectionsWithTitle.current.add(section.id);
+                              updateSection(section.id, { title: event.target.value });
+                            }}
+                          />
+                        )}
+                        {block ? (
+                          <RecordBlockInput
+                            block={block}
+                            guest={userId === guestUserId}
+                            disabled={!editable}
+                            autoFocus={editable && editingSections.at(-1) === section.id}
+                            change={(document) => updateSection(section.id, { document })}
+                            pending={setWorking}
+                            error={setError}
+                          />
+                        ) : text !== null ? (
+                          <RecordTextInput
+                            label={`Текст ${index + 1}`}
+                            value={text}
+                            autoFocus={editable && editingSections.at(-1) === section.id}
+                            readOnly={!editable}
+                            change={(value) =>
+                              updateSection(section.id, { document: textDocument(value) })
+                            }
+                          />
+                        ) : (
+                          <RecordContent
+                            section={section}
+                            index={index}
+                            change={(document) => updateSection(section.id, { document })}
+                            autoFocus={editable && editingSections.at(-1) === section.id}
+                            readOnly={!editable}
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      <RecordContent
+                        section={section}
+                        edit={
+                          editable && canEditSection(section)
+                            ? () => editSection(section.id)
+                            : undefined
+                        }
+                        index={index}
                       />
-                    </div>
-                  );
-                })}
-                <Button
-                  ref={addSectionButton}
-                  icon="plus"
-                  variant="primary"
-                  className="add-button"
-                  aria-label="Добавить блок"
-                  aria-haspopup="menu"
-                  aria-expanded={addMenu !== null}
-                  autoFocus={canEdit && !visibleSections.length}
-                  disabled={!canEdit || status === 'saving'}
-                  onClick={(event) => {
-                    if (addMenu) {
-                      dismissAddMenu();
-                      return;
-                    }
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setAddMenu({ x: rect.left, y: rect.bottom + 4 });
-                  }}
-                >
-                  Добавить
-                </Button>
-              </div>
-            )}
+                    )}
+                    <IconButton
+                      className="record-block-delete danger"
+                      icon="trash"
+                      label={`Удалить блок ${index + 1}`}
+                      disabled={!editable}
+                      onClick={() => removeSection(section.id)}
+                    />
+                  </div>
+                );
+              })}
+              <Button
+                ref={addSectionButton}
+                icon="plus"
+                variant="primary"
+                className="add-button"
+                aria-label="Добавить блок"
+                aria-haspopup="menu"
+                aria-expanded={addMenu !== null}
+                autoFocus={canEdit && !visibleSections.length}
+                disabled={!canEdit || status === 'saving'}
+                onClick={(event) => {
+                  if (addMenu) {
+                    dismissAddMenu();
+                    return;
+                  }
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setAddMenu({ x: rect.left, y: rect.bottom + 4 });
+                }}
+              >
+                Добавить
+              </Button>
+            </div>
           </div>
           <footer className="editor-footer">
             <Button

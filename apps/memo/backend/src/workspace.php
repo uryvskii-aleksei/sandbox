@@ -28,7 +28,9 @@ function receipted(int $owner, string $operation, array $body, callable $work): 
         $old = query('SELECT * FROM request_receipts WHERE owner_id=? AND request_id=?', [$owner, $key])->fetch();
         if ($old) {
             if ($old['operation'] !== $operation || !hash_equals($old['payload_hash'], $hash)) fail(409, 'Идентификатор операции уже использован.');
-            return json_decode($old['response_json'], true, 64, JSON_THROW_ON_ERROR);
+            $response = json_decode($old['response_json'], true, 64, JSON_THROW_ON_ERROR);
+            if ($response === null) fail(409, 'Эта операция уже завершена. Обновите Memo.');
+            return $response;
         }
         $result = $work();
         // Для сохранения достаточно последней квитанции. Старую версию защищает 409.
@@ -81,68 +83,27 @@ function touchCard(int $id): void
     touchCardProject($id);
 }
 
-function folderId(mixed $value): ?int
+function requireProjectBoard(mixed $folder): void
 {
-    return $value === null ? null : positiveId($value);
-}
-
-function validateFolder(?int $folder, int $project, int $owner): void
-{
-    if ($folder === null) return;
-    $row = cardRow($folder, $owner);
-    if ($row['kind'] !== 'folder' || (int) $row['project_id'] !== $project) fail(422, 'Выберите папку этого проекта.');
-}
-
-function projectFolders(int $project): array
-{
-    $rows = query("SELECT c.id,c.public_id,c.name,c.folder_id FROM cards c LEFT JOIN card_details d ON d.card_id=c.id
-        WHERE c.project_id=? AND c.kind='folder' AND d.deleted_at IS NULL ORDER BY c.name,c.id", [$project])->fetchAll();
-    return array_map(static fn(array $row): array => ['id' => (int) $row['id'], 'publicId' => ensurePublicId('cards', $row), 'name' => $row['name'],
-        'folder' => folderId($row['folder_id'])], $rows);
+    if ($folder !== null && $folder !== 'root') fail(422, 'В проекте доступно только основное полотно.');
 }
 
 function moveCardToBoard(array $row, int $owner, array $body): void
 {
     $project = positiveId($body['project'] ?? null);
-    $folder = folderId($body['folder'] ?? null);
+    requireProjectBoard($body['folder'] ?? null);
     $destination = project($project, $owner);
     if ($project !== (int) $row['project_id']) {
         requireProjectOwner($destination);
         requireProjectOwner(project((int) $row['project_id'], $owner));
     }
     if ((int) ($body['version'] ?? 0) !== (int) $row['version']) fail(409, 'Карточка изменилась. Сначала обновите её.');
-    validateFolder($folder, $project, $owner);
-    if ($row['kind'] === 'folder') {
-        if ($project !== (int) $row['project_id']) fail(422, 'Папки можно перемещать только внутри проекта.');
-        $ancestors = [];
-        for ($current = $folder; $current !== null; $current = folderId(cardRow($current, $owner)['folder_id'])) {
-            if ($current === (int) $row['id'] || isset($ancestors[$current])) fail(422, 'Папку нельзя поместить внутрь самой себя.');
-            $ancestors[$current] = true;
-        }
-    }
-    if ($project === (int) $row['project_id'] && $folder === folderId($row['folder_id'])) return;
-    if ($folder !== null) {
-        requireLinkedSelection($owner, (int) $row['project_id'], folderId($row['folder_id']), [(int) $row['id']]);
-    }
-    $point = nextCardPosition($project, $folder);
-    query('UPDATE cards SET project_id=?,folder_id=?,x=?,y=?,version=version+1 WHERE id=?',
-        [$project, $folder, $point['x'], $point['y'], $row['id']]);
+    if ($project === (int) $row['project_id']) return;
+    $point = nextCardPosition($project);
+    query('UPDATE cards SET project_id=?,x=?,y=?,version=version+1 WHERE id=?',
+        [$project, $point['x'], $point['y'], $row['id']]);
     touchCard((int) $row['id']);
     if ($project !== (int) $row['project_id']) touchProject((int) $row['project_id']);
-}
-
-function requireLinkedSelection(int $owner, int $project, ?int $folder, array $selectedIds): void
-{
-    if (!$selectedIds) return;
-    $selected = array_fill_keys($selectedIds, true);
-    $local = array_fill_keys(query('SELECT id FROM cards WHERE project_id=? AND folder_id <=> ?', [$project, $folder])->fetchAll(\PDO::FETCH_COLUMN), true);
-    foreach (linkRows($owner) as $link) {
-        $source = $link['source'];
-        $target = $link['target'];
-        if (isset($local[$source], $local[$target]) && (isset($selected[$source]) !== isset($selected[$target]))) {
-            fail(409, 'Для переноса в папку выделите всю группу связанных карточек на этом полотне.');
-        }
-    }
 }
 
 function moveBoardSelection(int $project, int $owner, array $body): array
@@ -150,8 +111,7 @@ function moveBoardSelection(int $project, int $owner, array $body): array
     if (!isset($body['requestId'])) fail(422, 'Укажите идентификатор операции.');
     return receipted($owner, 'move-selection:' . $project, $body, static function () use ($project, $owner, $body): array {
         project($project, $owner);
-        $folder = folderId($body['folder'] ?? null);
-        validateFolder($folder, $project, $owner);
+        requireProjectBoard($body['folder'] ?? null);
         $cards = $body['cards'] ?? [];
         $marks = $body['marks'] ?? [];
         if (!is_array($cards) || !array_is_list($cards) || !is_array($marks) || !array_is_list($marks) || (!$cards && !$marks)) {
@@ -162,46 +122,24 @@ function moveBoardSelection(int $project, int $owner, array $body): array
             if (!is_array($card)) fail(422, 'Укажите карточку и её версию.');
             $id = positiveId($card['id'] ?? null);
             $row = cardRow($id, $owner);
-            if ((int) $row['project_id'] !== $project || folderId($row['folder_id']) !== $folder) fail(409, 'Карточка уже на другом полотне.');
+            if ((int) $row['project_id'] !== $project) fail(409, 'Карточка уже на другом полотне.');
             if (($card['version'] ?? null) !== (int) $row['version']) fail(409, 'Карточка изменилась. Сначала обновите полотно.');
             $cardRows[$id] = $row;
         }
         $markRows = [];
         foreach (array_unique(array_map(__NAMESPACE__ . '\\positiveId', $marks)) as $id) {
-            $row = query('SELECT * FROM board_marks WHERE id=? AND project_id=? AND folder_id <=> ?', [$id, $project, $folder])->fetch();
+            $row = query('SELECT * FROM board_marks WHERE id=? AND project_id=?', [$id, $project])->fetch();
             if (!$row) fail(409, 'Элемент разметки уже на другом полотне.');
             $markRows[$id] = $row;
         }
 
-        $destination = $folder;
-        if (array_key_exists('destination', $body)) {
-            $destination = positiveId($body['destination']);
-            $destinationRow = cardRow($destination, $owner);
-            if ($destinationRow['kind'] !== 'folder' || (int) $destinationRow['project_id'] !== $project ||
-                folderId($destinationRow['folder_id']) !== $folder || isset($cardRows[$destination])) {
-                fail(422, 'Выберите другую папку на текущем полотне.');
-            }
-            requireLinkedSelection($owner, $project, $folder, array_keys($cardRows));
-            $left = INF;
-            $top = INF;
-            foreach (array_merge($cardRows, $markRows) as $row) {
-                $left = min($left, (float) $row['x'], (float) ($row['end_x'] ?? $row['x']));
-                $top = min($top, (float) $row['y'], (float) ($row['end_y'] ?? $row['y']));
-            }
-            $bottom = query('SELECT MAX(bottom) FROM (
-                SELECT c.y+c.height AS bottom FROM cards c LEFT JOIN card_details d ON d.card_id=c.id
-                WHERE c.project_id=? AND c.folder_id=? AND d.deleted_at IS NULL
-                UNION ALL SELECT GREATEST(y, COALESCE(end_y,y)) FROM board_marks WHERE project_id=? AND folder_id=?
-            ) AS contents', [$project, $destination, $project, $destination])->fetchColumn();
-            $offset = ['x' => 80 - $left, 'y' => max(0, (float) $bottom) + 80 - $top];
-        } else {
-            $offset = coordinates($body['offset'] ?? null);
-        }
+        if (isset($body['destination'])) fail(422, 'Перемещайте элементы на основном полотне.');
+        $offset = coordinates($body['offset'] ?? null);
         $shift = static fn($x, $y): array => array_values(coordinates(['x' => (float) $x + $offset['x'], 'y' => (float) $y + $offset['y']]));
         $savedCards = [];
         foreach ($cardRows as $id => $row) {
             [$x, $y] = $shift($row['x'], $row['y']);
-            query('UPDATE cards SET folder_id=?,x=?,y=?,version=version+1 WHERE id=?', [$destination, $x, $y, $id]);
+            query('UPDATE cards SET x=?,y=?,version=version+1 WHERE id=?', [$x, $y, $id]);
             touchCard($id);
             $savedCards[] = cardOutput(cardRow($id, $owner), $owner);
         }
@@ -209,7 +147,7 @@ function moveBoardSelection(int $project, int $owner, array $body): array
         foreach ($markRows as $id => $row) {
             [$x, $y] = $shift($row['x'], $row['y']);
             [$endX, $endY] = $row['end_x'] === null ? [null, null] : $shift($row['end_x'], $row['end_y']);
-            query('UPDATE board_marks SET folder_id=?,x=?,y=?,end_x=?,end_y=? WHERE id=?', [$destination, $x, $y, $endX, $endY, $id]);
+            query('UPDATE board_marks SET x=?,y=?,end_x=?,end_y=? WHERE id=?', [$x, $y, $endX, $endY, $id]);
             $savedMarks[] = boardMarkOutput(query('SELECT * FROM board_marks WHERE id=?', [$id])->fetch());
         }
         if ($savedMarks && !$savedCards) touchProject($project);
@@ -217,9 +155,9 @@ function moveBoardSelection(int $project, int $owner, array $body): array
     });
 }
 
-function nextCardPosition(int $projectId, ?int $folder = null): array
+function nextCardPosition(int $projectId): array
 {
-    $points = query('SELECT c.x,c.y,c.width,c.height FROM cards c LEFT JOIN card_details d ON d.card_id=c.id WHERE c.project_id=? AND c.folder_id <=> ? AND d.deleted_at IS NULL', [$projectId, $folder])->fetchAll();
+    $points = query('SELECT c.x,c.y,c.width,c.height FROM cards c LEFT JOIN card_details d ON d.card_id=c.id WHERE c.project_id=? AND d.deleted_at IS NULL', [$projectId])->fetchAll();
     $columnStep = 386;
     $rowStep = 385;
     $columns = (int) floor((100000 - 80) / $columnStep);
@@ -354,28 +292,21 @@ function captureCard(int $owner, array $body): array
     return receipted($owner, 'capture', $body, static function () use ($owner, $body): array {
         $projectId = isset($body['project']) ? positiveId($body['project']) : inboxProject($owner);
         project($projectId, $owner);
-        $folder = folderId($body['folder'] ?? null);
-        validateFolder($folder, $projectId, $owner);
-        $kind = $body['kind'] ?? 'record';
-        if (!in_array($kind, ['record', 'folder'], true)) fail(422, 'Неизвестный тип блока.');
+        requireProjectBoard($body['folder'] ?? null);
+        if (($body['kind'] ?? 'record') !== 'record') fail(422, 'Можно создать только запись.');
         $parent = empty($body['parent']) ? null : positiveId($body['parent']);
         validateParent($parent, $projectId, null);
         $note = text($body['text'] ?? '', 20000, true);
         $firstLine = preg_split('/\R/u', $note)[0] ?? '';
         $shortTitle = implode('', array_slice(preg_split('//u', $firstLine, -1, PREG_SPLIT_NO_EMPTY), 0, 128));
         $name = text($body['name'] ?? $shortTitle, 128, true);
-        if ($name === '') $name = $kind === 'folder' ? 'Новая папка' : 'Новая запись';
-        $point = isset($body['coordinates']) ? coordinates($body['coordinates']) : nextCardPosition($projectId, $folder);
-        query('INSERT INTO cards(public_id,project_id,folder_id,kind,name,x,y) VALUES(?,?,?,?,?,?,?)', [newPublicId(), $projectId, $folder, $kind, $name, $point['x'], $point['y']]);
+        if ($name === '') $name = 'Новая запись';
+        $point = isset($body['coordinates']) ? coordinates($body['coordinates']) : nextCardPosition($projectId);
+        query('INSERT INTO cards(public_id,project_id,name,x,y) VALUES(?,?,?,?,?)', [newPublicId(), $projectId, $name, $point['x'], $point['y']]);
         $id = (int) database()->lastInsertId();
-        $content = $body['content'] ?? [['id' => -1, 'name' => 'Заметка', 'fields' => [
-            ['id' => -1, 'type' => 'textarea', 'title' => '', 'value' => [$note]],
-        ]]];
-        if ($kind === 'record') {
-            saveContent($id, $content);
-            if (isset($body['document'])) saveDocument($id, $body['document']);
-            syncCardMedia($id, $owner);
-        }
+        if (!empty($body['content'])) fail(422, 'Используйте блоки записи.');
+        saveDocument($id, $body['document'] ?? noteDocument($note));
+        syncCardMedia($id, $owner);
         touchCard($id);
         if ($parent !== null) putLink($owner, ['source' => $parent, 'target' => $id]);
         return cardOutput(cardRow($id, $owner), $owner);
@@ -387,64 +318,20 @@ function copyBoardCard(int $source, int $owner, array $body): array
     return receipted($owner, 'copy-card:' . $source, $body, static function () use ($source, $owner, $body): array {
         $root = cardRow($source, $owner);
         $project = positiveId($body['project'] ?? null);
-        $folder = folderId($body['folder'] ?? null);
+        requireProjectBoard($body['folder'] ?? null);
         $destination = project($project, $owner);
         if ($project !== (int) $root['project_id']) {
             requireProjectOwner($destination);
             requireProjectOwner(project((int) $root['project_id'], $owner));
         }
-        validateFolder($folder, $project, $owner);
         $point = coordinates($body['coordinates'] ?? null);
-        $children = [];
-        if ($root['kind'] === 'folder') {
-            $rows = query('SELECT c.* FROM cards c LEFT JOIN card_details d ON d.card_id=c.id
-                WHERE c.project_id=? AND c.folder_id IS NOT NULL AND d.deleted_at IS NULL ORDER BY c.id',
-                [$root['project_id']])->fetchAll();
-            foreach ($rows as $row) $children[$row['folder_id']][] = $row;
-        }
-        $copies = [];
-        $pending = [$root];
-        for ($index = 0; $index < count($pending); $index++) {
-            $row = $pending[$index];
-            $original = (int) $row['id'];
-            if (isset($copies[$original])) continue;
-            $top = $original === $source;
-            $destination = $top ? $folder : $copies[$row['folder_id']];
-            query('INSERT INTO cards(public_id,project_id,folder_id,kind,name,x,y,width,height,auto_height) VALUES(?,?,?,?,?,?,?,?,?,?)',
-                [newPublicId(), $project, $destination, $row['kind'], $row['name'], $top ? $point['x'] : $row['x'],
-                    $top ? $point['y'] : $row['y'], $row['width'], $row['height'], $row['auto_height']]);
-            $id = (int) database()->lastInsertId();
-            $copies[$original] = $id;
-            touchCard($id);
-            query('INSERT INTO card_documents(card_id,document,search_text)
-                SELECT ?,document,search_text FROM card_documents WHERE card_id=?', [$id, $original]);
-            query('INSERT INTO card_media(card_id,media_id) SELECT ?,media_id FROM card_media WHERE card_id=?', [$id, $original]);
-            foreach (query('SELECT * FROM field_groups WHERE card_id=? ORDER BY sort_order,id', [$original])->fetchAll() as $group) {
-                query('INSERT INTO field_groups(card_id,name,sort_order,collapsed) VALUES(?,?,?,?)',
-                    [$id, $group['name'], $group['sort_order'], $group['collapsed']]);
-                $groupId = (int) database()->lastInsertId();
-                query('INSERT INTO fields(group_id,type,title,values_json,sort_order)
-                    SELECT ?,type,title,values_json,sort_order FROM fields WHERE group_id=? ORDER BY sort_order,id',
-                    [$groupId, $group['id']]);
-            }
-            if ($row['kind'] === 'folder') {
-                query('INSERT INTO board_marks(project_id,folder_id,kind,label,label_scale,x,y,end_x,end_y,stroke_points)
-                    SELECT ?,?,kind,label,label_scale,x,y,end_x,end_y,stroke_points FROM board_marks WHERE folder_id=?',
-                    [$project, $id, $original]);
-                foreach ($children[$original] ?? [] as $child) $pending[] = $child;
-            }
-        }
-        if (count($copies) > 1) {
-            // Связи между копиями повторяют рёбра исходного ациклического графа.
-            foreach (linkRows($owner) as $link) {
-                if (!isset($copies[$link['source']], $copies[$link['target']])) continue;
-                $from = $copies[$link['source']];
-                $to = $copies[$link['target']];
-                query('INSERT INTO card_links(source_id,target_id,label) VALUES(?,?,?)', [$from, $to, $link['label']]);
-                query('UPDATE cards SET parent_id=COALESCE(parent_id,?) WHERE id=?', [$from, $to]);
-            }
-        }
-        return cardOutput(cardRow($copies[$source], $owner), $owner);
+        query('INSERT INTO cards(public_id,project_id,name,x,y,width,height,auto_height) VALUES(?,?,?,?,?,?,?,?)',
+            [newPublicId(), $project, $root['name'], $point['x'], $point['y'], $root['width'], $root['height'], $root['auto_height']]);
+        $id = (int) database()->lastInsertId();
+        query('INSERT INTO card_documents(card_id,document,search_text) SELECT ?,document,search_text FROM card_documents WHERE card_id=?', [$id, $source]);
+        query('INSERT INTO card_media(card_id,media_id) SELECT ?,media_id FROM card_media WHERE card_id=?', [$id, $source]);
+        touchCard($id);
+        return cardOutput(cardRow($id, $owner), $owner);
     });
 }
 
@@ -457,8 +344,8 @@ function searchCards(int $owner): array
     $where = ''; $params = $filter === 'all' ? [$owner, memberAccount($owner)] : [$owner];
     if ($term !== '') {
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
-        $where .= " AND (c.name LIKE ? ESCAPE '!' OR cd.search_text LIKE ? ESCAPE '!' OR (cd.card_id IS NULL AND EXISTS(SELECT 1 FROM field_groups g LEFT JOIN fields f ON f.group_id=g.id WHERE g.card_id=c.id AND (g.name LIKE ? ESCAPE '!' OR f.title LIKE ? ESCAPE '!' OR f.values_json LIKE ? ESCAPE '!'))))";
-        array_push($params, $like, $like, $like, $like, $like);
+        $where .= " AND (c.name LIKE ? ESCAPE '!' OR cd.search_text LIKE ? ESCAPE '!')";
+        array_push($params, $like, $like);
     }
     if ($filter === 'pinned') $where .= ' AND d.pinned=1';
     if ($filter === 'inbox') $where .= ' AND pd.inbox=1';
@@ -489,7 +376,7 @@ function templateProject(int $owner, array $body): array
         foreach ($nodes as [$title, $x, $y, $note]) {
             query('INSERT INTO cards(public_id,project_id,name,x,y) VALUES(?,?,?,?,?)', [newPublicId(), $projectId, $title, $x, $y]);
             $id = (int) database()->lastInsertId(); $ids[] = $id;
-            saveContent($id, [['id' => -1, 'name' => $template === 'family' ? 'О человеке' : 'Заметка', 'fields' => [['id' => -1, 'type' => 'textarea', 'value' => [$note]]]]]);
+            saveDocument($id, noteDocument($note));
             touchCard($id);
         }
         $pairs = match ($template) {
@@ -506,13 +393,13 @@ function templateProject(int $owner, array $body): array
                 ['Что будем делать?', 76, 730, 1334, 964],
             ];
             foreach ($frames as [$label, $left, $top, $right, $bottom]) {
-                insertBoardMark($projectId, null, 'square', ['x' => $left, 'y' => $top], ['x' => $right, 'y' => $bottom], $label);
+                insertBoardMark($projectId, 'square', ['x' => $left, 'y' => $top], ['x' => $right, 'y' => $bottom], $label);
             }
         } elseif ($template === 'tasks') {
             foreach (['Сделать', 'В работе', 'Готово'] as $index => $label) {
                 $x = $index * 320;
-                insertBoardMark($projectId, null, 'label', ['x' => $x + 40, 'y' => 40], null, $label);
-                if ($index > 0) insertBoardMark($projectId, null, 'line', ['x' => $x, 'y' => 40], ['x' => $x, 'y' => 620], '');
+                insertBoardMark($projectId, 'label', ['x' => $x + 40, 'y' => 40], null, $label);
+                if ($index > 0) insertBoardMark($projectId, 'line', ['x' => $x, 'y' => 40], ['x' => $x, 'y' => 620], '');
             }
         }
         return project($projectId, $owner) + ['cards' => count($ids)];
@@ -528,9 +415,6 @@ function trashContents(int $owner): array
 
 function trashCard(array $card): void
 {
-    if ($card['kind'] === 'folder' && query('SELECT c.id FROM cards c LEFT JOIN card_details d ON d.card_id=c.id WHERE c.project_id=? AND c.folder_id=? AND d.deleted_at IS NULL LIMIT 1', [$card['project_id'], $card['id']])->fetch()) {
-        fail(409, 'Сначала переместите или удалите элементы внутри папки.');
-    }
     query('INSERT INTO card_details(card_id,deleted_at) VALUES(?,CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE deleted_at=CURRENT_TIMESTAMP', [$card['id']]);
     touchProject((int) $card['project_id']);
 }
@@ -539,8 +423,7 @@ function trashBoardSelection(int $projectId, int $owner, array $body): void
 {
     receipted($owner, 'trash-selection:' . $projectId, $body, static function () use ($projectId, $owner, $body): array {
         project($projectId, $owner);
-        $folder = folderId($body['folder'] ?? null);
-        validateFolder($folder, $projectId, $owner);
+        requireProjectBoard($body['folder'] ?? null);
         $cards = $body['cards'] ?? [];
         $marks = $body['marks'] ?? [];
         if (!is_array($cards) || !array_is_list($cards) || !is_array($marks) || !array_is_list($marks) || (!$cards && !$marks)) {
@@ -548,11 +431,11 @@ function trashBoardSelection(int $projectId, int $owner, array $body): void
         }
         foreach (array_unique(array_map(__NAMESPACE__ . '\\positiveId', $cards)) as $id) {
             $card = cardRow($id, $owner);
-            if ((int) $card['project_id'] !== $projectId || folderId($card['folder_id']) !== $folder) fail(404, 'Карточка уже на другом полотне.');
+            if ((int) $card['project_id'] !== $projectId) fail(404, 'Карточка уже на другом полотне.');
             trashCard($card);
         }
         foreach (array_unique(array_map(__NAMESPACE__ . '\\positiveId', $marks)) as $id) {
-            $deleted = query('DELETE FROM board_marks WHERE id=? AND project_id=? AND folder_id <=> ?', [$id, $projectId, $folder]);
+            $deleted = query('DELETE FROM board_marks WHERE id=? AND project_id=?', [$id, $projectId]);
             if (!$deleted->rowCount()) fail(404, 'Элемент разметки уже недоступен.');
         }
         if ($marks && !$cards) touchProject($projectId);
@@ -576,8 +459,8 @@ function exportProject(int $id, int $owner): array
     }
     return ['format' => 'memo-project', 'version' => 1, 'exportedAt' => gmdate('c'), 'project' => $project,
         'cards' => $cards, 'links' => $links, 'media' => array_values($media),
-        'marks' => array_map(static fn(array $row): array => boardMarkOutput($row) + ['folder' => folderId($row['folder_id'])],
-            query('SELECT m.* FROM board_marks m LEFT JOIN card_details d ON d.card_id=m.folder_id WHERE m.project_id=? AND d.deleted_at IS NULL ORDER BY m.id', [$id])->fetchAll())];
+        'marks' => array_map(__NAMESPACE__ . '\\boardMarkOutput',
+            query('SELECT * FROM board_marks WHERE project_id=? ORDER BY id', [$id])->fetchAll())];
 }
 
 function boardMarkOutput(array $row): array
@@ -608,13 +491,12 @@ function createBoardMark(int $project, int $owner, array $body): array
 {
     return receipted($owner, 'board-mark:' . $project, $body, static function () use ($project, $owner, $body): array {
         project($project, $owner);
-        $folder = folderId($body['folder'] ?? null);
-        validateFolder($folder, $project, $owner);
-        return storeBoardMark($project, $folder, $body);
+        requireProjectBoard($body['folder'] ?? null);
+        return storeBoardMark($project, $body);
     });
 }
 
-function storeBoardMark(int $project, ?int $folder, array $body): array
+function storeBoardMark(int $project, array $body): array
 {
     $at = coordinates($body['at'] ?? null);
     $kind = $body['kind'] ?? '';
@@ -634,13 +516,13 @@ function storeBoardMark(int $project, ?int $folder, array $body): array
     $label = in_array($kind, ['line', 'stroke'], true) ? '' : text($body['text'] ?? '', 128, $kind !== 'label');
     $scale = $body['scale'] ?? 1;
     if ($kind === 'label' && ((!is_float($scale) && !is_int($scale)) || !is_finite($scale) || $scale < 0.4 || $scale > 4)) fail(422, 'Недопустимый размер подписи.');
-    return insertBoardMark($project, $folder, $kind, $at, $end, $label, $kind === 'label' ? $scale : 1, $points);
+    return insertBoardMark($project, $kind, $at, $end, $label, $kind === 'label' ? $scale : 1, $points);
 }
 
-function insertBoardMark(int $project, ?int $folder, string $kind, array $at, ?array $end, string $label, float $scale = 1, ?array $points = null): array
+function insertBoardMark(int $project, string $kind, array $at, ?array $end, string $label, float $scale = 1, ?array $points = null): array
 {
-    query('INSERT INTO board_marks(project_id,folder_id,kind,label,label_scale,x,y,end_x,end_y,stroke_points) VALUES(?,?,?,?,?,?,?,?,?,?)',
-        [$project, $folder, $kind, $label, $scale, $at['x'], $at['y'], $end['x'] ?? null, $end['y'] ?? null, $points === null ? null : json_encode($points, JSON_THROW_ON_ERROR)]);
+    query('INSERT INTO board_marks(project_id,kind,label,label_scale,x,y,end_x,end_y,stroke_points) VALUES(?,?,?,?,?,?,?,?,?)',
+        [$project, $kind, $label, $scale, $at['x'], $at['y'], $end['x'] ?? null, $end['y'] ?? null, $points === null ? null : json_encode($points, JSON_THROW_ON_ERROR)]);
     $id = (int) database()->lastInsertId();
     touchProject($project);
     return boardMarkOutput(query('SELECT * FROM board_marks WHERE id=?', [$id])->fetch());
@@ -661,7 +543,6 @@ function changeBoardMark(int $id, int $owner, ?array $body): ?array
             if ($body === null) return null;
             fail(404, 'Элемент полотна не найден.');
         }
-        validateFolder(folderId($row['folder_id']), $project, $owner);
         if ($body === null) {
             query('DELETE FROM board_marks WHERE id=?', [$id]);
             touchProject($project);

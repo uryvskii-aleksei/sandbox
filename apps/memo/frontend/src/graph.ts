@@ -1,4 +1,4 @@
-import type { Card, CardLink, DocumentNode, FieldGroup } from './types';
+import type { Card, CardLink, DocumentNode } from './types';
 
 export const cardWidth = 188;
 export const cardHeight = 94;
@@ -61,13 +61,7 @@ function documentText(node: DocumentNode): string {
 }
 
 export function excerpt(card: Card): string {
-  if (card.document) return documentText(card.document).trim();
-  return card.content
-    .flatMap((group) => group.fields)
-    .filter((field) => field.type === 'textarea' || field.type === 'url')
-    .flatMap((field) => field.value)
-    .filter(Boolean)
-    .join(' · ');
+  return card.document ? documentText(card.document).trim() : '';
 }
 
 export function canConnect(links: CardLink[], source: number, target: number): boolean {
@@ -99,44 +93,11 @@ export function contentSignature(card: Card): string {
   return JSON.stringify({
     name: card.name,
     document: card.document,
-    content: card.content.map((group) => ({
-      name: group.name,
-      collapsed: group.collapsed,
-      fields: group.fields.map((field) => ({
-        type: field.type,
-        title: field.title,
-        value: field.value,
-      })),
-    })),
   });
 }
 
-// Сервер назначает постоянные ID. Сохраняем ввод, сделанный во время запроса.
+// Сохраняем ввод, сделанный во время запроса.
 export function reconcileSaved(current: Card, sent: Card, saved: Card): Card {
-  const content = current.content.map((group) => {
-    const index = sent.content.findIndex((item) => item.id === group.id);
-    const persisted = saved.content[index];
-    const previous = sent.content[index];
-    if (!persisted || !previous) return group;
-    return {
-      ...group,
-      id: persisted.id,
-      name: group.name === previous.name ? persisted.name : group.name,
-      fields: group.fields.map((field) => {
-        const fieldIndex = previous.fields.findIndex((item) => item.id === field.id);
-        return persisted.fields[fieldIndex]
-          ? {
-              ...field,
-              id: persisted.fields[fieldIndex].id,
-              title:
-                field.title === previous.fields[fieldIndex]?.title
-                  ? persisted.fields[fieldIndex].title
-                  : field.title,
-            }
-          : field;
-      }),
-    };
-  });
   return {
     ...current,
     name: current.name === sent.name ? saved.name : current.name,
@@ -145,17 +106,7 @@ export function reconcileSaved(current: Card, sent: Card, saved: Card): Card {
       JSON.stringify(current.document) === JSON.stringify(sent.document)
         ? saved.document
         : current.document,
-    content,
   };
-}
-
-export function copiedContent(content: FieldGroup[]): FieldGroup[] {
-  let id = -1;
-  return content.map((group) => ({
-    ...group,
-    id: id--,
-    fields: group.fields.map((field) => ({ ...field, id: id--, value: [...field.value] })),
-  }));
 }
 
 export function activeLinks(links: CardLink[], card: number | null): Set<CardLink> {

@@ -141,17 +141,12 @@ function route(): never
         }
         if ($method === 'GET') respond(project($id, $owner));
     }
-    if ($method === 'GET' && preg_match('~^/projects/(\d+)/folders$~', $path, $match)) {
-        $id = positiveId($match[1]); project($id, $owner);
-        respond(projectFolders($id));
-    }
     if (preg_match('~^/projects/(\d+)/marks$~', $path, $match)) {
         $id = positiveId($match[1]); project($id, $owner);
         if ($method === 'POST') respond(createBoardMark($id, $owner, jsonBody()), 201);
         if ($method === 'GET') {
-            $folder = ($_GET['folder'] ?? 'root') === 'root' ? null : folderId($_GET['folder']);
-            validateFolder($folder, $id, $owner);
-            respond(array_map(__NAMESPACE__ . '\\boardMarkOutput', query('SELECT * FROM board_marks WHERE project_id=? AND folder_id <=> ? ORDER BY id', [$id, $folder])->fetchAll()));
+            requireProjectBoard($_GET['folder'] ?? null);
+            respond(array_map(__NAMESPACE__ . '\\boardMarkOutput', query('SELECT * FROM board_marks WHERE project_id=? ORDER BY id', [$id])->fetchAll()));
         }
     }
     if ($method === 'POST' && preg_match('~^/projects/(\d+)/trash-selection$~', $path, $match)) {
@@ -167,22 +162,21 @@ function route(): never
     if (preg_match('~^/projects/(\d+)/cards$~', $path, $match)) {
         $id = positiveId($match[1]); project($id, $owner);
         if ($method === 'GET') {
-            $filter = ''; $params = [$id];
-            if (isset($_GET['folder'])) {
-                $folder = $_GET['folder'] === 'root' ? null : folderId($_GET['folder']);
-                validateFolder($folder, $id, $owner);
-                $filter = ' AND c.folder_id <=> ?';
-                $params[] = $folder;
-            }
-            respond(array_map(static fn(array $row): array => cardOutput($row, $owner), query('SELECT c.* FROM cards c LEFT JOIN card_details d ON d.card_id=c.id WHERE c.project_id=? AND d.deleted_at IS NULL' . $filter . ' ORDER BY c.id', $params)->fetchAll()));
+            requireProjectBoard($_GET['folder'] ?? null);
+            respond(array_map(static fn(array $row): array => cardOutput($row, $owner), query('SELECT c.* FROM cards c LEFT JOIN card_details d ON d.card_id=c.id WHERE c.project_id=? AND d.deleted_at IS NULL ORDER BY c.id', [$id])->fetchAll()));
         }
         if ($method === 'POST') {
             $body = jsonBody(); $point = coordinates($body['coordinates'] ?? ['x' => 80, 'y' => 80]);
+            requireProjectBoard($body['folder'] ?? null);
+            if (($body['kind'] ?? 'record') !== 'record') fail(422, 'Можно создать только запись.');
             $parent = empty($body['parent']) ? null : positiveId($body['parent']);
             $created = ownedTransaction($owner, static function () use ($id, $owner, $parent, $point, $body): array {
                 project($id, $owner, true); validateParent($parent, $id, null);
                 query('INSERT INTO cards(public_id,project_id,parent_id,name,x,y) VALUES(?,?,?,?,?,?)', [newPublicId(), $id, $parent, text($body['name'] ?? 'Без имени'), $point['x'], $point['y']]);
                 $cardId = (int) database()->lastInsertId();
+                if (!empty($body['content'])) fail(422, 'Используйте блоки записи.');
+                saveDocument($cardId, $body['document'] ?? noteDocument(''));
+                syncCardMedia($cardId, $owner);
                 if ($parent !== null) putLink($owner, ['source' => $parent, 'target' => $cardId]);
                 touchCard($cardId);
                 return cardOutput(cardRow($cardId, $owner), $owner);
@@ -201,7 +195,6 @@ function route(): never
                 $row = cardRow($id, $owner, $operation === 'restore');
                 $project = project((int) $row['project_id'], $owner);
                 if ($operation === 'restore') {
-                    validateFolder(folderId($row['folder_id']), (int) $row['project_id'], $owner);
                     $restored = query('UPDATE card_details SET deleted_at=NULL WHERE card_id=? AND deleted_at IS NOT NULL', [$id]);
                     if ($restored->rowCount()) touchProject((int) $row['project_id']);
                 }

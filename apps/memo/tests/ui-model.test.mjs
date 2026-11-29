@@ -9,7 +9,6 @@ import {
   canConnect,
   cardDimensions,
   contentSignature,
-  copiedContent,
   reconcileSaved,
 } from '../frontend/src/graph.ts';
 
@@ -29,14 +28,14 @@ const card = (content) => ({
   parent: null,
   coordinates: { x: 0, y: 0 },
   version: 1,
-  content,
+  document: { type: 'doc', content },
 });
-const group = (id, field, value) => ({
-  id,
-  name: 'Материалы',
-  order: 0,
-  collapsed: false,
-  fields: [{ id: field, type: 'textarea', title: '', order: 0, value: [value] }],
+const section = (id, title, text = '') => ({
+  type: 'memoSection',
+  attrs: { id, title },
+  content: [
+    text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' },
+  ],
 });
 
 test('editing a formatted heading keeps its kind, emoji and unchanged links', () => {
@@ -115,18 +114,17 @@ test('workspace routes round-trip opaque IDs and still resolve numeric bookmarks
   const base = '/memo/';
   const project = `m${'a'.repeat(32)}`;
   const folder = `m${'0'.repeat(32)}`;
-  const current = { view: 'project', project, folder };
-  assert.equal(routeUrl(base, current), `${base}workspace/${project}/folder/${folder}`);
+  const current = { view: 'project', project };
+  assert.equal(routeUrl(base, current), `${base}workspace/${project}`);
   assert.deepEqual(parseRoute(routeUrl(base, current), base), current);
+  assert.deepEqual(parseRoute(`${base}workspace/${project}/folder/${folder}`, base), current);
   assert.deepEqual(parseRoute(`${base}workplace/123/folder/456/`, base), {
     view: 'project',
     project: 123,
-    folder: 456,
   });
   assert.deepEqual(parseRoute(`${base}workspace/${project}/folder/456`, base), {
     view: 'project',
     project,
-    folder: 456,
   });
   assert.deepEqual(parseRoute(`${base}workspace/${project}/folder/invalid`, base), {
     view: 'home',
@@ -354,71 +352,32 @@ test('multiple parents keep both branches reachable and reject cycles across eve
   assert.deepEqual([...branchIds([...links, edge(4, 3)], 3)], [3, 4]);
 });
 
-test('saving reconciles assigned IDs without losing typing, reordering or additions during a request', () => {
-  const sent = card([group(-1, -2, 'Отправлено'), group(-3, -4, 'Вторая группа')]);
-  const saved = {
-    ...card([group(10, 20, 'Отправлено'), group(30, 40, 'Вторая группа')]),
-    version: 2,
-  };
+test('saving preserves blocks reordered and added while a request is in flight', () => {
+  const sent = card([section('first', 'Первый'), section('second', 'Второй')]);
+  const saved = { ...structuredClone(sent), version: 2 };
   const current = card([
-    group(-3, -4, 'Продолжил ввод'),
-    {
-      ...group(-1, -2, 'Новый текст'),
-      fields: [
-        ...group(-1, -2, 'Новый текст').fields,
-        { id: -6, type: 'textarea', title: 'Позже', order: 1, value: ['Новый материал'] },
-      ],
-    },
-    group(-7, -8, 'Новая группа'),
+    section('second', 'Второй', 'Продолжил ввод'),
+    section('first', 'Первый', 'Новый текст'),
+    section('third', 'Новый блок'),
   ]);
   const reconciled = reconcileSaved(current, sent, saved);
   assert.equal(reconciled.version, 2);
-  assert.deepEqual(
-    reconciled.content.map((item) => item.id),
-    [30, 10, -7],
-  );
-  assert.equal(reconciled.content[0].fields[0].value[0], 'Продолжил ввод');
-  assert.deepEqual(
-    reconciled.content[1].fields.map((item) => item.id),
-    [20, -6],
-  );
-  assert.equal(current.content[0].id, -3, 'utility must not mutate input');
-  assert.equal(
-    reconcileSaved(card([]), sent, saved).content.length,
-    0,
-    'removed groups must stay removed',
-  );
+  assert.deepEqual(reconciled.document, current.document);
+  assert.deepEqual(reconcileSaved(card([]), sent, saved).document.content, []);
   assert.notEqual(contentSignature(reconciled), contentSignature(saved));
 });
 
-test('copying a conflicting draft resets IDs and preserves original media and values', () => {
-  const content = [group(1, 2, 'Текст')];
-  const result = copiedContent(content);
-  assert.ok(result[0].id < 0);
-  assert.ok(result[0].fields[0].id < 0);
-  result[0].fields[0].value.push('Ещё');
-  assert.deepEqual(content[0].fields[0].value, ['Текст']);
-  assert.equal(contentSignature(card(content)), contentSignature(card(copiedContent(content))));
-});
-
 test('server trimming settles autosave while newer typing stays intact', () => {
-  const sent = { ...card([group(-1, -2, 'Материал')]), name: ' Запись ' };
-  sent.content[0].name = ' Материалы ';
-  sent.content[0].fields[0].title = ' Источник ';
-  const saved = { ...card([group(10, 20, 'Материал')]), name: 'Запись', version: 2 };
-  saved.content[0].fields[0].title = 'Источник';
+  const sent = { ...card([section('title', ' Материалы ', 'Материал')]), name: ' Запись ' };
+  const saved = {
+    ...card([section('title', 'Материалы', 'Материал')]),
+    name: 'Запись',
+    version: 2,
+  };
   const normalized = reconcileSaved(structuredClone(sent), sent, saved);
-  assert.equal(
-    contentSignature(normalized),
-    contentSignature(saved),
-    'normalization must not trigger an endless save loop',
-  );
-  const typing = structuredClone(sent);
-  typing.name = 'Продолжаю писать ';
-  typing.content[0].name = 'Другая группа ';
-  typing.content[0].fields[0].title = 'Новый заголовок ';
+  assert.equal(contentSignature(normalized), contentSignature(saved));
+  const typing = { ...card([section('title', 'Новый заголовок')]), name: 'Продолжаю писать ' };
   const merged = reconcileSaved(typing, sent, saved);
   assert.equal(merged.name, typing.name);
-  assert.equal(merged.content[0].name, typing.content[0].name);
-  assert.equal(merged.content[0].fields[0].title, typing.content[0].fields[0].title);
+  assert.deepEqual(merged.document, typing.document);
 });

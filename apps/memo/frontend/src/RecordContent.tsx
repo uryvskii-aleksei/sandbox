@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { resolveMediaUrl } from './api';
-import { documentUrl, hasSectionContent, sectionText, textDocument } from './document';
+import { documentUrl, hasSectionContent, sectionText } from './document';
 import type { RecordSection } from './document';
 import { inlineText, replaceInlineText } from './inline-text';
 import type { DocumentNode, MemoDocument } from './types';
@@ -71,20 +71,12 @@ function contentNode(node: DocumentNode, editor?: NodeEditor): ReactNode {
       editor && ((content) => editor.change({ ...node, content })),
       editor,
     );
-  if (
-    editor &&
-    (node.type === 'paragraph' || node.type === 'heading' || node.type === 'memoPopover')
-  ) {
-    const archivedPopover = node.type === 'memoPopover';
+  if (editor && (node.type === 'paragraph' || node.type === 'heading')) {
     return (
       <RecordTextInput
         label={node.type === 'heading' ? 'Заголовок' : 'Текст'}
-        value={archivedPopover ? String(node.attrs?.value ?? '') : inlineText(node.content)}
-        change={(value) =>
-          editor.change(
-            archivedPopover ? textDocument(value).content[0] : replaceInlineText(node, value),
-          )
-        }
+        value={inlineText(node.content)}
+        change={(value) => editor.change(replaceInlineText(node, value))}
         autoFocus={editor.claimFocus()}
         readOnly={editor.readOnly}
       />
@@ -136,10 +128,6 @@ function contentNode(node: DocumentNode, editor?: NodeEditor): ReactNode {
         </a>
       ) : null;
     }
-    case 'memoPopover':
-      return typeof node.attrs?.value === 'string' ? (
-        <p className="record-plain-text">{node.attrs.value}</p>
-      ) : null;
     case 'memoMedia': {
       const src =
         typeof node.attrs?.src === 'string' ? documentUrl(resolveMediaUrl(node.attrs.src)) : '';

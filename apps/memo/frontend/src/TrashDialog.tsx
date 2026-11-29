@@ -11,11 +11,7 @@ type Props = {
 export function TrashDialog({ card, selection, busy, error, cancel, confirm }: Props) {
   return (
     <ConfirmDialog
-      title={
-        card
-          ? `Переместить ${card.kind === 'folder' ? 'папку' : 'запись'} в корзину?`
-          : 'Удалить выбранные элементы?'
-      }
+      title={card ? 'Переместить запись в корзину?' : 'Удалить выбранные элементы?'}
       description={
         card ? (
           `«${card.name}» можно будет восстановить из корзины.`

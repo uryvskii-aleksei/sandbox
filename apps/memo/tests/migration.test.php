@@ -9,6 +9,7 @@ $owner = (int) database()->lastInsertId();
 try {
     // В отдельной тестовой БД воспроизводим схему прежнего релиза.
     query('ALTER TABLE users DROP COLUMN password_from_verified_email');
+    query('ALTER TABLE board_cursors ADD COLUMN folder_id INT UNSIGNED NOT NULL');
     foreach (['projects', 'cards'] as $table) query("ALTER TABLE $table DROP COLUMN public_id");
     query('ALTER TABLE cards ALTER COLUMN height SET DEFAULT 190');
     query('ALTER TABLE cards ALTER COLUMN width SET DEFAULT 240');
@@ -24,15 +25,18 @@ try {
     query("INSERT INTO card_details(card_id,updated_at,opened_at) VALUES(?,'2024-03-01 00:00:00.000000','2024-03-01 00:00:00.000000')", [$child]);
     $media = bin2hex(random_bytes(16));
     query('INSERT INTO media(id,owner_id,filename,mime,content) VALUES(?,?,?,?,?)', [$media,$owner,'fixture.png','image/png','synthetic']);
-    query('INSERT INTO field_groups(card_id,name) VALUES(?,?)', [$child,'Legacy media']);
-    $group = (int) database()->lastInsertId();
-    query('INSERT INTO fields(group_id,type,values_json) VALUES(?,?,?)', [$group,'image',json_encode(["/memo/api/media/$media"], JSON_THROW_ON_ERROR)]);
+    query('INSERT INTO card_documents(card_id,document,search_text) VALUES(?,?,?)', [$child,
+        json_encode(['type' => 'doc', 'content' => [['type' => 'memoMedia',
+            'attrs' => ['src' => "/memo/api/media/$media", 'kind' => 'image', 'title' => '']]]], JSON_THROW_ON_ERROR), 'Fixture']);
     query("DELETE FROM schema_migrations WHERE name IN ('card-links-v1','project-activity-v1','compact-card-height-v1','growing-card-title-v1','default-card-height-94-v1','card-media-v1')");
     query('INSERT INTO cards(project_id,name,width) VALUES(?,?,?)', [$project, 'Earlier default', 188]);
     $earlierDefault = (int) database()->lastInsertId();
     query('INSERT INTO cards(project_id,name,width,height) VALUES(?,?,?,?)', [$project, 'Square default', 188, 188]);
     $squareDefault = (int) database()->lastInsertId();
     require '/var/www/memo/database/migrate.php';
+    $cursorBoard = query("SHOW COLUMNS FROM board_cursors WHERE Field='folder_id'")->fetch();
+    if ($cursorBoard['Default'] !== '0') throw new RuntimeException('Old cursor table does not accept project-only updates');
+    query('ALTER TABLE board_cursors DROP COLUMN folder_id');
     $credentials = query('SELECT password_hash,password_from_verified_email FROM users WHERE id=?', [$owner])->fetch();
     if ($credentials['password_hash'] !== 'synthetic' || (int) $credentials['password_from_verified_email'] !== 0)
         throw new RuntimeException('Migration changed the password or marked it as verified');
@@ -41,7 +45,7 @@ try {
         if (array_map('intval', $migratedSize) !== [188,94]) throw new RuntimeException('An earlier default card did not get the new height');
         query('DELETE FROM cards WHERE id=?', [$defaultCard]);
     }
-    if (query('SELECT media_id FROM card_media WHERE card_id=?', [$child])->fetchColumn() !== $media) throw new RuntimeException('Legacy attachment did not remain associated with its card');
+    if (query('SELECT media_id FROM card_media WHERE card_id=?', [$child])->fetchColumn() !== $media) throw new RuntimeException('Attachment did not remain associated with its card');
     $sizes = query('SELECT height FROM cards WHERE project_id=? ORDER BY id', [$project])->fetchAll(PDO::FETCH_COLUMN);
     if (array_map('intval', $sizes) !== [70,248]) throw new RuntimeException('Default card height did not compact or a custom height was changed');
     $geometry = query('SELECT width,auto_height FROM cards WHERE project_id=? ORDER BY id', [$project])->fetchAll(PDO::FETCH_NUM);

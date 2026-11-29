@@ -1,9 +1,7 @@
 export type EntityRef = number | string;
 type Page = 'home' | 'dashboard' | 'inbox' | 'recent' | 'search' | 'trash' | 'drafts';
 export type Route =
-  | { view: Page }
-  | { view: 'project'; project: EntityRef; folder?: EntityRef }
-  | { view: 'record'; record: string };
+  { view: Page } | { view: 'project'; project: EntityRef } | { view: 'record'; record: string };
 
 const publicIdPattern = 'm[a-f0-9]{32}';
 const entityPattern = `(${publicIdPattern}|\\d{1,10})`;
@@ -26,7 +24,6 @@ export function parseRoute(pathname: string, base: string): Route {
     return {
       view: 'project',
       project: entityRef(workspace[1]),
-      folder: workspace[2] ? entityRef(workspace[2]) : undefined,
     };
   }
   const view = relative.replace(/\/$/, '');
@@ -47,6 +44,5 @@ export function routeUrl(base: string, route: Route): string {
   if (route.view === 'home') return base;
   if (route.view === 'record') return `${base}record/${route.record}`;
   if (route.view !== 'project') return `${base}${route.view}`;
-  const folder = route.folder === undefined ? '' : `/folder/${route.folder}`;
-  return `${base}workspace/${route.project}${folder}`;
+  return `${base}workspace/${route.project}`;
 }

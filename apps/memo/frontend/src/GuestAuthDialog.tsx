@@ -1,6 +1,26 @@
 import { useRef } from 'react';
 import type { FormEvent } from 'react';
+import { routeBoardLinks } from './connectionRoutes';
 import { Button, IconButton, Modal } from './ui';
+
+const diagram = { width: 336, height: 142 };
+const diagramCards = [
+  { id: 1, title: 'Первая идея', x: 117.6, y: 14.2, width: 100.8, height: 44.02 },
+  { id: 2, title: 'Новая связь', x: 5.6, y: 90.88, width: 100.8, height: 44.02 },
+  { id: 3, title: 'Большая картина', x: 229.6, y: 90.88, width: 100.8, height: 44.02 },
+];
+const diagramLinks = routeBoardLinks(
+  diagramCards.slice(1).map(({ id, title }) => ({
+    source: diagramCards[0].id,
+    target: id,
+    sourceName: diagramCards[0].title,
+    targetName: title,
+    sourceProject: 0,
+    targetProject: 0,
+    label: '',
+  })),
+  diagramCards,
+);
 
 export function GuestAuthDialog({
   mode,
@@ -67,13 +87,29 @@ export function GuestAuthDialog({
               Собирайте заметки, стройте семейное дерево, связывайте темы и находите новые идеи.
             </p>
             <div className="auth-illustration" aria-hidden="true">
-              <svg className="auth-connections connections" viewBox="0 0 336 142">
-                <path d="M168 58v19q0 5-5 5H61q-5 0-5 5v12" />
-                <path d="M168 58v19q0 5 5 5h102q5 0 5 5v12" />
+              <svg
+                className="auth-connections connections"
+                viewBox={`0 0 ${diagram.width} ${diagram.height}`}
+                preserveAspectRatio="none"
+              >
+                {diagramLinks.map(({ key, d }) => (
+                  <path key={key} d={d} />
+                ))}
               </svg>
-              <div className="mind-card auth-diagram-card">Первая идея</div>
-              <div className="mind-card auth-diagram-card">Новая связь</div>
-              <div className="mind-card auth-diagram-card">Большая картина</div>
+              {diagramCards.map(({ id, title, x, y, width, height }) => (
+                <div
+                  key={id}
+                  className="mind-card auth-diagram-card"
+                  style={{
+                    left: `${(x / diagram.width) * 100}%`,
+                    top: `${(y / diagram.height) * 100}%`,
+                    width: `${(width / diagram.width) * 100}%`,
+                    height: `${(height / diagram.height) * 100}%`,
+                  }}
+                >
+                  {title}
+                </div>
+              ))}
             </div>
           </section>
           <section className="auth-form">

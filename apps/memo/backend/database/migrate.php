@@ -16,12 +16,9 @@ if ($passwordHash && $passwordHash['Null'] === 'NO') {
 if (!$pdo->query("SHOW COLUMNS FROM users WHERE Field = 'password_from_verified_email'")->fetch()) {
     $pdo->exec('ALTER TABLE users ADD COLUMN password_from_verified_email BOOLEAN NOT NULL DEFAULT FALSE');
 }
-// Старые карточки остаются записями на корневом полотне.
-if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'kind'")->fetch()) {
-    $pdo->exec("ALTER TABLE cards ADD COLUMN kind ENUM('record','folder') NOT NULL DEFAULT 'record'");
-}
-if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'folder_id'")->fetch()) {
-    $pdo->exec('ALTER TABLE cards ADD COLUMN folder_id INT UNSIGNED NULL, ADD INDEX card_board (project_id, folder_id)');
+$oldCursorBoard = $pdo->query("SHOW COLUMNS FROM board_cursors WHERE Field = 'folder_id'")->fetch();
+if ($oldCursorBoard && $oldCursorBoard['Default'] === null) {
+    $pdo->exec('ALTER TABLE board_cursors ALTER COLUMN folder_id SET DEFAULT 0');
 }
 foreach (['width' => 188, 'height' => 94] as $column => $default) {
     $definition = $pdo->query("SHOW COLUMNS FROM cards WHERE Field = '$column'")->fetch();
@@ -95,4 +92,4 @@ try {
     if ($pdo->inTransaction()) $pdo->rollBack();
     throw $error;
 }
-echo "Схема Memo готова. Существующие таблицы и данные не удалялись.\n";
+echo "Схема Memo готова.\n";

@@ -72,8 +72,7 @@ function verifyCoverage(counts, api) {
     users: 'checkedUsers',
     projects: 'checkedProjects',
     cards: 'checkedCards',
-    field_groups: 'checkedGroups',
-    fields: 'checkedFields',
+    card_documents: 'checkedDocuments',
     media: 'checkedMedia',
   }))
     checkEqual(api[key], counts[table], `Restored ${table} API coverage is incomplete`);
@@ -192,15 +191,14 @@ async function boundaryChecks() {
       'private-title-sentinel',
     );
     failsSafely(() => privateJson('private-json-sentinel', 'Fixture'), 'private-json-sentinel');
-    const counts = { users: 2, projects: 1, cards: 1, field_groups: 1, fields: 1, media: 0 };
+    const counts = { users: 2, projects: 1, cards: 1, card_documents: 1, media: 0 };
     failsSafely(
       () =>
         verifyCoverage(counts, {
           checkedUsers: 1,
           checkedProjects: 0,
           checkedCards: 0,
-          checkedGroups: 0,
-          checkedFields: 0,
+          checkedDocuments: 0,
           checkedMedia: 0,
         }),
       'unrelated-sentinel',
@@ -209,8 +207,7 @@ async function boundaryChecks() {
       checkedUsers: 2,
       checkedProjects: 1,
       checkedCards: 1,
-      checkedGroups: 1,
-      checkedFields: 1,
+      checkedDocuments: 1,
       checkedMedia: 0,
     });
     console.log(
@@ -303,8 +300,6 @@ foreach([
 'projects'=>'SELECT COUNT(*) FROM projects p LEFT JOIN users u ON u.id=p.owner_id WHERE u.id IS NULL',
 'cards'=>'SELECT COUNT(*) FROM cards c LEFT JOIN projects p ON p.id=c.project_id WHERE p.id IS NULL',
 'parents'=>'SELECT COUNT(*) FROM cards c JOIN projects cp ON cp.id=c.project_id LEFT JOIN cards p ON p.id=c.parent_id LEFT JOIN projects pp ON pp.id=p.project_id WHERE c.parent_id IS NOT NULL AND (p.id IS NULL OR pp.owner_id<>cp.owner_id)',
-'groups'=>'SELECT COUNT(*) FROM field_groups g LEFT JOIN cards c ON c.id=g.card_id WHERE c.id IS NULL',
-'fields'=>'SELECT COUNT(*) FROM fields f LEFT JOIN field_groups g ON g.id=f.group_id WHERE g.id IS NULL',
 'media'=>'SELECT COUNT(*) FROM media m LEFT JOIN users u ON u.id=m.owner_id WHERE u.id IS NULL'
 ] as $name=>$sql){$broken[$name]=(int)\\Memo\\query($sql)->fetchColumn();}
 if(in_array('card_links',$tables,true))$broken['links']=(int)\\Memo\\query("SELECT COUNT(*) FROM card_links l JOIN cards s ON s.id=l.source_id JOIN cards t ON t.id=l.target_id JOIN projects sp ON sp.id=s.project_id JOIN projects tp ON tp.id=t.project_id WHERE sp.owner_id<>tp.owner_id OR s.id=t.id")->fetchColumn();
@@ -344,18 +339,18 @@ echo json_encode(['counts'=>$counts,'brokenRelations'=>$broken,'digest'=>hash_fi
       'Restored schema migration',
     );
     const restored = snapshot();
-    for (const table of ['users', 'projects', 'cards', 'field_groups', 'fields', 'media'])
+    for (const table of ['users', 'projects', 'cards', 'card_documents', 'media'])
       checkEqual(
         restored.counts[table],
-        original.counts[table],
+        original.counts[table] ?? 0,
         'Migration changed restored record count',
       );
     for (const count of Object.values(restored.brokenRelations))
       checkEqual(count, 0, 'Broken restored relationship');
-    for (const table of ['users', 'projects', 'cards', 'field_groups', 'fields', 'media'])
+    for (const table of ['users', 'projects', 'cards', 'card_documents', 'media'])
       check(table in restored.counts, `Missing table ${table}`);
     if (args.includes('--require-populated')) {
-      for (const table of ['users', 'projects', 'cards', 'field_groups', 'fields'])
+      for (const table of ['users', 'projects', 'cards', 'card_documents'])
         check(restored.counts[table] > 0, `The selected backup has no ${table}`);
     }
     const password = randomBytes(24).toString('base64url');
@@ -389,8 +384,7 @@ echo json_encode(['counts'=>$counts,'brokenRelations'=>$broken,'digest'=>hash_fi
       checkedUsers: 0,
       checkedProjects: 0,
       checkedCards: 0,
-      checkedGroups: 0,
-      checkedFields: 0,
+      checkedDocuments: 0,
       checkedMedia: 0,
       checkedLinks: 0,
       hiddenLinks: 0,
@@ -411,12 +405,11 @@ if(file_put_contents('/tmp/sandbox-restore-password.json',json_encode(['id'=>$us
 \\Memo\\query('UPDATE users SET password_hash=?,password_from_verified_email=FALSE WHERE id=?',[password_hash('${password}',PASSWORD_DEFAULT),$user['id']]);
 $projects=\\Memo\\query('SELECT p.id,p.name,d.deleted_at FROM projects p LEFT JOIN project_details d ON d.project_id=p.id WHERE p.owner_id=? ORDER BY p.id',[$user['id']])->fetchAll();
 $cards=\\Memo\\query('SELECT c.*,d.deleted_at,COALESCE(d.pinned,0) AS pinned,d.updated_at,d.opened_at,CASE WHEN pc.id IS NOT NULL AND pcd.deleted_at IS NULL AND ppd.deleted_at IS NULL THEN c.parent_id ELSE NULL END AS visible_parent FROM cards c JOIN projects p ON p.id=c.project_id LEFT JOIN card_details d ON d.card_id=c.id LEFT JOIN cards pc ON pc.id=c.parent_id LEFT JOIN card_details pcd ON pcd.card_id=pc.id LEFT JOIN project_details ppd ON ppd.project_id=pc.project_id WHERE p.owner_id=? ORDER BY c.id',[$user['id']])->fetchAll();
-$groups=\\Memo\\query('SELECT g.* FROM field_groups g JOIN cards c ON c.id=g.card_id JOIN projects p ON p.id=c.project_id WHERE p.owner_id=? ORDER BY g.sort_order,g.id',[$user['id']])->fetchAll();
-$fields=\\Memo\\query('SELECT f.* FROM fields f JOIN field_groups g ON g.id=f.group_id JOIN cards c ON c.id=g.card_id JOIN projects p ON p.id=c.project_id WHERE p.owner_id=? ORDER BY f.sort_order,f.id',[$user['id']])->fetchAll();
-foreach($fields as &$field){$values=json_decode($field['values_json'],true,64,JSON_THROW_ON_ERROR);if(!is_array($values)||!array_is_list($values))throw new RuntimeException('Invalid field values');foreach($values as $value)if(!is_string($value))throw new RuntimeException('Invalid field value type');$field['valueHashes']=array_map(fn($value)=>hash('sha256',$value),$values);unset($field['values_json']);}unset($field);
+$documents=\\Memo\\query('SELECT d.card_id,d.document FROM card_documents d JOIN cards c ON c.id=d.card_id JOIN projects p ON p.id=c.project_id WHERE p.owner_id=?',[$user['id']])->fetchAll();
+foreach($documents as &$document) $document['document']=json_decode($document['document'],true,64,JSON_THROW_ON_ERROR);unset($document);
 $media=\\Memo\\query('SELECT id,SHA2(content,256) AS digest FROM media WHERE owner_id=? ORDER BY id',[$user['id']])->fetchAll();
 $links=\\Memo\\query('SELECT l.source_id,l.target_id,l.label FROM card_links l JOIN cards c ON c.id=l.source_id JOIN projects p ON p.id=c.project_id WHERE p.owner_id=? ORDER BY l.source_id,l.target_id',[$user['id']])->fetchAll();
-echo json_encode(['user'=>['id'=>(int)$user['id'],'email'=>$user['email']],'projects'=>$projects,'cards'=>$cards,'groups'=>$groups,'fields'=>$fields,'media'=>$media,'links'=>$links]);
+echo json_encode(['user'=>['id'=>(int)$user['id'],'email'=>$user['email']],'projects'=>$projects,'cards'=>$cards,'documents'=>$documents,'media'=>$media,'links'=>$links]);
 `),
         'Restored owner fixture',
       );
@@ -466,12 +459,6 @@ echo json_encode(['user'=>['id'=>(int)$user['id'],'email'=>$user['email']],'proj
         for (const expected of expectedCards) {
           const card = cards.find((item) => item.id === Number(expected.id));
           checkEqual(card.name, expected.name, 'Restored card name mismatch');
-          checkEqual(card.kind, expected.kind, 'Restored card kind mismatch');
-          checkEqual(
-            card.folder,
-            expected.folder_id === null ? null : Number(expected.folder_id),
-            'Restored folder membership mismatch',
-          );
           checkEqual(
             card.parent,
             expected.visible_parent === null ? null : Number(expected.visible_parent),
@@ -487,51 +474,13 @@ echo json_encode(['user'=>['id'=>(int)$user['id'],'email'=>$user['email']],'proj
           checkEqual(card.deletedAt, expected.deleted_at, 'Restored trash state mismatch');
           checkEqual(card.updatedAt, expected.updated_at, 'Restored update timestamp mismatch');
           checkEqual(card.openedAt, expected.opened_at, 'Restored visit timestamp mismatch');
-          const expectedGroups = fixture.groups.filter((item) => Number(item.card_id) === card.id);
+          const expectedDocument = fixture.documents.find((doc) => Number(doc.card_id) === card.id);
           checkEqual(
-            card.content.map((item) => item.id),
-            expectedGroups.map((item) => Number(item.id)),
-            'Restored group order or membership mismatch',
+            card.document,
+            expectedDocument?.document,
+            'Restored record document mismatch',
           );
-          for (const group of expectedGroups) {
-            const actualGroup = card.content.find((item) => item.id === Number(group.id));
-            checkEqual(actualGroup.name, group.name, 'Restored group name mismatch');
-            checkEqual(
-              actualGroup.order,
-              Number(group.sort_order),
-              'Restored group order mismatch',
-            );
-            checkEqual(
-              actualGroup.collapsed,
-              Boolean(Number(group.collapsed)),
-              'Restored group state mismatch',
-            );
-            const expectedFields = fixture.fields.filter(
-              (item) => Number(item.group_id) === Number(group.id),
-            );
-            checkEqual(
-              actualGroup.fields.map((item) => item.id),
-              expectedFields.map((item) => Number(item.id)),
-              'Restored field order or membership mismatch',
-            );
-            for (const field of expectedFields) {
-              const actual = actualGroup.fields.find((item) => item.id === Number(field.id));
-              checkEqual(actual.type, field.type, 'Restored field type mismatch');
-              checkEqual(actual.title, field.title, 'Restored field title mismatch');
-              checkEqual(actual.order, Number(field.sort_order), 'Restored field order mismatch');
-              check(
-                actual.value.every((value) => typeof value === 'string'),
-                'Restore API returned an invalid field value type',
-              );
-              checkEqual(
-                actual.value.map((value) => createHash('sha256').update(value).digest('hex')),
-                field.valueHashes,
-                'Restored field values mismatch',
-              );
-              apiCoverage.checkedFields++;
-            }
-            apiCoverage.checkedGroups++;
-          }
+          if (expectedDocument) apiCoverage.checkedDocuments++;
           apiCoverage.checkedCards++;
         }
       }

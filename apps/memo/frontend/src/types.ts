@@ -35,35 +35,16 @@ export interface BoardCursor {
 export interface ImportedGuestProject extends Project {
   cardIds?: Record<number, number>;
 }
-export const fieldTypes = ['textarea', 'url', 'date', 'image', 'video', 'audio'] as const;
-export type FieldType = (typeof fieldTypes)[number];
-export interface Field {
-  id: number;
-  type: FieldType;
-  title: string;
-  order: number;
-  value: string[];
-}
-export interface FieldGroup {
-  id: number;
-  name: string;
-  order: number;
-  collapsed: boolean;
-  fields: Field[];
-}
 export interface Card {
   id: number;
   publicId?: string;
   project: number;
   name: string;
   parent: number | null;
-  kind?: 'record' | 'folder';
-  folder?: number | null;
   coordinates: { x: number; y: number };
   size?: { width: number; height: number };
   autoHeight?: boolean;
   version: number;
-  content: FieldGroup[];
   document?: MemoDocument;
   pinned?: boolean;
   deletedAt?: string | null;
@@ -83,12 +64,9 @@ export type BoardMark = NewBoardMark & { id: number };
 export type BoardClipboard = { cardId: number } | { mark: NewBoardMark };
 export interface GuestProjectSnapshot {
   name: string;
-  cards: Pick<
-    Card,
-    'id' | 'name' | 'kind' | 'folder' | 'coordinates' | 'size' | 'autoHeight' | 'document'
-  >[];
+  cards: Pick<Card, 'id' | 'name' | 'coordinates' | 'size' | 'autoHeight' | 'document'>[];
   links: Pick<CardLink, 'source' | 'target' | 'label'>[];
-  marks: (BoardMark & { folder: number | null })[];
+  marks: BoardMark[];
 }
 export interface BoardMarkUpdate {
   at?: Card['coordinates'];
@@ -100,26 +78,7 @@ export interface BoardSelection {
   cards: number[];
   marks: number[];
 }
-export type BoardMove = { destination: number } | { offset: Card['coordinates'] };
-export interface Folder {
-  id: number;
-  publicId: string;
-  name: string;
-  folder: number | null;
-}
-
-export function folderTrail(folders: Folder[], id: number | null): Folder[] {
-  const trail: Folder[] = [];
-  const seen = new Set<number>();
-  while (id !== null && !seen.has(id)) {
-    const folder = folders.find((item) => item.id === id);
-    if (!folder) break;
-    seen.add(id);
-    trail.push(folder);
-    id = folder.folder;
-  }
-  return trail.reverse();
-}
+export type BoardMove = { offset: Card['coordinates'] };
 export interface CardLink {
   source: number;
   target: number;
@@ -143,15 +102,6 @@ export interface LinkPreview {
   image: string;
   link: string;
 }
-export const labels: Record<FieldType, string> = {
-  textarea: 'Текст',
-  url: 'Ссылка',
-  date: 'Дата',
-  image: 'Изображение',
-  video: 'Видео',
-  audio: 'Аудио',
-};
-
 export function moveItem<T>(values: T[], index: number, offset: number): T[] {
   const destination = index + offset;
   if (destination < 0 || destination >= values.length) return values;

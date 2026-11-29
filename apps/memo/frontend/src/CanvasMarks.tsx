@@ -117,7 +117,7 @@ function moveMark(
   return { ...mark, at: shift(mark.at), end: shift(mark.end) };
 }
 
-export function useCanvasMarks(project: number, folder: number | null) {
+export function useCanvasMarks(project: number) {
   const api = useWorkspaceClient();
   const [items, setItems] = useState<BoardMark[]>([]);
   const [tool, setTool] = useState<(typeof markTools)[number]['kind'] | null>(null);
@@ -143,7 +143,7 @@ export function useCanvasMarks(project: number, folder: number | null) {
     const controller = new AbortController();
     setLoading(true);
     void api
-      .marks(project, folder, controller.signal)
+      .marks(project, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) setItems(result);
       })
@@ -154,7 +154,7 @@ export function useCanvasMarks(project: number, folder: number | null) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [project, folder, revision]);
+  }, [project, revision]);
 
   const cancel = () => {
     if (blocked.current) return;
@@ -197,7 +197,7 @@ export function useCanvasMarks(project: number, folder: number | null) {
   const store = (mark: NewBoardMark) => {
     const requestId = crypto.randomUUID();
     return run(async () => {
-      replace(await api.createMark(project, folder, mark, requestId));
+      replace(await api.createMark(project, mark, requestId));
       setDraft(null);
     });
   };
@@ -301,12 +301,12 @@ export function useCanvasMarks(project: number, folder: number | null) {
   };
   return {
     items,
-    applyMoved(saved: BoardMark[], intoFolder: boolean) {
+    applyMoved(saved: BoardMark[]) {
       const byId = new Map(saved.map((item) => [item.id, item]));
       setItems((current) =>
-        current.flatMap((item) => {
+        current.map((item) => {
           const changed = byId.get(item.id);
-          return changed ? (intoFolder ? [] : [changed]) : [item];
+          return changed ?? item;
         }),
       );
     },

@@ -26,14 +26,12 @@ import {
   removeLocal,
   writeLocal,
 } from './storage';
-import { folderTrail } from './types';
 import type {
   BoardSelection,
   BoardClipboard,
   BoardMove,
   Card,
   CardLink,
-  Folder,
   GuestProjectSnapshot,
   ImportedGuestProject,
   Project,
@@ -74,8 +72,6 @@ const guestIdentity: User = { id: guestUserId, email: '' };
 type PendingTransfer = { account: User; snapshot: GuestProjectSnapshot; requestId: string };
 type WorkspaceBoard = {
   project: Project;
-  folders: Folder[];
-  folder: number | null;
   linked?: { route: RecordRoute; card: Card };
 };
 type PreparedWorkspace = {
@@ -93,30 +89,21 @@ const startingProject = (projects: Project[]) =>
   projects.find((item) => !item.inbox) ?? projects[0];
 const reasonText = (reason: unknown) =>
   reason instanceof Error ? reason.message : 'Не удалось выполнить действие.';
-const cameraKey = (user: number, project: number, folder: number | null) =>
-  `memo:${user}:camera:${project}${folder === null ? '' : `:${folder}`}`;
+const cameraKey = (user: number, project: number) => `memo:${user}:camera:${project}`;
 const loadKeyFor = (route: Route, query: string) => {
   const target =
     route.view === 'project' ? route.project : route.view === 'record' ? route.record : '';
-  const folder = route.view === 'project' ? (route.folder ?? '') : '';
-  return `${route.view}:${target}:${folder}:${route.view === 'search' ? query : ''}`;
+  return `${route.view}:${target}:${route.view === 'search' ? query : ''}`;
 };
 
 async function loadWorkspaceBoard(
   client: WorkspaceDataClient,
   projectRef: EntityRef,
-  folderRef?: EntityRef,
   signal?: AbortSignal,
 ): Promise<{ board: WorkspaceBoard; cards: Card[] }> {
-  const [project, folders] = await Promise.all([
-    client.project(projectRef, signal),
-    client.folders(projectRef, signal),
-  ]);
-  const target = folders.find((item) => item.id === folderRef || item.publicId === folderRef);
-  if (folderRef !== undefined && !target) throw new Error('Папка не найдена.');
-  const folder = target?.id ?? null;
-  const cards = await client.cards(project.id, folder, signal);
-  return { board: { project, folders, folder }, cards };
+  const project = await client.project(projectRef, signal);
+  const cards = await client.cards(project.id, signal);
+  return { board: { project }, cards };
 }
 
 function WorkspaceTitle({
@@ -256,7 +243,7 @@ function CardList({
                 {projects.find((project) => project.id === card.project)?.name ?? 'Проект'}
               </span>
               <h3>{card.name}</h3>
-              <p>{card.kind === 'folder' ? 'Папка' : summary || 'Пока без содержания'}</p>
+              <p>{summary || 'Пока без содержания'}</p>
             </button>
             <button
               className="text-button locate-button"
@@ -288,7 +275,6 @@ export function App() {
   const [transfer, setTransfer] = useState<PendingTransfer | null>(null);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [error, setError] = useState('');
-  const [moveError, setMoveError] = useState('');
   const [busy, setBusy] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsStatus, setProjectsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -358,26 +344,21 @@ export function App() {
   const visibleProjects = projects.filter((project) => !project.inbox);
   const sidebarProjects = visibleProjects.slice().sort((first, second) => first.id - second.id);
   const projectRef = route.view === 'project' ? route.project : undefined;
-  const folderRef = route.view === 'project' ? route.folder : undefined;
   const recordRoute = route.view === 'record' ? route : undefined;
   const workspaceView = route.view === 'project' || route.view === 'record';
   const loadKey = loadKeyFor(route, query);
   const currentBoard = workspaceView && loadedKey === loadKey ? workspace : null;
   const selected = currentBoard?.project.id;
-  const folder = currentBoard?.folder ?? null;
   const active = projects.find((project) => project.id === selected) ?? currentBoard?.project;
   const canInvite = !guestMode && active && !active.inbox;
-  const presence = useBoardPresence(canInvite ? active.id : null, folder);
+  const presence = useBoardPresence(canInvite ? active.id : null);
   useEffect(() => {
     if (viewMode !== 'board') presence.pointer.current = null;
   }, [viewMode, presence.pointer]);
-  const trail = currentBoard ? folderTrail(currentBoard.folders, folder) : [];
-  const activeFolder = trail.at(-1);
   const boardRoute: Route | null = currentBoard
     ? {
         view: 'project',
         project: currentBoard.project.publicId ?? currentBoard.project.id,
-        folder: activeFolder?.publicId,
       }
     : null;
   const currentUrl = urlFor(route.view === 'project' && boardRoute ? boardRoute : route);
@@ -453,7 +434,7 @@ export function App() {
     setShortcutsOpen(false);
     pendingRecord.current = null;
     pendingPaste.current = null;
-  }, [route.view, projectRef, folderRef, recordRoute]);
+  }, [route.view, projectRef, recordRoute]);
   useEffect(() => {
     const prepared = preparedWorkspace.current;
     if (
@@ -476,17 +457,11 @@ export function App() {
         const load = async () => {
           const signal = controller.signal;
           let card = recordRoute ? await workspaceApi.card(recordRoute.record, signal) : null;
-          if (card?.kind === 'folder') throw new Error('Запись недоступна.');
           const openLink = recordRoute && openedLink.current !== recordRoute;
           if (card && openLink) card = await workspaceApi.visit(card.id, signal);
           const projectRefForBoard = card?.project ?? projectRef;
           if (projectRefForBoard !== undefined) {
-            const result = await loadWorkspaceBoard(
-              workspaceApi,
-              projectRefForBoard,
-              card?.folder ?? folderRef,
-              signal,
-            );
+            const result = await loadWorkspaceBoard(workspaceApi, projectRefForBoard, signal);
             if (!signal.aborted) {
               setWorkspace({
                 ...result.board,
@@ -528,7 +503,7 @@ export function App() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [user, route.view, projectRef, folderRef, recordRoute, query, revision]);
+  }, [user, route.view, projectRef, recordRoute, query, revision]);
   useEffect(() => {
     const linked = currentBoard?.linked;
     if (!linked || linked.route !== recordRoute || openedLink.current === recordRoute || editing)
@@ -551,7 +526,6 @@ export function App() {
       setRoute(currentRoute());
       setDrawingTool(null);
       setFocus(null);
-      setMoveError('');
     };
     window.addEventListener('popstate', update);
     return () => window.removeEventListener('popstate', update);
@@ -564,7 +538,6 @@ export function App() {
     setDrawingTool(null);
     setFocus(focus === null ? null : { id: focus, center: true });
     setError('');
-    setMoveError('');
   };
   const perform = async <T,>(work: () => Promise<T>) => {
     setBusy(true);
@@ -598,23 +571,9 @@ export function App() {
     const renamed = await workspaceApi.saveCard({ ...card, name }, crypto.randomUUID());
     replaceCard(renamed);
     setEditing((current) => (current?.id === renamed.id ? renamed : current));
-    if (renamed.kind === 'folder')
-      setWorkspace(
-        (current) =>
-          current && {
-            ...current,
-            folders: current.folders.map((item) =>
-              item.id === renamed.id ? { ...item, name: renamed.name } : item,
-            ),
-          },
-      );
     return renamed;
   };
-  const renameTitle = async (project: Project, currentFolder: Folder | undefined, name: string) => {
-    if (currentFolder) {
-      await renameCard(currentFolder.id, name);
-      return;
-    }
+  const renameTitle = async (project: Project, name: string) => {
     const renamed = await workspaceApi.renameProject(project.id, name);
     setProjects((items) =>
       items.map((item) => (item.id === renamed.id ? { ...item, ...renamed } : item)),
@@ -643,20 +602,11 @@ export function App() {
       {
         view: 'project',
         project: project?.publicId ?? card.project,
-        folder: card.folder ?? undefined,
       },
       card.id,
     );
   };
-  const enterFolder = (id: EntityRef, projectId: number) => {
-    setViewMode('board');
-    const project = projects.find((item) => item.id === projectId);
-    navigate({ view: 'project', project: project?.publicId ?? projectId, folder: id });
-  };
-  const openFromList = (card: Card) => {
-    if (card.kind === 'folder') enterFolder(card.publicId ?? card.id, card.project);
-    else openId(card.id);
-  };
+  const openFromList = (card: Card) => openId(card.id);
   const finishAuth = (signedIn: User, prepared?: PreparedWorkspace) => {
     const next = prepared?.route ?? entryRoute.current;
     const key = prepared ? loadKeyFor(next, query) : '';
@@ -681,7 +631,6 @@ export function App() {
     setSearchOpen(next.view === 'search');
     setDeletedItem(null);
     setError('');
-    setMoveError('');
     setNotice(prepared?.keepGuestView ? 'Полотно сохранено в аккаунте.' : '');
     if (createProjectAfterAuth.current) {
       createProjectAfterAuth.current = false;
@@ -697,22 +646,19 @@ export function App() {
     options: { imported?: ImportedGuestProject; projects?: Project[] },
   ) => {
     const imported = options.imported;
-    const importedFolder = imported && folder !== null ? imported.cardIds?.[folder] : undefined;
     const projectRef = project.publicId ?? project.id;
     const [result, items, edges] = await Promise.all([
-      loadWorkspaceBoard(api, projectRef, importedFolder),
+      loadWorkspaceBoard(api, projectRef),
       options.projects ?? api.projects(),
       api.links(),
     ]);
     if (imported) {
-      const camera = readLocal(cameraKey(guestUserId, guestProjectId, folder));
-      if (camera !== null)
-        writeLocal(cameraKey(signedIn.id, project.id, result.board.folder), camera);
+      const camera = readLocal(cameraKey(guestUserId, guestProjectId));
+      if (camera !== null) writeLocal(cameraKey(signedIn.id, project.id), camera);
     }
-    const activeFolder = result.board.folders.find((item) => item.id === result.board.folder);
     const editingId = editing && imported?.cardIds?.[editing.id];
     finishAuth(signedIn, {
-      route: { view: 'project', project: projectRef, folder: activeFolder?.publicId },
+      route: { view: 'project', project: projectRef },
       ...result,
       projects: items,
       links: edges,
@@ -810,7 +756,6 @@ export function App() {
       setBoardClipboard(null);
       setDeletedItem(null);
       setNotice('');
-      setMoveError('');
       setEditing(null);
     });
   const createProject = async (name: string) => {
@@ -908,9 +853,6 @@ export function App() {
       const created = await workspaceApi.capture({
         ...operation,
         project: active.id,
-        folder: folder ?? undefined,
-        kind: 'record',
-        content: [],
       });
       if (pendingRecord.current === operation) pendingRecord.current = null;
       if (onBoard) setFocus({ id: created.id, center: false, editTitle: true });
@@ -922,7 +864,7 @@ export function App() {
     const operation = pendingPaste.current ?? { requestId: crypto.randomUUID(), coordinates };
     pendingPaste.current = operation;
     run(async () => {
-      await workspaceApi.copyCard(source, { ...operation, project: active.id, folder });
+      await workspaceApi.copyCard(source, { ...operation, project: active.id });
       if (pendingPaste.current === operation) pendingPaste.current = null;
       refresh();
     });
@@ -994,7 +936,6 @@ export function App() {
       const withText = await workspaceApi.capture({
         requestId: crypto.randomUUID(),
         project: parent.project,
-        folder: parent.folder ?? undefined,
         parent: parent.id,
         coordinates: childPosition(cards, parent),
         name: 'Новая запись',
@@ -1011,29 +952,15 @@ export function App() {
   const moveSelection = (moving: Card[], marks: number[], motion: BoardMove) =>
     perform(async () => {
       if (selected === undefined) return [];
-      const saved = await workspaceApi.moveSelection(selected, folder, moving, marks, motion);
+      const saved = await workspaceApi.moveSelection(selected, moving, marks, motion);
       const byId = new Map(saved.cards.map((card) => [card.id, card]));
-      if ('destination' in motion) {
-        setCards((items) => items.filter((item) => !byId.has(item.id)));
-        setFocus(null);
-        setDeletedItem(null);
-        setNotice('Выбранные элементы перемещены в папку.');
-        if (moving.some((card) => card.kind === 'folder')) refresh();
-      } else {
-        setCards((items) => items.map((card) => byId.get(card.id) ?? card));
-      }
+      setCards((items) => items.map((card) => byId.get(card.id) ?? card));
       return saved.marks;
     });
   const removeSelection = (selection: BoardSelection, requestId: string) =>
     perform(async () => {
       if (selected === undefined) return;
-      await workspaceApi.trashSelection(
-        selected,
-        folder,
-        selection.cards,
-        selection.marks,
-        requestId,
-      );
+      await workspaceApi.trashSelection(selected, selection.cards, selection.marks, requestId);
       setCards((items) => items.filter((item) => !selection.cards.includes(item.id)));
       setFocus(null);
       setDeletedItem(null);
@@ -1066,9 +993,7 @@ export function App() {
     perform(async () => {
       await workspaceApi.deleteCard(card.id);
       setDeletedItem({ id: card.id, type: 'card' });
-      setNotice(
-        card.kind === 'folder' ? 'Папка перемещена в корзину.' : 'Запись перемещена в корзину.',
-      );
+      setNotice('Запись перемещена в корзину.');
       refresh();
     });
   const requestDelete = (target: NonNullable<typeof confirmDelete>) => {
@@ -1120,13 +1045,8 @@ export function App() {
 
   if (!user) return <main className="loading-screen">Загружаем пространство…</main>;
 
-  const toasts = (error || moveError || notice) && (
+  const toasts = (error || notice) && (
     <div className="memo-toast-stack">
-      {moveError && (
-        <Toast key={`move:${moveError}`} kind="error" onDismiss={() => setMoveError('')}>
-          {moveError}
-        </Toast>
-      )}
       {error && (
         <Toast
           key={error}
@@ -1242,7 +1162,7 @@ export function App() {
                   <ProjectNameEditor
                     key={project.id}
                     name={project.name}
-                    save={(name) => renameTitle(project, undefined, name)}
+                    save={(name) => renameTitle(project, name)}
                     finish={finishProjectNameEdit}
                   />
                 ) : (
@@ -1345,38 +1265,12 @@ export function App() {
           <header className="workspace-header">
             <div className="workspace-header-main">
               <div className="workspace-heading" inert={searchOpen && !guestMode}>
-                {folder !== null && active && (
-                  <nav className="board-breadcrumbs" aria-label="Путь к папке">
-                    <button
-                      title={active.name}
-                      onClick={() =>
-                        navigate({ view: 'project', project: active.publicId ?? active.id })
-                      }
-                    >
-                      {active.name}
-                    </button>
-                    <span aria-hidden="true">/</span>
-                    {trail
-                      .filter((item) => item.id !== folder)
-                      .map((item) => (
-                        <span key={item.id}>
-                          <button
-                            title={item.name}
-                            onClick={() => enterFolder(item.publicId, active.id)}
-                          >
-                            {item.name}
-                          </button>
-                          <span aria-hidden="true">/</span>
-                        </span>
-                      ))}
-                  </nav>
-                )}
-                {active && (activeFolder || (folder === null && active.access !== 'editor')) ? (
+                {active && active.access !== 'editor' ? (
                   <WorkspaceTitle
-                    key={activeFolder ? `folder-${activeFolder.id}` : `project-${active.id}`}
-                    name={activeFolder?.name ?? active.name}
-                    label={activeFolder ? 'Название папки' : 'Название проекта'}
-                    save={(name) => renameTitle(active, activeFolder, name)}
+                    key={active.id}
+                    name={active.name}
+                    label="Название проекта"
+                    save={(name) => renameTitle(active, name)}
                   />
                 ) : (
                   <h1>{active?.name ?? names[route.view]}</h1>
@@ -1525,16 +1419,14 @@ export function App() {
           ) : workspaceView ? (
             viewMode === 'board' ? (
               <Board
-                key={`${user.id}:${selected}:${folder ?? 'root'}`}
+                key={`${user.id}:${selected}`}
                 cards={cards}
                 links={links}
                 projectId={selected ?? 0}
-                folderId={folder}
                 presence={canInvite ? presence : null}
                 drawingTool={drawingTool}
                 reportDrawingTool={setActiveDrawingTool}
                 consumeDrawingTool={() => setDrawingTool(null)}
-                setMoveError={setMoveError}
                 locate={locate}
                 busy={busy || inviteProject !== null}
                 keyboardDisabled={
@@ -1545,7 +1437,7 @@ export function App() {
                   sidebarMenu !== null ||
                   projectNameEdit !== null
                 }
-                storageKey={cameraKey(user.id, selected ?? 0, folder)}
+                storageKey={cameraKey(user.id, selected ?? 0)}
                 focus={focus}
                 consumeTitleFocus={(opened) =>
                   setFocus((current) => (current === opened ? null : current))
@@ -1565,7 +1457,6 @@ export function App() {
                 pasteCard={pasteCard}
                 createRecord={createRecord}
                 open={(card, edit) => openId(card.id, edit)}
-                enter={(card) => enterFolder(card.publicId ?? card.id, card.project)}
                 rename={renameCard}
                 moveSelection={moveSelection}
                 removeSelection={removeSelection}
@@ -1638,9 +1529,7 @@ export function App() {
               {trash.cards.map((card) => (
                 <article className="trash-row" key={`c:${card.id}`}>
                   <div>
-                    <span className="record-project">
-                      {card.kind === 'folder' ? 'ПАПКА' : 'ЗАПИСЬ'}
-                    </span>
+                    <span className="record-project">ЗАПИСЬ</span>
                     <h2>{card.name}</h2>
                     <p>{excerpt(card).slice(0, 180)}</p>
                   </div>
@@ -1649,7 +1538,7 @@ export function App() {
                     disabled={busy}
                     onClick={() => restore(card.id, 'card')}
                   >
-                    {card.kind === 'folder' ? 'Восстановить папку' : 'Восстановить запись'}
+                    Восстановить запись
                   </button>
                 </article>
               ))}
@@ -1775,11 +1664,7 @@ export function App() {
                 if (recordRoute && recordRoute.record === card.publicId && boardRoute)
                   navigate(boardRoute);
                 setDeletedItem({ id: card.id, type: 'card' });
-                setNotice(
-                  card.kind === 'folder'
-                    ? 'Папка перемещена в корзину.'
-                    : 'Запись перемещена в корзину.',
-                );
+                setNotice('Запись перемещена в корзину.');
                 refresh();
               }}
               copied={(card) => {

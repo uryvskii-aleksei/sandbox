@@ -149,20 +149,21 @@ test(
     const memberMedia = await upload(existing);
     const mediaRoute = (url) => url.slice(new URL(base).pathname.length);
     await existing(mediaRoute(ownerMedia.url), 'GET', undefined, 404);
-    const content = (url) => [
-      { id: -1, name: 'Медиа', fields: [{ id: -1, type: 'image', value: [url] }] },
-    ];
+    const document = (src) => ({
+      type: 'doc',
+      content: [{ type: 'memoMedia', attrs: { kind: 'image', src, title: '' } }],
+    });
     const unchanged = await existing('/cards/' + card.id);
     await existing(
       '/cards/' + card.id,
       'PUT',
-      { ...unchanged, content: content(ownerMedia.url) },
+      { ...unchanged, document: document(ownerMedia.url) },
       422,
     );
-    await owner('/cards/' + card.id, 'PUT', { ...unchanged, content: content(ownerMedia.url) });
+    await owner('/cards/' + card.id, 'PUT', { ...unchanged, document: document(ownerMedia.url) });
     assert.deepEqual(await existing(mediaRoute(ownerMedia.url)), png);
     const note = await existing(route + '/cards', 'POST', { name: 'Запись участника' }, 201);
-    await existing('/cards/' + note.id, 'PUT', { ...note, content: content(memberMedia.url) });
+    await existing('/cards/' + note.id, 'PUT', { ...note, document: document(memberMedia.url) });
     assert.deepEqual(await owner(mediaRoute(memberMedia.url)), png);
     assert.equal((await owner(route + '/export')).media.length, 2);
 
@@ -176,12 +177,6 @@ test(
     assert.equal(joined.needsPassword, true);
     assert.equal((await fresh(route)).access, 'editor');
 
-    const folder = await owner(
-      '/capture',
-      'POST',
-      { project: project.id, kind: 'folder', name: 'Другое полотно' },
-      201,
-    );
     const visitorId = randomUUID();
     const ownerId = randomUUID();
     const memberId = randomUUID();
@@ -194,10 +189,7 @@ test(
     assert.deepEqual(await owner(route + '/cursors', 'POST', observer), [
       { id: memberId, user: registered.user.id, name: existingEmail.split('@')[0], point: cursor },
     ]);
-    assert.deepEqual(
-      await owner(route + '/cursors', 'POST', { ...observer, folder: folder.id }),
-      [],
-    );
+    await owner(route + '/cursors', 'POST', { ...observer, folder: 1 }, 422);
     await visitor(route + '/cursors', 'POST', { clientId: visitorId, cursor }, 401);
     await existing(
       `/projects/${privateProject.id}/cursors`,
@@ -218,18 +210,15 @@ test(
     await existing(route + '/cursors', 'POST', {
       clientId: memberId,
       presence: true,
-      folder: folder.id,
       cursor: null,
     });
     assert.deepEqual(await owner(route + '/cursors', 'POST', presence), [idleMember]);
     await existing(route + '/cursors', 'POST', {
       clientId: memberId,
       presence: true,
-      folder: folder.id,
       cursor,
     });
-    assert.deepEqual(await owner(route + '/cursors', 'POST', presence), [idleMember]);
-    assert.deepEqual(await owner(route + '/cursors', 'POST', { ...presence, folder: folder.id }), [
+    assert.deepEqual(await owner(route + '/cursors', 'POST', presence), [
       { ...idleMember, point: cursor },
     ]);
     await existing(route + '/cursors', 'POST', { clientId: memberId, cursor: null });
@@ -281,16 +270,13 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
     cards: [
       {
         id: 9,
-        kind: 'folder',
-        name: 'Папка',
+        name: 'Начало',
         coordinates: { x: 50, y: 60 },
         size: { width: 280, height: 70 },
       },
       {
         id: 2,
-        kind: 'record',
         name: 'Первое\nНазвание',
-        folder: 9,
         coordinates: { x: 71, y: 32 },
         size: { width: 230, height: 75 },
         autoHeight: false,
@@ -301,9 +287,7 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
       },
     ],
     links: [{ source: 9, target: 2, label: 'Тема' }],
-    marks: [
-      { kind: 'circle', at: { x: 1, y: 2 }, end: { x: 31, y: 32 }, text: 'Фигура', folder: 9 },
-    ],
+    marks: [{ kind: 'circle', at: { x: 1, y: 2 }, end: { x: 31, y: 32 }, text: 'Фигура' }],
   };
   await guest('/session');
   await guest('/projects/import-guest', 'POST', payload, 401);
@@ -321,28 +305,25 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
   assert.equal((await owner('/projects')).filter(({ name }) => name === payload.name).length, 1);
   assert.deepEqual(await outsider('/projects'), []);
   await outsider('/projects/' + imported.publicId, 'GET', undefined, 404);
-  const folders = await owner('/projects/' + imported.id + '/folders');
-  const savedFolder = folders.find(({ name }) => name === 'Папка');
-  assert(savedFolder?.publicId);
-  const entries = await owner('/projects/' + imported.id + '/cards?folder=' + savedFolder.id);
-  assert.equal(imported.cardIds[payload.cards[0].id], savedFolder.id);
-  assert.equal(imported.cardIds[payload.cards[1].id], entries[0].id);
-  assert.equal(entries[0].name, payload.cards[1].name);
-  assert.equal(entries[0].parent, savedFolder.id);
-  assert.equal(entries[0].autoHeight, false);
-  assert.deepEqual(entries[0].size, payload.cards[1].size);
-  assert.deepEqual(entries[0].document, payload.cards[1].document);
-  const links = await owner('/links');
+  const board = '/projects/' + imported.id;
+  const entries = await owner(board + '/cards');
+  assert.equal(entries.length, 2);
+  const source = entries.find(({ id }) => id === imported.cardIds[9]);
+  const target = entries.find(({ id }) => id === imported.cardIds[2]);
+  assert.equal(source.name, payload.cards[0].name);
+  assert.equal(target.name, payload.cards[1].name);
+  assert.equal(target.parent, source.id);
+  assert.equal(target.autoHeight, false);
+  assert.deepEqual(target.size, payload.cards[1].size);
+  assert.deepEqual(target.document, payload.cards[1].document);
   assert(
-    links.some(
-      ({ source, target, label }) =>
-        source === savedFolder.id && target === entries[0].id && label === 'Тема',
+    (await owner('/links')).some(
+      (link) => link.source === source.id && link.target === target.id && link.label === 'Тема',
     ),
   );
-  const marks = await owner('/projects/' + imported.id + '/marks?folder=' + savedFolder.id);
   assert.deepEqual(
-    marks.map(({ id, ...mark }) => mark),
-    [Object.fromEntries(Object.entries(payload.marks[0]).filter(([key]) => key !== 'folder'))],
+    (await owner(board + '/marks')).map(({ id, ...mark }) => mark),
+    payload.marks,
   );
 
   const bad = {
@@ -407,211 +388,95 @@ test('projects are ordered by saved edits and retries create one project', async
   assert.deepEqual(await order(), [first.id, second.id]);
 });
 
-test('folders scope nested boards without changing the directed graph or old records', async () => {
+test('folder and legacy data writes are rejected while copying records preserves documents', async () => {
   const owner = client();
-  const outsider = client();
-  for (const signIn of [owner, outsider]) {
-    await signIn('/session');
-    await signIn('/auth/register', 'POST', {
-      email: `folders-${randomUUID()}@example.test`,
-      password: 'Synthetic-password-2026',
-    });
-  }
-  const project = await owner('/projects', 'POST', { name: 'Схема с папками' }, 201);
-  const other = await owner('/projects', 'POST', { name: 'Другое полотно' }, 201);
-  const cards = `/projects/${project.id}/cards`;
-  const capture = (body, expected = 201) =>
-    owner('/capture', 'POST', { project: project.id, requestId: randomUUID(), ...body }, expected);
-  const record = await owner(cards, 'POST', { name: 'Существующая запись' }, 201);
-  assert.equal(record.kind, 'record');
-  assert.equal(record.folder, null);
-  const folder = await capture({ kind: 'folder', name: 'Команда' });
-  const nested = await capture({ kind: 'folder', name: 'Ретро', folder: folder.id });
-  const note = await capture({ name: 'План встречи', text: 'Сверить решения', folder: nested.id });
-  const publicIds = [project, other, record, folder, nested, note].map((item) => item.publicId);
-  for (const id of publicIds) assert.match(id, /^m[a-f0-9]{32}$/);
-  assert.equal(new Set(publicIds).size, publicIds.length);
-  assert.deepEqual(
-    await owner(`/projects/${project.publicId}`),
-    await owner(`/projects/${project.id}`),
-  );
-  assert.deepEqual(await owner(`/cards/${note.publicId}`), await owner(`/cards/${note.id}`));
-  const folders = await owner(`/projects/${project.publicId}/folders`);
-  assert.equal(folders.find(({ id }) => id === nested.id).publicId, nested.publicId);
-  await outsider(`/projects/${project.publicId}`, 'GET', undefined, 404);
-  await outsider(`/cards/${note.publicId}`, 'GET', undefined, 404);
-  await capture({ name: 'Не папка', folder: record.id }, 422);
-  await capture({ name: 'Папка другого проекта', folder: folder.id, project: other.id }, 422);
-  await outsider(cards + `?folder=${folder.id}`, 'GET', undefined, 404);
-  await outsider(`/projects/${project.id}/folders`, 'GET', undefined, 404);
-  await outsider('/capture', 'POST', { name: 'Чужая папка', folder: folder.id }, 404);
-  const ids = async (scope) => (await owner(cards + '?folder=' + scope)).map((item) => item.id);
-  assert.deepEqual(await ids('root'), [record.id, folder.id]);
-  assert.deepEqual(await ids(folder.id), [nested.id]);
-  assert.deepEqual(await ids(nested.id), [note.id]);
-  await owner('/links', 'PUT', { source: folder.id, target: nested.id });
-  await owner('/links', 'PUT', { source: nested.id, target: record.id, label: 'Решение' });
-  await owner('/links', 'PUT', { source: record.id, target: folder.id }, 422);
-  const move = async (id, folder, expected = 200) => {
-    const current = await owner(`/cards/${id}`);
-    return owner(
-      `/cards/${id}/move`,
-      'POST',
-      { project: project.id, folder, version: current.version },
-      expected,
-    );
-  };
-  await move(folder.id, nested.id, 422);
-  await move(record.id, folder.id);
-  assert.equal((await owner(`/cards/${record.publicId}`)).folder, folder.id);
-  assert.deepEqual(await ids('root'), [folder.id]);
-  assert.deepEqual(await ids(folder.id), [record.id, nested.id]);
-  assert.equal((await owner('/links')).find((link) => link.target === record.id).label, 'Решение');
-  await owner(`/cards/${folder.id}`, 'DELETE', undefined, 409);
-  const exported = await owner(`/projects/${project.id}/export`);
-  assert.equal(exported.cards.find((item) => item.id === note.id).folder, nested.id);
-  assert.equal(exported.cards.find((item) => item.id === nested.id).kind, 'folder');
-  assert.equal((await owner('/search?q=Сверить')).cards[0].id, note.id);
-  await owner(`/cards/${note.id}`, 'DELETE', undefined, 200);
-  await owner(`/cards/${note.publicId}`, 'GET', undefined, 404);
-  await owner(`/cards/${nested.id}`, 'DELETE', undefined, 200);
-  await owner(`/cards/${note.id}/restore`, 'POST', {}, 404);
-  await owner(`/cards/${nested.id}/restore`, 'POST', {});
-  await owner(`/cards/${note.id}/restore`, 'POST', {});
-  assert.deepEqual(await ids(nested.id), [note.id]);
-  await owner(
-    `/projects/${project.id}/marks`,
-    'POST',
-    {
-      folder: nested.id,
-      kind: 'label',
-      at: { x: 15, y: 20 },
-      text: 'Проверка разметки',
-      scale: 2,
-    },
-    201,
-  );
-  const destination = {
-    project: other.id,
-    folder: null,
-    coordinates: { x: 88, y: 150 },
-    requestId: randomUUID(),
-  };
-  const copyRoute = `/cards/${folder.id}/copy`;
-  await outsider(copyRoute, 'POST', destination, 404);
-  await owner(copyRoute, 'POST', { ...destination, folder: nested.id }, 422);
-  const copied = await owner(copyRoute, 'POST', destination, 201);
-  assert.deepEqual(await owner(copyRoute, 'POST', destination, 201), copied);
-  assert.equal(copied.name, folder.name);
-  assert.notEqual(copied.publicId, folder.publicId);
-  assert.deepEqual(copied.coordinates, destination.coordinates);
-  assert.deepEqual(copied.size, folder.size);
-  const board = `/projects/${other.id}`;
-  assert.deepEqual(
-    (await owner(board + '/cards?folder=root')).map(({ id }) => id),
-    [copied.id],
-  );
-  const subfolder = (await owner(board + '/folders')).find(({ folder }) => folder === copied.id);
-  const [copiedNote] = await owner(board + '/cards?folder=' + subfolder.id);
-  assert.notEqual(copiedNote.publicId, note.publicId);
-  assert.equal(copiedNote.name, note.name);
-  assert.notEqual(copiedNote.content[0].fields[0].id, note.content[0].fields[0].id);
-  assert.deepEqual(copiedNote.content[0].fields[0].value, ['Сверить решения']);
-  const [copiedLabel] = await owner(board + '/marks?folder=' + subfolder.id);
-  assert.equal(copiedLabel.text, 'Проверка разметки');
-  assert.equal(copiedLabel.scale, 2);
-  const copiedLinks = (await owner('/links')).filter(
-    ({ sourceProject }) => sourceProject === other.id,
-  );
-  assert.equal(copiedLinks.length, 2);
-  assert.equal(copiedLinks.find(({ label }) => label === 'Решение').source, subfolder.id);
+  await owner('/session');
+  await owner('/auth/register', 'POST', {
+    email: `structure-${randomUUID()}@example.test`,
+    password: 'Synthetic-board-2026',
+  });
+  const project = await owner('/projects', 'POST', { name: 'Доска' }, 201);
+  const board = '/projects/' + project.id;
+  const capture = (data, status = 201) =>
+    owner('/capture', 'POST', { project: project.id, ...data }, status);
+  const record = await capture({ name: 'Запись', text: 'Первая строка\nВторая строка' });
+  assert.equal(record.document.content[0].type, 'memoSection');
+  assert.equal(record.document.content[0].content[0].content[1].type, 'hardBreak');
+  await capture({ name: 'Папка', kind: 'folder' }, 422);
+  await capture({ name: 'В папке', folder: record.id }, 422);
+  await capture({ name: 'Старая запись', content: [{ name: 'Архив' }] }, 422);
+  await owner(board + '/folders', 'GET', undefined, 404);
+  await owner(board + '/cards?folder=' + record.id, 'GET', undefined, 422);
+  await owner(board + '/cards', 'POST', { name: 'Папка', kind: 'folder' }, 422);
+  await owner('/cards/' + record.id, 'PUT', { ...record, content: [{ name: 'Архив' }] }, 422);
+  const coordinates = { x: 350, y: 350 };
+  const copy = { requestId: randomUUID(), project: project.id, coordinates };
+  const route = '/cards/' + record.id + '/copy';
+  await owner(route, 'POST', { ...copy, folder: record.id }, 422);
+  const copied = await owner(route, 'POST', copy, 201);
+  assert.notEqual(copied.id, record.id);
+  assert.deepEqual(copied.document, record.document);
+  assert.deepEqual(copied.coordinates, coordinates);
+  assert.deepEqual(await owner(route, 'POST', copy, 201), copied);
+  assert.equal((await owner(board + '/cards')).length, 2);
 });
 
-test('moving a selection preserves its layout and rejects splitting a connected group', async () => {
+test('moving cards and marks preserves their arrangement and rejects obsolete folder destinations', async () => {
   const owner = client();
   const outsider = client();
-  for (const signIn of [owner, outsider]) {
-    await signIn('/session');
-    await signIn('/auth/register', 'POST', {
-      email: `group-move-${randomUUID()}@example.test`,
-      password: 'Synthetic-password-2026',
+  for (const account of [owner, outsider]) {
+    await account('/session');
+    await account('/auth/register', 'POST', {
+      email: `move-${randomUUID()}@example.test`,
+      password: 'Synthetic-move-2026',
     });
   }
-  const project = await owner('/projects', 'POST', { name: 'Группы на полотне' }, 201);
-  const board = `/projects/${project.id}`;
-  const capture = (name, kind, x, y) =>
-    owner('/capture', 'POST', { project: project.id, name, kind, coordinates: { x, y } }, 201);
-  const a = await capture('Исходная', 'record', 30, 80);
-  const b = await capture('Средняя', 'record', 300, 160);
-  const c = await capture('Конечная', 'record', 600, 280);
-  const folder = await capture('Папка', 'folder', 900, 20);
-  const label = await owner(
-    board + '/marks',
+  const project = await owner('/projects', 'POST', { name: 'Полотно' }, 201);
+  const board = '/projects/' + project.id;
+  const a = await owner(
+    board + '/cards',
     'POST',
-    {
-      kind: 'label',
-      at: { x: 180, y: 50 },
-      text: 'Разметка',
-    },
+    { name: 'Первая', coordinates: { x: 30, y: 80 } },
+    201,
+  );
+  const b = await owner(
+    board + '/cards',
+    'POST',
+    { name: 'Вторая', coordinates: { x: 300, y: 160 } },
     201,
   );
   await owner('/links', 'PUT', { source: a.id, target: b.id });
-  await owner('/links', 'PUT', { source: b.id, target: c.id });
-  const original = await owner(board + '/cards?folder=root');
-  const selected = original
-    .filter(({ kind }) => kind === 'record')
-    .map(({ id, version }) => ({ id, version }));
-  const move = {
-    folder: null,
-    destination: folder.id,
-    cards: selected,
-    marks: [label.id],
-    requestId: randomUUID(),
-  };
-  await owner(board + '/move-selection', 'POST', { ...move, cards: selected.slice(0, 2) }, 409);
-  await owner(
-    `/cards/${a.id}/move`,
+  const cards = await owner(board + '/cards');
+  const mark = await owner(
+    board + '/marks',
     'POST',
-    { project: project.id, folder: folder.id, version: a.version },
-    409,
+    { kind: 'line', at: { x: 15, y: 20 }, end: { x: 50, y: 30 } },
+    201,
   );
+  const move = {
+    requestId: randomUUID(),
+    cards: cards.map(({ id, version }) => ({ id, version })),
+    marks: [mark.id],
+    offset: { x: -20, y: 60 },
+  };
   await outsider(board + '/move-selection', 'POST', move, 404);
-  assert.deepEqual(await owner(board + '/cards?folder=root'), original);
-  assert.deepEqual(await owner(board + '/marks?folder=root'), [label]);
+  await owner(board + '/move-selection', 'POST', { ...move, destination: a.id }, 422);
   const moved = await owner(board + '/move-selection', 'POST', move);
   assert.deepEqual(await owner(board + '/move-selection', 'POST', move), moved);
   assert.deepEqual(
-    (await owner(board + '/cards?folder=root')).map(({ id }) => id),
-    [folder.id],
-  );
-  assert.deepEqual(await owner(board + '/marks?folder=root'), []);
-  assert.deepEqual(await owner(board + `/marks?folder=${folder.id}`), moved.marks);
-  const [first, second, third] = moved.cards.map(({ coordinates }) => coordinates);
-  assert.deepEqual({ x: second.x - first.x, y: second.y - first.y }, { x: 270, y: 80 });
-  assert.deepEqual({ x: third.x - first.x, y: third.y - first.y }, { x: 570, y: 200 });
-  assert.deepEqual(
-    { x: moved.marks[0].at.x - first.x, y: moved.marks[0].at.y - first.y },
-    { x: 150, y: -30 },
-  );
-  assert.deepEqual(
-    (await owner('/links')).map(({ source, target }) => [source, target]),
+    moved.cards.map(({ coordinates }) => coordinates),
     [
-      [a.id, b.id],
-      [b.id, c.id],
+      { x: 10, y: 140 },
+      { x: 280, y: 220 },
     ],
   );
-  const offset = { x: 44, y: -25 };
-  const shifted = await owner(board + '/move-selection', 'POST', {
-    folder: folder.id,
-    offset,
-    cards: moved.cards.map(({ id, version }) => ({ id, version })),
-    marks: [label.id],
-    requestId: randomUUID(),
-  });
-  assert.deepEqual(shifted.cards[0].coordinates, { x: first.x + offset.x, y: first.y + offset.y });
+  assert.deepEqual(moved.marks[0].at, { x: -5, y: 80 });
+  assert.deepEqual(moved.marks[0].end, { x: 30, y: 90 });
+  assert.equal(moved.cards[1].parent, a.id);
+  await owner(board + '/move-selection', 'POST', { ...move, requestId: randomUUID() }, 409);
 });
 
-test('visual documents preserve archived fields and board marks persist independently by folder', async () => {
+test('visual documents and all types of board marks persist on the project canvas', async () => {
   const owner = client();
   const outsider = client();
   for (const signIn of [owner, outsider]) {
@@ -633,15 +498,6 @@ test('visual documents preserve archived fields and board marks persist independ
     },
     201,
   );
-  const folder = await owner(
-    '/capture',
-    'POST',
-    {
-      project: project.id,
-      kind: 'folder',
-    },
-    201,
-  );
   const route = `/cards/${card.id}`;
   const name = 'Визуальный маркер';
   const document = {
@@ -656,7 +512,7 @@ test('visual documents preserve archived fields and board marks persist independ
   };
   const edited = await owner(route, 'PUT', { ...card, document });
   assert.deepEqual(edited.document, document);
-  assert.deepEqual(edited.content, card.content);
+  assert.equal('content' in edited, false);
   assert.deepEqual(
     (await owner('/search?q=' + encodeURIComponent(name))).cards.map((item) => item.id),
     [card.id],
@@ -675,12 +531,7 @@ test('visual documents preserve archived fields and board marks persist independ
   const proposal = { kind: 'label', at, text: 'Хорошо', requestId: randomUUID() };
   const label = await owner(board + '/marks', 'POST', proposal, 201);
   assert.deepEqual(await owner(board + '/marks', 'POST', proposal, 201), label);
-  const line = await owner(
-    board + '/marks',
-    'POST',
-    { kind: 'line', at, end, folder: folder.id },
-    201,
-  );
+  const line = await owner(board + '/marks', 'POST', { kind: 'line', at, end }, 201);
   await outsider(board + '/marks', 'GET', undefined, 404);
   await outsider(`/marks/${line.id}`, 'PATCH', { at }, 404);
   const labelAt = { x: -44, y: 98 };
@@ -695,13 +546,9 @@ test('visual documents preserve archived fields and board marks persist independ
   await owner(`/marks/${line.id}`, 'PATCH', { text: 'Подпись линии' }, 422);
   assert.deepEqual(updatedLabel, { ...label, at: labelAt, text: 'Отлично', scale: 1.65 });
   assert.deepEqual(updatedLine, { ...line, end: newEnd });
-  assert.deepEqual(await owner(board + '/marks'), [updatedLabel]);
-  assert.deepEqual(await owner(board + `/marks?folder=${folder.id}`), [updatedLine]);
+  assert.deepEqual(await owner(board + '/marks'), [updatedLabel, updatedLine]);
   const exported = await owner(board + '/export');
-  assert.deepEqual(exported.marks, [
-    { ...updatedLabel, folder: null },
-    { ...updatedLine, folder: folder.id },
-  ]);
+  assert.deepEqual(exported.marks, [updatedLabel, updatedLine]);
   assert.deepEqual(exported.cards.find((item) => item.id === card.id).document, document);
   const sections = {
     type: 'doc',
@@ -726,11 +573,11 @@ test('visual documents preserve archived fields and board marks persist independ
   duplicate.content[1].attrs.id = 'intro';
   await owner(route, 'PUT', { ...withSections, document: duplicate }, 422);
   await owner(`/marks/${line.id}`, 'DELETE');
-  assert.deepEqual(await owner(board + `/marks?folder=${folder.id}`), []);
+  assert.deepEqual(await owner(board + '/marks'), [updatedLabel]);
   const rectangle = await owner(
     board + '/marks',
     'POST',
-    { kind: 'square', at, end: newEnd, folder: folder.id, text: 'Скопированная фигура' },
+    { kind: 'square', at, end: newEnd, text: 'Скопированная фигура' },
     201,
   );
   assert.deepEqual(rectangle.end, newEnd);
@@ -742,7 +589,7 @@ test('visual documents preserve archived fields and board marks persist independ
     const figure = await owner(
       board + '/marks',
       'POST',
-      { kind, at, end: { x: 120, y: 160 }, folder: folder.id },
+      { kind, at, end: { x: 120, y: 160 } },
       201,
     );
     const figureRoute = `/marks/${figure.id}`;
@@ -754,7 +601,7 @@ test('visual documents preserve archived fields and board marks persist independ
     await owner(figureRoute, 'PATCH', { text: 'x'.repeat(129) }, 422);
     const movedFigure = { ...named, at: corner };
     assert.deepEqual(await owner(figureRoute, 'PATCH', { at: corner }), movedFigure);
-    assert.deepEqual(await owner(board + `/marks?folder=${folder.id}`), [movedFigure]);
+    assert.deepEqual(await owner(board + '/marks'), [updatedLabel, movedFigure]);
     assert.ok(
       (await owner(board + '/export')).marks.some(
         (mark) => mark.id === figure.id && mark.text === named.text,
@@ -772,7 +619,6 @@ test('visual documents preserve archived fields and board marks persist independ
       { x: 0.5, y: 1 },
       { x: 1, y: 0 },
     ],
-    folder: folder.id,
     requestId: randomUUID(),
   };
   await owner(
@@ -796,7 +642,7 @@ test('visual documents preserve archived fields and board marks persist independ
     end: { x: 140, y: 170 },
   });
   assert.deepEqual(movedStroke.points, stroke.points);
-  assert.deepEqual(await owner(board + `/marks?folder=${folder.id}`), [movedStroke]);
+  assert.deepEqual(await owner(board + '/marks'), [updatedLabel, movedStroke]);
   await owner(`/marks/${stroke.id}`, 'DELETE');
 
   const file = new FormData();
@@ -810,7 +656,6 @@ test('visual documents preserve archived fields and board marks persist independ
     content: [
       { type: 'memoDate', attrs: { value: '2028-02-29' } },
       { type: 'memoLink', attrs: { href: 'https://example.test/' } },
-      { type: 'memoPopover', attrs: { value: 'Текст поповера' } },
       { type: 'memoMedia', attrs: { kind: 'file', title: 'Файл', src: url } },
     ],
   };
@@ -821,14 +666,13 @@ test('visual documents preserve archived fields and board marks persist independ
   const impossibleDate = structuredClone(typed);
   impossibleDate.content[0].attrs.value = '2027-02-29';
   await owner(route, 'PUT', { ...withTyped, document: impossibleDate }, 422);
-  await owner(
-    '/capture',
-    'POST',
-    { project: project.id, folder: folder.id, name: 'Внутри папки' },
-    201,
-  );
+  const archived = {
+    type: 'doc',
+    content: [{ type: 'memoPopover', attrs: { value: 'Старый поповер' } }],
+  };
+  await owner(route, 'PUT', { ...withTyped, document: archived }, 422);
   const group = { cards: [card.id], marks: [label.id], requestId: randomUUID() };
-  await owner(board + '/trash-selection', 'POST', { ...group, cards: [card.id, folder.id] }, 409);
+  await owner(board + '/trash-selection', 'POST', { ...group, marks: [999999] }, 404);
   await owner(route);
   assert.deepEqual(await owner(board + '/marks'), [updatedLabel]);
   await owner(board + '/trash-selection', 'POST', group);
@@ -871,35 +715,27 @@ test('accounts isolate projects, cards and media, persist nested edits and rejec
   await a(`/cards/${card.id}`, 'PUT', { ...card, parent: foreign.id }, 422);
   await a(`/cards/${card.id}`, 'PUT', { ...card, parent: child.id }, 422);
   await b(`/cards/${card.id}`, 'PUT', card, 404);
-  const values = {
-    textarea: ['Сохранённая мысль', 'Второе значение'],
-    date: ['2026-11-23'],
-    url: ['https://example.com/'],
-    image: ['https://example.com/image.png'],
-    video: ['https://example.com/video.mp4'],
-    audio: ['https://example.com/audio.mp3'],
-  };
-  card = await a(`/cards/${card.id}`, 'PUT', {
-    ...card,
-    name: 'Содержание',
+  const materials = {
+    type: 'memoSection',
+    attrs: { id: 'materials', title: 'Материалы' },
     content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Текст записи' }] },
+      { type: 'memoLink', attrs: { href: 'https://example.com/' } },
+      { type: 'memoDate', attrs: { value: '2028-02-29' } },
       {
-        id: -1,
-        name: 'Материалы',
-        collapsed: true,
-        fields: Object.entries(values).map(([type, value], index) => ({
-          id: -index - 1,
-          title: type,
-          type,
-          value,
-        })),
+        type: 'memoMedia',
+        attrs: { kind: 'image', src: 'https://example.com/image.png', title: '' },
       },
-      { id: -2, name: 'Ещё группа', fields: [] },
     ],
-  });
-  assert.equal(card.content[0].collapsed, true);
-  assert.equal(card.content[0].fields.length, 6);
-  assert.deepEqual(card.content[0].fields[0].value, values.textarea);
+  };
+  const notes = {
+    type: 'memoSection',
+    attrs: { id: 'notes', title: 'Ещё блок' },
+    content: [{ type: 'paragraph' }],
+  };
+  const document = { type: 'doc', content: [materials, notes] };
+  card = await a(`/cards/${card.id}`, 'PUT', { ...card, name: 'Содержание', document });
+  assert.deepEqual(card.document, document);
   const old = structuredClone(card);
   card = await a(`/cards/${card.id}/position`, 'PATCH', {
     version: card.version,
@@ -907,26 +743,21 @@ test('accounts isolate projects, cards and media, persist nested edits and rejec
   });
   await a(`/cards/${card.id}`, 'PUT', old, 409);
   assert.equal(card.coordinates.x, -20.5);
-  const foreignSaved = await b(`/cards/${foreign.id}`, 'PUT', {
-    ...foreign,
-    content: [
-      { id: -1, name: 'Чужая группа', fields: [{ id: -1, type: 'textarea', value: ['Чужое'] }] },
-    ],
-  });
   const corrupt = structuredClone(card);
   corrupt.name = 'Не должно сохраниться';
-  corrupt.content[0].fields.push(foreignSaved.content[0].fields[0]);
+  corrupt.document.content[1].attrs.id = 'materials';
   await a(`/cards/${card.id}`, 'PUT', corrupt, 422);
   let saved = (await a(`/projects/${project.id}/cards`)).find((item) => item.id === card.id);
   assert.equal(saved.name, card.name);
   assert.equal(saved.version, card.version);
-  const reordered = { ...saved, content: [...saved.content].reverse() };
-  reordered.content[1].fields = [...reordered.content[1].fields].reverse();
+  const reordered = {
+    ...saved,
+    document: { ...document, content: [...document.content].reverse() },
+  };
   card = await a(`/cards/${card.id}`, 'PUT', reordered);
-  assert.equal(card.content[0].name, 'Ещё группа');
-  assert.equal(card.content[1].fields[0].type, 'audio');
+  assert.deepEqual(card.document, reordered.document);
   const invalid = structuredClone(card);
-  invalid.content[1].fields[0].value = ['javascript:alert(1)'];
+  invalid.document.content[1].content[1].attrs.href = 'javascript:alert(1)';
   await a(`/cards/${card.id}`, 'PUT', invalid, 422);
   for (const url of [
     'http://127.0.0.1/',
@@ -1234,13 +1065,18 @@ test('capture and autosave deduplicate a lost response, retain trash, search con
   const attempt = {
     ...first,
     requestId: randomUUID(),
-    content: [
-      {
-        id: -1,
-        name: 'Новая группа',
-        fields: [{ id: -1, type: 'textarea', value: ['Результат автосохранения'] }],
-      },
-    ],
+    document: {
+      type: 'doc',
+      content: [
+        {
+          type: 'memoSection',
+          attrs: { id: 'note', title: 'Блок' },
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Результат автосохранения' }] },
+          ],
+        },
+      ],
+    },
   };
   const { publicId, ...legacyAttempt } = attempt;
   const saved = await a(`/cards/${first.id}`, 'PUT', legacyAttempt);
@@ -1252,11 +1088,11 @@ test('capture and autosave deduplicate a lost response, retain trash, search con
     ...saved,
     requestId: randomUUID(),
     name: 'Откат транзакции',
-    content: [{ id: -1, fields: [{ id: -1, type: 'date', value: ['не дата'] }] }],
+    document: { type: 'doc', content: [{ type: 'memoDate', attrs: { value: 'не дата' } }] },
   };
   await a(`/cards/${first.id}`, 'PUT', invalid, 422);
   assert.equal((await a(`/cards/${first.id}`)).name, saved.name);
-  const retried = await a(`/cards/${first.id}`, 'PUT', { ...invalid, content: saved.content });
+  const retried = await a(`/cards/${first.id}`, 'PUT', { ...invalid, document: saved.document });
   await a(`/cards/${first.id}`, 'PUT', attempt, 409);
   assert.equal(retried.name, 'Откат транзакции', 'rolled back operations must not leave a receipt');
   await a(`/cards/${first.id}/metadata`, 'POST', { pinned: true });
@@ -1273,10 +1109,17 @@ test('capture and autosave deduplicate a lost response, retain trash, search con
   const current = await a(`/cards/${first.id}`);
   await a(`/cards/${first.id}`, 'PUT', {
     ...current,
-    content: [
-      ...current.content,
-      { id: -1, name: 'Медиа', fields: [{ id: -1, type: 'image', value: [media.url] }] },
-    ],
+    document: {
+      type: 'doc',
+      content: [
+        ...current.document.content,
+        {
+          type: 'memoSection',
+          attrs: { id: 'media', title: '' },
+          content: [{ type: 'memoMedia', attrs: { kind: 'image', src: media.url, title: '' } }],
+        },
+      ],
+    },
   });
   const exported = await a(`/projects/${inbox.id}/export`);
   assert.equal(exported.format, 'memo-project');
@@ -1290,7 +1133,7 @@ test('capture and autosave deduplicate a lost response, retain trash, search con
   await a(`/cards/${first.id}/restore`, 'POST', {});
   const restored = await a(`/cards/${first.id}`);
   assert.equal(restored.pinned, true);
-  assert.equal(restored.content.length, 2);
+  assert.equal(restored.document.content.length, 2);
   const retro = await a('/projects', 'POST', { name: 'Ретро', template: 'retro' }, 201);
   const retroCards = await a(`/projects/${retro.id}/cards`);
   const frames = await a(`/projects/${retro.id}/marks`);

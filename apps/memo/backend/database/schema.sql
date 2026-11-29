@@ -43,13 +43,11 @@ CREATE TABLE IF NOT EXISTS board_cursors (
   project_id INT UNSIGNED NOT NULL,
   user_id INT UNSIGNED NOT NULL,
   client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  folder_id INT UNSIGNED NOT NULL,
   x DOUBLE NOT NULL,
   y DOUBLE NOT NULL,
   has_cursor BOOLEAN NOT NULL DEFAULT TRUE,
   expires_at DATETIME(6) NOT NULL,
   PRIMARY KEY (project_id, user_id, client_id),
-  INDEX (project_id, folder_id, expires_at),
   INDEX (project_id, expires_at),
   FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -60,8 +58,6 @@ CREATE TABLE IF NOT EXISTS cards (
   public_id CHAR(33) CHARACTER SET ascii COLLATE ascii_bin NULL UNIQUE,
   project_id INT UNSIGNED NOT NULL,
   parent_id INT UNSIGNED NULL,
-  kind ENUM('record','folder') NOT NULL DEFAULT 'record',
-  folder_id INT UNSIGNED NULL,
   name VARCHAR(128) NOT NULL,
   x DOUBLE NOT NULL DEFAULT 80,
   y DOUBLE NOT NULL DEFAULT 80,
@@ -70,7 +66,6 @@ CREATE TABLE IF NOT EXISTS cards (
   auto_height TINYINT(1) NOT NULL DEFAULT 1,
   version INT UNSIGNED NOT NULL DEFAULT 1,
   FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
-  INDEX card_board (project_id, folder_id),
   FOREIGN KEY (parent_id) REFERENCES cards(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -84,7 +79,6 @@ CREATE TABLE IF NOT EXISTS card_documents (
 CREATE TABLE IF NOT EXISTS board_marks (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   project_id INT UNSIGNED NOT NULL,
-  folder_id INT UNSIGNED NULL,
   kind ENUM('label','line','square','circle','stroke') NOT NULL,
   label VARCHAR(128) NOT NULL DEFAULT '',
   label_scale DOUBLE NOT NULL DEFAULT 1,
@@ -93,27 +87,7 @@ CREATE TABLE IF NOT EXISTS board_marks (
   end_x DOUBLE NULL,
   end_y DOUBLE NULL,
   stroke_points JSON NULL,
-  INDEX marks_board (project_id,folder_id),
   FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS field_groups (
-  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  card_id INT UNSIGNED NOT NULL,
-  name VARCHAR(128) NOT NULL DEFAULT '',
-  sort_order INT NOT NULL DEFAULT 0,
-  collapsed BOOLEAN NOT NULL DEFAULT FALSE,
-  FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS fields (
-  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  group_id INT UNSIGNED NOT NULL,
-  type VARCHAR(16) NOT NULL,
-  title VARCHAR(128) NOT NULL DEFAULT '',
-  values_json JSON NOT NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  FOREIGN KEY (group_id) REFERENCES field_groups(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS media (

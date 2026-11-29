@@ -8,9 +8,9 @@ type LocalBoardCursor = { point: NonNullable<BoardCursor['point']>; movedAt: num
 const peerColor = (user: number) =>
   ({ '--peer-color': `hsl(${(user * 137.508) % 360} 67% 28%)` }) as CSSProperties;
 
-export function useBoardPresence(project: number | null, folder: number | null) {
+export function useBoardPresence(project: number | null) {
   const pointer = useRef<LocalBoardCursor>(null);
-  const scope = `${project}:${folder}`;
+  const scope = String(project);
   const [snapshot, setSnapshot] = useState<{ scope: string; peers: BoardCursor[] }>();
   useEffect(() => {
     pointer.current = null;
@@ -34,7 +34,6 @@ export function useBoardPresence(project: number | null, folder: number | null) 
       try {
         const cursors = await api.cursors(
           project,
-          folder,
           client,
           pointer.current?.point ?? null,
           controller.signal,
@@ -68,7 +67,7 @@ export function useBoardPresence(project: number | null, folder: number | null) 
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [project, folder, scope]);
+  }, [project, scope]);
   return { pointer, peers: snapshot?.scope === scope ? snapshot.peers : [] };
 }
 

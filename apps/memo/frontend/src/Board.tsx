@@ -113,7 +113,7 @@ const shapeDragId = (owner: Element | null) =>
     ? owner.getAttribute('data-menu-mark')
     : null;
 const nativeContextTargets =
-  'input,textarea,select,[contenteditable],.mark-error,.zoom-controls,.connection-control,.link-hit';
+  'input,textarea,select,[contenteditable],.mark-error,.zoom-controls,.board-trash,.connection-control,.link-hit';
 type MenuTarget = { card: Card } | { mark: BoardMark } | null;
 type MenuPosition = { clientX: number; clientY: number };
 const coordinateLimit = 100000;
@@ -248,6 +248,7 @@ export function Board({
     requestId: string;
   } | null>(null);
   const [trashError, setTrashError] = useState('');
+  const [trashHovered, setTrashHovered] = useState(false);
   const [source, setSource] = useState<number | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const [cursor, setCursor] = useState<Card['coordinates'] | null>(null);
@@ -274,6 +275,7 @@ export function Board({
     | null
   >(null);
   const root = useRef<HTMLElement>(null);
+  const trashButton = useRef<HTMLButtonElement>(null);
   const viewport = useRef<{
     width: number;
     height: number;
@@ -307,6 +309,19 @@ export function Board({
     return () => reportDrawingTool(null);
   }, [marks.tool, reportDrawingTool]);
   const onThisBoard = (card: Card) => card.project === projectId;
+  const draggedCards = (current: Drag) =>
+    current.selection?.cards ??
+    (current.card && onThisBoard(current.card) ? [current.card.id] : []);
+  const overTrash = ({ clientX, clientY }: MenuPosition) => {
+    const bounds = trashButton.current?.getBoundingClientRect();
+    return (
+      !!bounds &&
+      clientX >= bounds.left &&
+      clientX < bounds.right &&
+      clientY >= bounds.top &&
+      clientY < bounds.bottom
+    );
+  };
   const highlightCard = (id: number) => {
     marks.cancel();
     setGroup(emptySelection);
@@ -1028,6 +1043,7 @@ export function Board({
         selection: selectionIn(box, root.current),
       });
     } else if (current.selection || current.card) {
+      setTrashHovered(draggedCards(current).length > 0 && overTrash(event));
       const ids = current.selection?.cards ?? (current.card ? [current.card.id] : []);
       const offset = offsetFor(event, current);
       if (current.selection) {
@@ -1092,6 +1108,7 @@ export function Board({
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
     drag.current = null;
+    setTrashHovered(false);
     const moved =
       current.moved ||
       Math.abs(event.clientX - current.x) + Math.abs(event.clientY - current.y) > 5;
@@ -1118,6 +1135,19 @@ export function Board({
           setGroup(emptySelection);
         }
         return;
+      }
+      if (overTrash(event)) {
+        const ids = draggedCards(current);
+        if (ids.length) {
+          if (busy) return;
+          await removeSelection({ cards: ids, marks: [] }, crypto.randomUUID());
+          setGroup((value) => ({
+            ...value,
+            cards: value.cards.filter((id) => !ids.includes(id)),
+          }));
+          setSelectedId((id) => (id !== null && ids.includes(id) ? null : id));
+          return;
+        }
       }
       const offset = offsetFor(event, current);
       if (current.selection) {
@@ -1274,6 +1304,9 @@ export function Board({
         : `Начало связи: ${sourceCard.name}`
     : null;
   const highlightedGroup = marquee?.selection ?? group;
+  const trashableCards = group.cards.length
+    ? group.cards
+    : cards.filter((card) => card.id === selection).map((card) => card.id);
   const worldStyle: CSSProperties & { '--board-scale': number } = {
     transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`,
     '--board-scale': camera.scale,
@@ -1318,7 +1351,7 @@ export function Board({
           event.button === 0 &&
           !press?.moved &&
           event.target instanceof Element &&
-          (!event.target.closest('.mind-card, .board-context-menu') ||
+          (!event.target.closest('.mind-card, .board-context-menu, .board-trash') ||
             event.target.closest('.card-actions'))
         ) {
           const shape =
@@ -1457,6 +1490,16 @@ export function Board({
         void end(event, true);
       }}
     >
+      <IconButton
+        ref={trashButton}
+        className="board-trash"
+        icon="trash"
+        label="Переместить выбранные записи в корзину"
+        data-drop-active={trashHovered || undefined}
+        disabled={busy || source !== null || !!marks.tool || !trashableCards.length}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => confirmGroup({ cards: trashableCards, marks: [] })}
+      />
       {presence && <BoardCursors peers={presence.peers} camera={camera} />}
       {contextMenu && (
         <BoardContextMenu

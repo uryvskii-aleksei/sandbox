@@ -641,7 +641,7 @@ button {
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: var(--workspace-row-inset) var(--panel-inset);
@@ -915,6 +915,24 @@ button {
 }
 .connection-label:hover {
   background: #e8eef9;
+}
+.board-trash.icon-button {
+  position: absolute;
+  z-index: 6;
+  inset-block-start: var(--workspace-row-inset);
+  inset-inline-start: var(--panel-inset);
+  width: var(--workspace-control-height);
+  height: var(--workspace-control-height);
+  border: 1px solid var(--border);
+  background: white;
+  color: var(--accent);
+  box-shadow: 0 4px 16px #15306b15;
+}
+.board-trash.icon-button:is(:hover:not(:disabled), [data-drop-active]) {
+  opacity: 1;
+  border-color: #b13954;
+  background: #fff0f2;
+  color: #b13954;
 }
 .zoom-controls {
   position: absolute;
@@ -1551,23 +1569,6 @@ kbd {
   .board-peer-cursor {
     transition: none;
   }
-}
-.view-switch {
-  display: flex;
-  justify-self: center;
-  background: #e8eef9;
-  border-radius: 5px;
-  padding: 3px;
-}
-.view-switch button {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--accent);
-}
-.view-switch button[aria-pressed='true'] {
-  background: white;
-  box-shadow: 0 1px 4px #10274f20;
 }
 .ui-modal {
   max-height: calc(100dvh - 32px);
@@ -2551,7 +2552,6 @@ select {
   opacity: 0;
   transition: opacity 120ms;
 }
-.view-switch > button[data-tooltip]::after,
 .project-toolbar .project-invite-button[data-tooltip]::after {
   left: auto;
   right: 0;
@@ -2882,21 +2882,14 @@ select {
   .project-toolbar .board-tools {
     grid-column: 1 / -1;
   }
-  .project-toolbar .view-switch {
-    justify-self: start;
-  }
   .project-toolbar .project-collaboration {
-    grid-column: 3;
+    grid-column: 2;
   }
 }
 
 @container (max-width: 470px) {
   .project-toolbar {
     gap: 6px;
-  }
-  .project-toolbar .icon-button {
-    width: 28px;
-    height: 28px;
   }
 }
 

@@ -211,6 +211,27 @@ async function session(route: string, options?: RequestInit): Promise<Session> {
   return result;
 }
 
+async function retryableRequest<T>(
+  route: string,
+  validate: (value: unknown) => value is T,
+  options: RequestInit,
+): Promise<T> {
+  try {
+    return await request(route, validate, options);
+  } catch (reason) {
+    const failure = reason instanceof Error && reason.cause ? reason.cause : reason;
+    if (
+      !(failure instanceof TypeError) &&
+      !(
+        failure instanceof DOMException &&
+        (failure.name === 'TimeoutError' || failure.name === 'NetworkError')
+      )
+    )
+      throw reason;
+    return request(route, validate, options);
+  }
+}
+
 export const api = {
   session: () => session('/session'),
   requestEmailLink: (email: string) =>
@@ -293,8 +314,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ source, target, label }),
     }),
-  reconnectLink: async (link: CardLink, newSource: number, newTarget: number) => {
-    const options: RequestInit = {
+  reconnectLink: (link: CardLink, newSource: number, newTarget: number) =>
+    retryableRequest('/links', isLink, {
       method: 'PATCH',
       body: JSON.stringify({
         requestId: crypto.randomUUID(),
@@ -303,22 +324,7 @@ export const api = {
         newSource,
         newTarget,
       }),
-    };
-    try {
-      return await request('/links', isLink, options);
-    } catch (reason) {
-      const failure = reason instanceof Error && reason.cause ? reason.cause : reason;
-      if (
-        !(failure instanceof TypeError) &&
-        !(
-          failure instanceof DOMException &&
-          (failure.name === 'TimeoutError' || failure.name === 'NetworkError')
-        )
-      )
-        throw reason;
-      return request('/links', isLink, options);
-    }
-  },
+    }),
   disconnect: (link: CardLink) =>
     request('/links', isNull, { method: 'DELETE', body: JSON.stringify(link) }),
   capture: (body: {
@@ -383,7 +389,7 @@ export const api = {
     request(`/marks/${id}`, isMark, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteMark: (id: number) => request(`/marks/${id}`, isNull, { method: 'DELETE' }),
   trashSelection: (project: number, cards: number[], marks: number[], requestId: string) =>
-    request(`/projects/${project}/trash-selection`, isNull, {
+    retryableRequest(`/projects/${project}/trash-selection`, isNull, {
       method: 'POST',
       body: JSON.stringify({ cards, marks, requestId }),
     }),

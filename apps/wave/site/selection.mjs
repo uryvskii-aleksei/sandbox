@@ -10,7 +10,13 @@ const genres = new Set([
   'blues',
   'classical',
   'chanson',
+  'country',
+  'reggae',
+  'rnb',
+  'latin',
 ]);
+
+const descriptions = new WeakMap();
 
 export function clipGenre(clip) {
   return clip.tags.find((tag) => genres.has(tag)) ?? 'other';
@@ -26,6 +32,8 @@ export function normalizeName(value) {
 }
 
 function describeClip(clip) {
+  const cached = descriptions.get(clip);
+  if (cached) return cached;
   const names = clip.artist
     .split(/\s+(?:feat\.?|ft\.?|x|×|&|и)\s+|\s*,\s*/iu)
     .map(normalizeName)
@@ -35,7 +43,9 @@ function describeClip(clip) {
     artists.size && clip.title
       ? `${[...artists].sort().join(',')}|${normalizeName(clip.title)}`
       : clip.id;
-  return { clip, song, artists, tags: new Set(clip.tags), genre: clipGenre(clip) };
+  const track = { clip, song, artists, tags: new Set(clip.tags), genre: clipGenre(clip) };
+  descriptions.set(clip, track);
+  return track;
 }
 
 function sharesArtist(clip, other) {
@@ -86,12 +96,14 @@ export function pickClip(
     afterDislike,
     calibration = [],
     waveGenres = [],
+    archive = [],
     random = Math.random,
   } = {},
 ) {
   const tracks = catalog.map(describeClip);
-  const byId = new Map(tracks.map((track) => [track.clip.id, track]));
-  const ratedClips = tracks.flatMap((track) => {
+  const evidence = archive.length ? [...tracks, ...archive.map(describeClip)] : tracks;
+  const byId = new Map(evidence.map((track) => [track.clip.id, track]));
+  const ratedClips = evidence.flatMap((track) => {
     const rating = ratings[track.clip.id];
     return rating === 1 || rating === -1 ? [{ ...track, rating }] : [];
   });
@@ -100,7 +112,7 @@ export function pickClip(
   );
   const ratedSongs = new Set(ratedClips.map(({ song }) => song));
   const watchedSongs = new Map();
-  for (const track of tracks) {
+  for (const track of evidence) {
     const signal = playback[track.clip.id];
     if (!ratedSongs.has(track.song) && (signal === 1 || signal === -1)) {
       watchedSongs.set(track.song, { ...track, signal });

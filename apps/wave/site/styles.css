@@ -356,6 +356,11 @@ summary:focus-visible {
   border: 0;
 }
 
+.screen:has(.embed-player[data-provider='youtube']) {
+  min-height: 200px;
+  min-width: min(200px, 100%);
+}
+
 .clip-preview {
   display: grid;
   place-items: center;

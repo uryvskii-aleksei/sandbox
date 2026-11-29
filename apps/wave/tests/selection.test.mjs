@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { candidateIndex, verifiedClip } from '../catalog/verify-youtube.mjs';
 import { searchClips } from '../site/library.mjs';
 import {
   createPlaybackProgress,
@@ -9,11 +10,62 @@ import {
   watchedSeconds,
 } from '../site/playback.mjs';
 import { clipGenre, pickClip } from '../site/selection.mjs';
+import { youtubeClipId } from '../site/youtube.mjs';
 
 const seed = { id: 'seed', artist: 'A', tags: ['pop', 'dance'] };
 const similar = { id: 'similar', artist: 'B', tags: ['pop', 'dance'] };
 const unrelated = { id: 'unrelated', artist: 'C', tags: ['folk', 'slow'] };
 const catalog = [seed, similar, unrelated];
+
+test('импорт YouTube отбирает доступные музыкальные клипы и различает регистр ID', () => {
+  const song = { videoId: 'Dn8vzTsnPps', artist: 'Limp Bizkit', title: 'My Way', tags: ['rock'] };
+  const resource = {
+    id: song.videoId,
+    status: { embeddable: true, privacyStatus: 'public' },
+    contentDetails: { duration: 'PT4M52S', regionRestriction: { blocked: ['US'] } },
+    snippet: {
+      title: 'Limp Bizkit - My Way',
+      categoryId: '10',
+      liveBroadcastContent: 'none',
+      channelTitle: 'limpbizkit',
+    },
+  };
+  assert.equal(candidateIndex([song, { ...song }]).size, 1);
+  assert.notEqual(youtubeClipId(song.videoId), youtubeClipId(song.videoId.toLowerCase()));
+  assert.equal(youtubeClipId(song.videoId + '\n'), null);
+  const clip = verifiedClip(resource, song, ['RU']);
+  assert.equal(clip.duration, 292);
+  assert.equal(clip.id, youtubeClipId(song.videoId));
+  assert.equal(clip.embed, 'https://www.youtube-nocookie.com/embed/' + song.videoId);
+  assert.equal(verifiedClip(resource, song, ['US']), null);
+  for (const update of [
+    { status: { ...resource.status, embeddable: false } },
+    { status: { ...resource.status, privacyStatus: 'private' } },
+    { snippet: { ...resource.snippet, liveBroadcastContent: 'upcoming' } },
+    { snippet: { ...resource.snippet, title: 'My Way (Official Audio)' } },
+    {
+      contentDetails: {
+        ...resource.contentDetails,
+        contentRating: { ytRating: 'ytAgeRestricted' },
+      },
+    },
+  ]) {
+    assert.equal(verifiedClip({ ...resource, ...update }, song, ['RU']), null);
+  }
+});
+
+test('архивная оценка влияет на новую ленту, а архивный клип остаётся вне выдачи', () => {
+  const station = [similar, unrelated];
+  const archive = [seed];
+  assert.ok(
+    drawCount(station, { seed: 1 }, { archive }, (clip) => clip === similar) >
+      drawCount(station, {}, { archive }, (clip) => clip === similar),
+  );
+  assert.equal(
+    drawCount(station, { seed: 1 }, { archive }, (clip) => clip === seed),
+    0,
+  );
+});
 
 function drawCount(station, ratings, options, accept) {
   return Array.from({ length: 100 }, (_, index) =>

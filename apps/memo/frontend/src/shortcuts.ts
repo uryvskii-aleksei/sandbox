@@ -5,21 +5,24 @@ export function isTextInput(event: KeyboardEvent): boolean {
   );
 }
 
-export const markTools = [
+export const toolbarTools = [
   {
     kind: 'square',
     icon: 'rectangle',
     label: 'Нарисовать прямоугольник',
-    shortLabel: 'Прямоугольник',
     key: 'Q',
   },
-  { kind: 'circle', icon: 'circle', label: 'Нарисовать круг', shortLabel: 'Круг', key: 'C' },
+  { kind: 'stroke', icon: 'pencil', label: 'Свободное рисование', key: 'P' },
+] as const;
+
+export const markTools = [
+  ...toolbarTools,
+  { kind: 'circle', icon: 'circle', label: 'Нарисовать круг', key: 'C' },
 ] as const;
 
 export const shortcutHelp = [
   ['Поиск', '⌘ / Ctrl + K'],
   ['Добавить запись', 'Alt + Shift + N'],
-  ['Добавить папку', 'Alt + Shift + F'],
   ...markTools.map(({ label, key }) => [label, `Alt + Shift + ${key}`] as const),
   ['Полотно / список проекта', 'Alt + Shift + B / V'],
   ['Редактировать выбранную запись', 'E'],

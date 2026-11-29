@@ -229,7 +229,10 @@ function route(): never
         $file = $_FILES['file'] ?? null;
         if (!$file || $file['error'] !== UPLOAD_ERR_OK || $file['size'] > 5 * 1024 * 1024) fail(422, 'Выберите файл до 5 МБ.');
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
-        if (!in_array($mime, ['image/jpeg','image/png','image/webp','image/gif','audio/mpeg','audio/ogg','audio/wav','audio/x-wav','audio/mp4','video/mp4','video/webm'], true)) fail(422, 'Этот тип файла не поддерживается.');
+        $kind = $_POST['kind'] ?? null;
+        if ($kind === 'file') $mime = 'application/octet-stream';
+        elseif ($kind === 'image' && !in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true)) fail(422, 'Выберите изображение JPEG, PNG, WebP или GIF.');
+        elseif (!in_array($mime, ['image/jpeg','image/png','image/webp','image/gif','audio/mpeg','audio/ogg','audio/wav','audio/x-wav','audio/mp4','video/mp4','video/webm'], true)) fail(422, 'Этот тип файла не поддерживается.');
         $id = bin2hex(random_bytes(16));
         query('INSERT INTO media(id,owner_id,filename,mime,content) VALUES(?,?,?,?,?)', [$id, $owner, text(basename($file['name']), 255), $mime, file_get_contents($file['tmp_name'])]);
         $prefix = strstr(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/api/', true) ?: '';
@@ -239,7 +242,10 @@ function route(): never
         $file = accessibleMedia($match[1], $owner);
         if (!$file) fail(404, 'Файл не найден.');
         header('Content-Type: ' . $file['mime']); header('Content-Length: ' . strlen($file['content']));
-        header('Content-Disposition: inline'); echo $file['content']; exit;
+        if ($file['mime'] === 'application/octet-stream') {
+            header("Content-Disposition: attachment; filename*=UTF-8''" . rawurlencode($file['filename']));
+        } else header('Content-Disposition: inline');
+        echo $file['content']; exit;
     }
     fail(404, 'Маршрут не найден.');
 }

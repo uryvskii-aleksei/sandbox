@@ -157,3 +157,26 @@ export function copiedContent(content: FieldGroup[]): FieldGroup[] {
     fields: group.fields.map((field) => ({ ...field, id: id--, value: [...field.value] })),
   }));
 }
+
+export function ancestorLinks(links: CardLink[], card: number | null): Set<CardLink> {
+  const result = new Set<CardLink>();
+  if (card === null) return result;
+  const incoming = new Map<number, CardLink[]>();
+  for (const link of links) {
+    const parents = incoming.get(link.target) ?? [];
+    parents.push(link);
+    incoming.set(link.target, parents);
+  }
+  const pending = [card];
+  const visited = new Set<number>();
+  while (pending.length) {
+    const child = pending.pop();
+    if (child === undefined || visited.has(child)) continue;
+    visited.add(child);
+    for (const link of incoming.get(child) ?? []) {
+      result.add(link);
+      pending.push(link.source);
+    }
+  }
+  return result;
+}

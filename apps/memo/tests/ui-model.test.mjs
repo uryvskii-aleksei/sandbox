@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { linkPort, routeBoardLinks, routeConnection } from '../frontend/src/connectionRoutes.ts';
 import { parseRoute, routeUrl } from '../frontend/src/routes.ts';
 import {
+  ancestorLinks,
   branchIds,
   canConnect,
   cardDimensions,
@@ -35,6 +36,13 @@ const group = (id, field, value) => ({
   order: 0,
   collapsed: false,
   fields: [{ id: field, type: 'textarea', title: '', order: 0, value: [value] }],
+});
+
+test('active cards highlight every incoming branch through the roots', () => {
+  const links = [edge(1, 3), edge(2, 3), edge(3, 4), edge(1, 5), edge(4, 6)];
+  assert.deepEqual(ancestorLinks(links, 4), new Set(links.slice(0, 3)));
+  assert.equal(ancestorLinks(links, 1).size, 0);
+  assert.equal(ancestorLinks(links, null).size, 0);
 });
 
 test('default cards are 188 by 94 while manually resized cards keep their geometry', () => {

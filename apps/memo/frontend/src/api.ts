@@ -44,7 +44,8 @@ const isBoardCursor = (value: unknown): value is BoardCursor =>
   typeof value.id === 'string' &&
   number(value.user) &&
   typeof value.name === 'string' &&
-  point(value.point);
+  typeof value.email === 'string' &&
+  (value.point === null || point(value.point));
 const isDocument = (value: unknown): value is MemoDocument =>
   record(value) && value.type === 'doc' && Array.isArray(value.content);
 const isMark = (value: unknown): value is BoardMark =>
@@ -56,7 +57,12 @@ const isMark = (value: unknown): value is BoardMark =>
     (value.scale === undefined || number(value.scale))) ||
     ((value.kind === 'line' || value.kind === 'square' || value.kind === 'circle') &&
       point(value.end) &&
-      (value.text === undefined || typeof value.text === 'string')));
+      (value.text === undefined || typeof value.text === 'string')) ||
+    (value.kind === 'stroke' &&
+      point(value.end) &&
+      Array.isArray(value.points) &&
+      value.points.length >= 2 &&
+      value.points.every(point)));
 const isUser = (value: unknown): value is User =>
   record(value) && number(value.id) && typeof value.email === 'string';
 const isSession = (value: unknown): value is Session =>
@@ -256,7 +262,7 @@ export const api = {
   ) =>
     request(`/projects/${project}/cursors`, array(isBoardCursor), {
       method: 'POST',
-      body: JSON.stringify({ folder, clientId, cursor }),
+      body: JSON.stringify({ folder, clientId, cursor, presence: true }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
     }),
   auth: (mode: 'login' | 'register', email: string, password: string) =>
@@ -424,9 +430,10 @@ export const api = {
     }),
   preview: (url: string) =>
     request('/preview', isPreview, { method: 'POST', body: JSON.stringify({ url }) }),
-  upload: (file: File) => {
+  upload: (file: File, kind?: 'image' | 'file') => {
     const body = new FormData();
     body.set('file', file);
+    if (kind) body.set('kind', kind);
     return request('/media', isUpload, { method: 'POST', body });
   },
 };

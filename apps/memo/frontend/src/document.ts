@@ -7,6 +7,48 @@ export interface RecordSection {
   document: MemoDocument;
 }
 
+export const recordBlockOptions = [
+  { kind: 'text', label: 'Текст', icon: 'text' },
+  { kind: 'image', label: 'Изображение', icon: 'image' },
+  { kind: 'date', label: 'Дата', icon: 'calendar' },
+  { kind: 'link', label: 'Ссылка', icon: 'link' },
+  { kind: 'file', label: 'Файл', icon: 'record' },
+  { kind: 'popover', label: 'Поповер', icon: 'popover' },
+] as const;
+
+export type RecordBlockKind = (typeof recordBlockOptions)[number]['kind'];
+type StructuredKind = Exclude<RecordBlockKind, 'text'>;
+
+export function blockDocument(kind: RecordBlockKind, value = '', title = ''): MemoDocument {
+  if (kind === 'text') return textDocument(value);
+  const node: DocumentNode =
+    kind === 'image' || kind === 'file'
+      ? { type: 'memoMedia', attrs: { kind, src: value, title } }
+      : kind === 'link'
+        ? { type: 'memoLink', attrs: { href: value } }
+        : kind === 'date'
+          ? { type: 'memoDate', attrs: { value } }
+          : { type: 'memoPopover', attrs: { value } };
+  return { type: 'doc', content: [node] };
+}
+
+export function structuredBlock(document: MemoDocument): {
+  kind: StructuredKind;
+  value: string;
+  title: string;
+} | null {
+  if (document.content.length !== 1) return null;
+  const [{ type, attrs }] = document.content;
+  const string = (key: string) => (typeof attrs?.[key] === 'string' ? attrs[key] : '');
+  if (type === 'memoMedia' && (attrs?.kind === 'image' || attrs?.kind === 'file')) {
+    return { kind: attrs.kind, value: string('src'), title: string('title') };
+  }
+  if (type === 'memoLink') return { kind: 'link', value: string('href'), title: '' };
+  if (type === 'memoDate') return { kind: 'date', value: string('value'), title: '' };
+  if (type === 'memoPopover') return { kind: 'popover', value: string('value'), title: '' };
+  return null;
+}
+
 export function hasSectionContent({ title, document }: RecordSection): boolean {
   return (
     !!title || document.content.some((node) => node.type !== 'paragraph' || !!node.content?.length)
@@ -45,6 +87,8 @@ export function withoutEmptySections(card: Card): Card {
   if (!card.document?.content.every((node) => node.type === 'memoSection')) return card;
   const sections = recordSections(card);
   const populated = sections.filter((section) => {
+    const block = structuredBlock(section.document);
+    if (block) return !!block.value.trim();
     const text = sectionText(section);
     return text === null || !!section.title || !!text.trim();
   });
@@ -120,4 +164,21 @@ export function legacyDocument(card: Card): MemoDocument {
     }
   }
   return { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] };
+}
+
+export function recordImages(card: Card): string[] {
+  const images: string[] = [];
+  const visit = (node: DocumentNode) => {
+    if (
+      node.type === 'memoMedia' &&
+      node.attrs?.kind === 'image' &&
+      typeof node.attrs.src === 'string'
+    ) {
+      const url = documentUrl(node.attrs.src);
+      if (url) images.push(url);
+    }
+    node.content?.forEach(visit);
+  };
+  visit(card.document ?? legacyDocument(card));
+  return images;
 }

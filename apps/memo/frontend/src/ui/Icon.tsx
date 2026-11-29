@@ -11,6 +11,10 @@ export type IconName =
   | 'linkTarget'
   | 'close'
   | 'record'
+  | 'image'
+  | 'calendar'
+  | 'popover'
+  | 'more'
   | 'folder'
   | 'text'
   | 'line'
@@ -41,6 +45,10 @@ const paths: Record<IconName, string> = {
   linkSource: 'M9 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0Zm0 0h12m-3-3 3 3-3 3',
   linkTarget: 'M21 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0ZM3 12h12M6 9l-3 3 3 3',
   close: 'm6 6 12 12M6 18 18 6',
+  image: 'M3 4h18v16H3ZM3 16l5-5 4 4 3-3 6 6M15 8h1',
+  calendar: 'M3 5h18v16H3ZM3 10h18M8 3v4m8-4v4',
+  popover: 'M3 4h18v12h-8l-5 4v-4H3ZM7 8h10m-10 4h7',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
   record: 'M5 3h9l5 5v13H5ZM14 3v5h5M8 12h8M8 16h8',
   folder: 'M3 5h6l2 3h10v11H3Z',
   text: 'M4 6V4h16v2M12 4v16M8 20h8',

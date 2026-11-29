@@ -31,7 +31,7 @@ export function nearbyControls(
   let best = reach;
   for (const body of board.querySelectorAll(bodies)) {
     const distance = separation(body);
-    if (distance >= best) continue;
+    if (distance >= Math.min(best, body.matches('.mind-card') ? 9 * scale : reach)) continue;
     nearest = body.closest(owners);
     best = distance;
   }

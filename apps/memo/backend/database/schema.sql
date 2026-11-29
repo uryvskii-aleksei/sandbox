@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS board_cursors (
   folder_id INT UNSIGNED NOT NULL,
   x DOUBLE NOT NULL,
   y DOUBLE NOT NULL,
+  has_cursor BOOLEAN NOT NULL DEFAULT TRUE,
   expires_at DATETIME(6) NOT NULL,
   PRIMARY KEY (project_id, user_id, client_id),
   INDEX (project_id, folder_id, expires_at),
@@ -83,13 +84,14 @@ CREATE TABLE IF NOT EXISTS board_marks (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   project_id INT UNSIGNED NOT NULL,
   folder_id INT UNSIGNED NULL,
-  kind ENUM('label','line','square','circle') NOT NULL,
+  kind ENUM('label','line','square','circle','stroke') NOT NULL,
   label VARCHAR(128) NOT NULL DEFAULT '',
   label_scale DOUBLE NOT NULL DEFAULT 1,
   x DOUBLE NOT NULL,
   y DOUBLE NOT NULL,
   end_x DOUBLE NULL,
   end_y DOUBLE NULL,
+  stroke_points JSON NULL,
   INDEX marks_board (project_id,folder_id),
   FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

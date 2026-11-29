@@ -9,6 +9,7 @@
   --backdrop-glow: #27171f;
   --muted: #c1acaf;
   --line: #3e3039;
+  --field-line: color-mix(in srgb, var(--accent) 34%, #181218);
   --stage-gap: 0.75rem;
   --panel-gap: 0.65rem;
   --control-size: 2.75rem;
@@ -140,7 +141,6 @@ summary:focus-visible {
   gap: 0.65rem;
   min-width: 0;
   font-size: 0.875rem;
-  color: var(--muted);
 }
 
 .account,
@@ -160,11 +160,8 @@ summary:focus-visible {
   line-height: 1;
 }
 
-.text-button.search-button {
-  display: grid;
-  place-items: center;
-  width: var(--control-size);
-  padding: 0;
+.search-button {
+  position: relative;
 }
 
 .page-header:has(.header-search:not([hidden])) {
@@ -185,16 +182,22 @@ summary:focus-visible {
   position: relative;
 }
 
-.search-field input {
+.search-field input,
+.dialog-field input,
+.share-actions input {
+  min-width: 0;
   width: 100%;
-  min-height: var(--control-size);
-  padding: 0.55rem 0.8rem;
-  padding-inline-end: calc(var(--control-size) + 0.45rem);
-  border: 1px solid var(--line);
+  color: inherit;
+  padding: 0.65rem;
+  border: 1px solid var(--field-line);
   border-radius: var(--control-radius);
   background: #1b151e;
-  color: inherit;
   caret-color: var(--accent);
+}
+
+.search-field input {
+  min-height: var(--control-size);
+  padding-inline-end: calc(var(--control-size) + 0.45rem);
 }
 
 .search-field input::placeholder {
@@ -207,8 +210,9 @@ summary:focus-visible {
 
 .search-field .close {
   position: absolute;
-  inset-block-start: 0;
+  inset-block-start: 50%;
   inset-inline-end: 0;
+  transform: translateY(-50%);
 }
 
 .search-panel {
@@ -536,12 +540,15 @@ summary:focus-visible {
   position: relative;
 }
 
-.transport-skip:is(:hover, :focus-visible):not(:disabled)::before {
+:is(.search-button, .transport-skip):is(:hover, :focus-visible):not(:disabled)::before {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  inline-size: min(100%, calc((var(--control-size) + var(--transport-size)) / 2));
+  inline-size: min(
+    100%,
+    calc((var(--control-size) + var(--transport-size, var(--control-size))) / 2)
+  );
   aspect-ratio: 1;
   border-radius: inherit;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -710,8 +717,7 @@ dialog::backdrop {
 
 #account-dialog,
 .library-dialog {
-  --account-line: color-mix(in srgb, var(--accent) 34%, #181218);
-  border-color: var(--account-line);
+  border-color: var(--field-line);
   background: color-mix(in srgb, var(--accent) 10%, #181218);
 }
 
@@ -835,18 +841,6 @@ dialog::backdrop {
   font-size: 0.875rem;
 }
 
-.dialog-field input,
-.share-actions input {
-  min-width: 0;
-  width: 100%;
-  color: inherit;
-  padding: 0.65rem;
-  border: 1px solid var(--account-line);
-  border-radius: var(--control-radius);
-  background: #1b151e;
-  caret-color: var(--accent);
-}
-
 input:focus {
   border-color: var(--accent);
 }
@@ -874,7 +868,7 @@ input:focus {
 
 .mode-button {
   color: var(--accent);
-  border-color: var(--account-line);
+  border-color: var(--field-line);
   white-space: normal;
 }
 
@@ -1008,7 +1002,7 @@ input:focus {
 }
 
 .profile-sections details {
-  border-top: 1px solid var(--account-line);
+  border-top: 1px solid var(--field-line);
   padding: 0.45rem 0;
 }
 

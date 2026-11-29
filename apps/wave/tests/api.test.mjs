@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { youtubeClipId, youtubeEmbed } from '../site/youtube.mjs';
 
 const app = new URL('../', import.meta.url);
 const catalog = JSON.parse(await readFile(new URL('site/catalog.json', app), 'utf8'));
@@ -244,49 +243,6 @@ test('оценки известных клипов сохраняются и с�
   assert.deepEqual(withoutDislike.playback, { [published.id]: 1 });
   await visit({ action: 'rate', id: embedded.id, value: 0 });
   assert.deepEqual((await visit()).ratings, {});
-});
-
-test('каталог YouTube заменяет выдачу и сохраняет оценки прежнего каталога', async (t) => {
-  const temp = await mkdtemp(path.join(tmpdir(), 'wave-youtube-test-'));
-  const root = await startPreview(t, temp, { dbPath: path.join(temp, 'wave.sqlite3') });
-  const api = root + '/wave/api.php';
-  const visit = client(api);
-  const readStation = () => fetch(api + '?station=1');
-  assert.deepEqual(await (await readStation()).json(), { provider: 'legacy' });
-  await visit();
-  await visit({ action: 'register', login: 'youtube@example.invalid', password: 'test' });
-  await visit({ action: 'rate', id: first.id, value: 1 });
-
-  const videoId = 'eVTXPUF4Oz4';
-  const clip = {
-    id: youtubeClipId(videoId),
-    provider: 'youtube',
-    videoId,
-    artist: 'Linkin Park',
-    title: 'In the End',
-    tags: ['rock'],
-    credit: 'Linkin Park',
-    source: 'https://www.youtube.com/watch?v=' + videoId,
-    embed: youtubeEmbed(videoId),
-    duration: 216,
-  };
-  const snapshot = path.join(temp, 'youtube-catalog.json');
-  const storeCatalog = (expiresAt) =>
-    writeFile(snapshot, JSON.stringify({ version: 1, expiresAt, clips: [clip] }));
-  await storeCatalog(new Date(Date.now() + 86400000));
-  assert.deepEqual(await (await readStation()).json(), {
-    provider: 'youtube',
-    clips: [clip],
-    archive: [],
-  });
-  assert.deepEqual(await (await fetch(api + '?catalog=1')).json(), { clips: [] });
-  await visit({ action: 'rate', id: clip.id, value: -1 });
-  assert.deepEqual((await visit()).ratings, { [first.id]: 1, [clip.id]: -1 });
-
-  await storeCatalog(new Date(0));
-  assert.equal((await readStation()).status, 503);
-  await visit({ action: 'rate', id: first.id, value: 0 });
-  assert.deepEqual((await visit()).ratings, { [clip.id]: -1 });
 });
 
 test('лента принимает полный музыкальный клип и отбрасывает материалы о нём', () => {

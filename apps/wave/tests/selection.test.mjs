@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { candidateIndex, verifiedClip } from '../catalog/verify-youtube.mjs';
+import { parseClip, permitsPlayback } from '../catalog/import-rutube.mjs';
 import { searchClips } from '../site/library.mjs';
 import {
   createPlaybackProgress,
@@ -10,51 +10,54 @@ import {
   watchedSeconds,
 } from '../site/playback.mjs';
 import { clipGenre, pickClip } from '../site/selection.mjs';
-import { youtubeClipId } from '../site/youtube.mjs';
 
 const seed = { id: 'seed', artist: 'A', tags: ['pop', 'dance'] };
 const similar = { id: 'similar', artist: 'B', tags: ['pop', 'dance'] };
 const unrelated = { id: 'unrelated', artist: 'C', tags: ['folk', 'slow'] };
 const catalog = [seed, similar, unrelated];
 
-test('импорт YouTube отбирает доступные музыкальные клипы и различает регистр ID', () => {
-  const song = { videoId: 'Dn8vzTsnPps', artist: 'Limp Bizkit', title: 'My Way', tags: ['rock'] };
-  const resource = {
-    id: song.videoId,
-    status: { embeddable: true, privacyStatus: 'public' },
-    contentDetails: { duration: 'PT4M52S', regionRestriction: { blocked: ['US'] } },
-    snippet: {
-      title: 'Limp Bizkit - My Way',
-      categoryId: '10',
-      liveBroadcastContent: 'none',
-      channelTitle: 'limpbizkit',
-    },
+function drawCount(station, ratings, options, accept) {
+  return Array.from({ length: 100 }, (_, index) =>
+    pickClip(station, ratings, { ...options, random: () => (index + 0.5) / 100 }),
+  ).filter(accept).length;
+}
+
+test('массовый импорт RUTUBE отбирает отдельные музыкальные клипы с точным ID встраивания', () => {
+  const id = 'a'.repeat(32);
+  const item = {
+    id,
+    title: 'Linkin Park — Numb (Official Music Video)',
+    duration: 186,
+    author: { id: 142, name: 'Music channel' },
+    category: { id: 6 },
+    is_hidden: false,
+    is_adult: false,
+    embed_url: 'https://rutube.ru/play/embed/' + id,
+    thumbnail_url: 'https://pic.rtbcdn.ru/example.jpg',
   };
-  assert.equal(candidateIndex([song, { ...song }]).size, 1);
-  assert.notEqual(youtubeClipId(song.videoId), youtubeClipId(song.videoId.toLowerCase()));
-  assert.equal(youtubeClipId(song.videoId + '\n'), null);
-  const clip = verifiedClip(resource, song, ['RU']);
-  assert.equal(clip.duration, 292);
-  assert.equal(clip.id, youtubeClipId(song.videoId));
-  assert.equal(clip.embed, 'https://www.youtube-nocookie.com/embed/' + song.videoId);
-  assert.equal(verifiedClip(resource, song, ['US']), null);
-  for (const update of [
-    { status: { ...resource.status, embeddable: false } },
-    { status: { ...resource.status, privacyStatus: 'private' } },
-    { snippet: { ...resource.snippet, liveBroadcastContent: 'upcoming' } },
-    { snippet: { ...resource.snippet, title: 'My Way (Official Audio)' } },
-    {
-      contentDetails: {
-        ...resource.contentDetails,
-        contentRating: { ytRating: 'ytAgeRestricted' },
-      },
-    },
+  const source = { names: ['Linkin Park', 'Линкин Парк'], genre: 'rock' };
+  const { clip } = parseClip(item, source);
+  assert.equal(clip.id, 'rutube-' + id);
+  assert.equal(clip.title, 'Numb');
+  assert.equal(clip.credit, 'Music channel');
+  assert.deepEqual(clip.aliases, ['Линкин Парк']);
+  for (const changed of [
+    { title: 'Linkin Park — Numb (Karaoke)' },
+    { title: 'Muse — Numb (Official Music Video)' },
+    { duration: 25 },
+    { is_paid: true },
+    { category: { id: 13 } },
+    { embed_url: 'https://rutube.ru/play/embed/' + 'b'.repeat(32) },
   ]) {
-    assert.equal(verifiedClip({ ...resource, ...update }, song, ['RU']), null);
+    assert.equal(parseClip({ ...item, ...changed }, source), null);
   }
+  const options = { effective_video: id, acl_access: { allowed: true }, has_video: true };
+  assert.equal(permitsPlayback(options, id), true);
+  assert.equal(permitsPlayback({ ...options, acl_access: { allowed: false } }, id), false);
+  assert.equal(permitsPlayback(options, 'b'.repeat(32)), false);
 });
 
-test('архивная оценка влияет на новую ленту, а архивный клип остаётся вне выдачи', () => {
+test('оценка архивного клипа учитывается в подборе RUTUBE', () => {
   const station = [similar, unrelated];
   const archive = [seed];
   assert.ok(
@@ -66,12 +69,6 @@ test('архивная оценка влияет на новую ленту, а 
     0,
   );
 });
-
-function drawCount(station, ratings, options, accept) {
-  return Array.from({ length: 100 }, (_, index) =>
-    pickClip(station, ratings, { ...options, random: () => (index + 0.5) / 100 }),
-  ).filter(accept).length;
-}
 
 test('лайк и дизлайк меняют частоту клипов того же жанра от других исполнителей', () => {
   const similarCount = (rating) =>

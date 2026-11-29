@@ -4,8 +4,6 @@ import { setupLibrary, sharedWaveKey } from './library.mjs?v=5';
 import { playbackSignal, watchedReplay, watchedSeconds } from './playback.mjs?v=1';
 import { pickClip } from './selection.mjs?v=8';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=4';
-import { setupYouTubePlayer } from './youtube-player.mjs?v=1';
-import { youtubeClipId } from './youtube.mjs?v=1';
 
 const get = (id) => document.getElementById(id);
 const toggle = get('toggle');
@@ -66,19 +64,11 @@ const account = setupAccount(
 );
 const current = () => history[position];
 const trackOnScreen = () => current() ?? history[0];
-const embedEvents = {
+const embedded = setupEmbedPlayer(screen, {
   onState: onEmbedState,
   onProgress: checkReplay,
-};
-const rutube = setupEmbedPlayer(screen, {
-  ...embedEvents,
-  onSelection: (id, fromGesture) => selectEmbeddedClip('rutube-' + id, fromGesture),
+  onSelection: selectEmbeddedClip,
 });
-const youtube = setupYouTubePlayer(screen, {
-  ...embedEvents,
-  onSelection: (id, fromGesture) => selectEmbeddedClip(youtubeClipId(id), fromGesture),
-});
-let embedded = rutube;
 const activeRatings = () => (shared ? {} : account.ratings);
 const library = setupLibrary(account, selectClip, () => ({ catalog, archive, catalogFailed }));
 
@@ -136,8 +126,7 @@ function render() {
     get('track-title').textContent = track.title;
     get('clip-credit').textContent = track.credit;
     source.href = track.source;
-    source.textContent =
-      track.provider === 'youtube' ? 'YouTube' : track.embed ? 'RUTUBE' : 'Wikimedia Commons';
+    source.textContent = track.embed ? 'RUTUBE' : 'Wikimedia Commons';
     license.hidden = !track.license;
     if (track.license) {
       license.textContent = track.license.name;
@@ -217,10 +206,6 @@ function onEmbedState(state) {
     return;
   } else if (state === 'ready') {
     message.textContent = 'Нажмите ▶ в плеере, если клип не запустился.';
-  } else if (state === 'provider-error') {
-    message.textContent = 'YouTube не загрузился. Нажмите «Воспроизвести», чтобы повторить.';
-  } else if (state === 'loading') {
-    message.textContent = 'Загружаем плеер…';
   }
   render();
 }
@@ -275,12 +260,7 @@ function show(
     clearNativeVideo();
     embedState = 'loading';
     message.textContent = 'Загружаем плеер…';
-    if (!adoptEmbed) {
-      const player = clip.provider === 'youtube' ? youtube : rutube;
-      if (embedded !== player) embedded.clear();
-      embedded = player;
-      embedded.load(clip);
-    }
+    if (!adoptEmbed) embedded.load(clip);
     render();
     return;
   }
@@ -342,10 +322,10 @@ function selectClip(clip, { recommended = false, adoptEmbed = false } = {}) {
 
 function selectEmbeddedClip(id, fromGesture) {
   clearTimeout(nextAfterEmbed);
-  const clip = catalog.find((item) => item.id === id);
+  const clip = catalog.find((item) => item.id === 'rutube-' + id);
   if (clip) {
     selectClip(clip, { recommended: fromGesture, adoptEmbed: true });
-    return clip;
+    return;
   }
   recordPlayback('leave');
   unlistedEmbed = true;
@@ -415,7 +395,7 @@ async function refreshCatalog() {
     const { clips } = await response.json();
     const combined = new Map(catalog.map((clip) => [clip.id, clip]));
     for (const clip of clips) {
-      if (!combined.has(clip.id)) combined.set(clip.id, clip);
+      if (clip.provider === 'rutube' && !combined.has(clip.id)) combined.set(clip.id, clip);
     }
     catalog = [...combined.values()];
     if (!history.length && position < 0) {
@@ -432,22 +412,16 @@ async function loadCatalog() {
   message.textContent = '';
   render();
   try {
-    const [stationResponse, legacyResponse] = await Promise.all([
-      fetch('./api.php?station=1', { signal: AbortSignal.timeout(25000) }),
-      fetch('./catalog.json?v=9', { signal: AbortSignal.timeout(8000) }),
-    ]);
-    if (!stationResponse.ok || !legacyResponse.ok) throw new Error();
-    const [station, legacy] = await Promise.all([stationResponse.json(), legacyResponse.json()]);
-    const clips = station.provider === 'youtube' ? station.clips : legacy;
+    const response = await fetch('./catalog.json?v=10', { signal: AbortSignal.timeout(25000) });
+    if (!response.ok) throw new Error();
+    const clips = await response.json();
     if (!Array.isArray(clips) || !clips.length) throw new Error();
     await Promise.all([account.ready, library.ready]);
-    catalog = clips;
-    archive =
-      station.provider === 'youtube'
-        ? [...new Map([...station.archive, ...legacy].map((clip) => [clip.id, clip])).values()]
-        : [];
+    catalog = clips.filter((clip) => clip.provider === 'rutube');
+    archive = clips.filter((clip) => clip.provider !== 'rutube');
+    if (!catalog.length) throw new Error();
     preparePreview();
-    if (station.provider === 'legacy') void refreshCatalog();
+    void refreshCatalog();
   } catch {
     catalogFailed = true;
     message.textContent =
@@ -532,12 +506,7 @@ like.addEventListener('click', () => rateCurrent(1));
 dislike.addEventListener('click', () => rateCurrent(-1));
 
 poster.addEventListener('load', () => {
-  if (
-    !current() &&
-    trackOnScreen()?.provider !== 'youtube' &&
-    poster.naturalWidth &&
-    poster.naturalHeight
-  ) {
+  if (!current() && poster.naturalWidth && poster.naturalHeight) {
     deck.style.setProperty('--video-ratio', String(poster.naturalWidth / poster.naturalHeight));
   }
 });

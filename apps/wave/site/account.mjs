@@ -1,10 +1,5 @@
 const ratingsKey = 'wave:ratings';
 const playbackKey = 'wave:playback';
-const ratingFeedback = {
-  1: 'Похожие клипы будут появляться чаще.',
-  0: 'Оценка снята.',
-  '-1': 'Клип скрыт из подборки. Похожие будут появляться реже.',
-};
 
 function readGuestSignals(key) {
   try {
@@ -27,10 +22,9 @@ function saveGuestSignals(key, values) {
   }
 }
 
-export function setupAccount(onChange) {
+export function setupAccount(onChange, onRatingError) {
   const get = (id) => document.getElementById(id);
   const button = get('account-button');
-  const message = get('account-message');
   const dialog = get('account-dialog');
   const profile = get('profile-dialog');
   const profileStatus = get('profile-status');
@@ -106,7 +100,6 @@ export function setupAccount(onChange) {
   }
 
   function openLogin() {
-    message.textContent = '';
     form.reset();
     setMode(false);
     dialog.showModal();
@@ -156,12 +149,10 @@ export function setupAccount(onChange) {
         if (accountRatings[id]) return;
         const data = await request({ action: 'like-replay', id });
         accountRatings = { ...accountRatings, [id]: data.ratings[id] };
-        if (data.ratings[id] === 1)
-          message.textContent = 'Повторный просмотр сохранён в понравившихся.';
         render();
       },
       () => {
-        message.textContent = 'Не удалось сохранить повторный просмотр.';
+        onRatingError('Не удалось сохранить повторный просмотр.');
       },
     );
   }
@@ -171,7 +162,7 @@ export function setupAccount(onChange) {
       openLogin();
       return;
     }
-    message.textContent = profileStatus.textContent = '';
+    profileStatus.textContent = '';
     profile.showModal();
   });
 
@@ -182,7 +173,6 @@ export function setupAccount(onChange) {
       await writes;
       apply(await request({ action: 'logout' }));
       profile.close();
-      message.textContent = 'Вы вышли из аккаунта.';
     } catch (error) {
       profileStatus.textContent = error.status
         ? error.message
@@ -237,12 +227,10 @@ export function setupAccount(onChange) {
         // Сервер уже сохранил предпочтения.
       }
       dialog.close();
-      message.textContent = '';
     } catch (error) {
       errorMessage.textContent = error.status
         ? error.message
         : 'Аккаунт временно недоступен. Попробуйте снова.';
-      if (!dialog.open) message.textContent = errorMessage.textContent;
       if (error.status === 403) csrf = '';
     } finally {
       busy = false;
@@ -298,37 +286,46 @@ export function setupAccount(onChange) {
         render();
       }
     },
-    async rate(id, direction) {
+    async rate(id, value) {
       if (busy) return;
-      const value = this.ratings[id] === direction ? 0 : direction;
+      const previous = this.ratings[id];
+      if ((previous ?? 0) === value) return;
       const ratings = { ...this.ratings };
       if (value) ratings[id] = value;
       else delete ratings[id];
-      message.textContent = '';
-      const feedback = ratingFeedback[value];
       if (!username) {
         guestRatings = ratings;
         saveGuestSignals(ratingsKey, guestRatings);
-        message.textContent = feedback;
         render();
         return;
       }
-      const previousRatings = accountRatings;
-      accountRatings = ratings;
+
+      const inProfile = profile.open;
+      if (inProfile) {
+        profileStatus.textContent = 'Снимаем оценку…';
+      } else {
+        accountRatings = ratings;
+      }
       busy = true;
       render();
       try {
         await writes;
         apply(await request({ action: 'rate', id, value }));
-        message.textContent = feedback;
+        if (inProfile) profileStatus.textContent = '';
       } catch (error) {
-        accountRatings = previousRatings;
         if (error.status === 401 || error.status === 403) {
           apply({ username: null, ratings: {}, csrf: '' });
           profile.close();
-          message.textContent = 'Войдите снова, чтобы сохранить оценку в аккаунте.';
+          onRatingError('Войдите снова, чтобы сохранить оценку в аккаунте.');
         } else {
-          message.textContent = 'Не удалось сохранить оценку. Попробуйте снова.';
+          if (!inProfile) {
+            accountRatings = { ...accountRatings };
+            if (previous) accountRatings[id] = previous;
+            else delete accountRatings[id];
+          }
+          const feedback = 'Не удалось сохранить оценку. Попробуйте снова.';
+          if (inProfile && profile.open) profileStatus.textContent = feedback;
+          else onRatingError(feedback);
         }
       } finally {
         busy = false;

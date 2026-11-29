@@ -199,7 +199,7 @@ test('пропуски и досмотры переносятся в аккау�
   assert.deepEqual(other.playback, {});
 });
 
-test('реакции сохраняются для встроенного клипа и клипа из обновлённой ленты', async (t) => {
+test('оценки известных клипов сохраняются и снимаются даже после ухода клипа из ленты', async (t) => {
   const temp = await mkdtemp(path.join(tmpdir(), 'wave-catalog-test-'));
   const dbPath = path.join(temp, 'wave.sqlite3');
   const root = await startPreview(t, temp, { dbPath });
@@ -230,6 +230,19 @@ test('реакции сохраняются для встроенного кли
   assert.deepEqual((await visit()).ratings, { [embedded.id]: 1, [published.id]: -1 });
   await visit({ action: 'playback', id: published.id, value: 1 });
   assert.deepEqual((await visit()).playback, { [published.id]: 1 });
+  execFileSync('php', [
+    '-r',
+    `$db = new PDO('sqlite:' . $argv[1]);
+     $db->exec("UPDATE catalog_cache SET clips = '[]'");`,
+    dbPath,
+  ]);
+  await visit({ action: 'rate', id: published.id, value: 1 }, 400);
+  await visit({ action: 'rate', id: '../site/catalog.json', value: 0 }, 400);
+  const withoutDislike = await visit({ action: 'rate', id: published.id, value: 0 });
+  assert.deepEqual(withoutDislike.ratings, { [embedded.id]: 1 });
+  assert.deepEqual(withoutDislike.playback, { [published.id]: 1 });
+  await visit({ action: 'rate', id: embedded.id, value: 0 });
+  assert.deepEqual((await visit()).ratings, {});
 });
 
 test('лента принимает полный музыкальный клип и отбрасывает материалы о нём', () => {
@@ -343,6 +356,15 @@ test('ссылка постоянна, общая волна раскрывае�
   });
   assert.match(original.wave, /^[a-f0-9]{32}$/);
   assert.deepEqual(original.subscriptions, []);
+  const wavePath = '/wave/' + original.wave;
+  const wavePage = await fetch(root + wavePath);
+  assert.equal(wavePage.status, 200);
+  assert.equal(await wavePage.text(), await (await fetch(root + '/wave/')).text());
+  for (const olderPath of [wavePath + '/', '/wave/?wave=' + original.wave]) {
+    const moved = await fetch(root + olderPath, { redirect: 'manual' });
+    assert.equal(moved.status, 301);
+    assert.equal(moved.headers.get('location'), wavePath);
+  }
   const publicUrl = api + '?wave=' + original.wave;
   const publicView = await fetch(publicUrl);
   assert.equal(publicView.status, 200);

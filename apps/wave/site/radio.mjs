@@ -1,6 +1,6 @@
-import { setupAccount } from './account.mjs?v=7';
+import { setupAccount } from './account.mjs?v=8';
 import { setupEmbedPlayer } from './embed-player.mjs?v=6';
-import { setupLibrary, sharedWaveKey } from './library.mjs?v=1';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=2';
 import { playbackSignal, watchedReplay, watchedSeconds } from './playback.mjs?v=1';
 import { pickClip } from './selection.mjs?v=7';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=4';
@@ -52,10 +52,15 @@ let selectedRecommendation = false;
 let unlistedEmbed = false;
 let nextAfterEmbed;
 const unavailable = new Set();
-const account = setupAccount(() => {
-  if (position < 0 && catalog.length && previewRatings !== account.ratings) preparePreview();
-  render();
-});
+const account = setupAccount(
+  () => {
+    if (position < 0 && catalog.length && previewRatings !== account.ratings) preparePreview();
+    render();
+  },
+  (error) => {
+    message.textContent = error;
+  },
+);
 const current = () => history[position];
 const trackOnScreen = () => current() ?? history[0];
 const embedded = setupEmbedPlayer(screen, {
@@ -64,13 +69,7 @@ const embedded = setupEmbedPlayer(screen, {
   onSelection: selectEmbeddedClip,
 });
 const activeRatings = () => (shared ? {} : account.ratings);
-const library = setupLibrary(account, selectClip, () => ({
-  catalog,
-  catalogFailed,
-  track: unlistedEmbed ? null : trackOnScreen(),
-  unavailable,
-  ratings: activeRatings(),
-}));
+const library = setupLibrary(account, selectClip, () => ({ catalog, catalogFailed }));
 
 function rateableClip() {
   if (shared || unlistedEmbed || unavailable.has(current()?.id)) return null;
@@ -120,7 +119,6 @@ function render() {
   like.setAttribute('aria-pressed', String(account.ratings[rated?.id] === 1));
   dislike.setAttribute('aria-pressed', String(account.ratings[rated?.id] === -1));
   trackDetails.hidden = !track;
-  get('related-button').hidden = !track;
   library.render();
   if (track) {
     get('track-artist').textContent = track.artist;
@@ -309,9 +307,8 @@ function advance(afterDislike) {
   return true;
 }
 
-function selectClip(clip, kind, adoptEmbed = false) {
+function selectClip(clip, { recommended = false, adoptEmbed = false } = {}) {
   if (!library.canPlay) return;
-  const recommended = kind === 'recommendation';
   if (clip === current() && !unlistedEmbed) return;
   recordPlayback('leave');
   if (!shared && recommended && !account.ratings[clip.id]) account.recordPlayback(clip.id, 1);
@@ -325,7 +322,7 @@ function selectEmbeddedClip(id, fromGesture) {
   clearTimeout(nextAfterEmbed);
   const clip = catalog.find((item) => item.id === 'rutube-' + id);
   if (clip) {
-    selectClip(clip, fromGesture ? 'recommendation' : 'embedded', true);
+    selectClip(clip, { recommended: fromGesture, adoptEmbed: true });
     return;
   }
   recordPlayback('leave');
@@ -338,7 +335,7 @@ function rateCurrent(direction) {
   const clip = rateableClip();
   if (!clip) return;
   const before = account.ratings[clip.id];
-  void account.rate(clip.id, direction);
+  void account.rate(clip.id, before === direction ? 0 : direction);
   const after = account.ratings[clip.id];
   if (clip !== current() || before === after) return;
 
@@ -456,7 +453,9 @@ document.addEventListener('keydown', (event) => {
   const target = event.target;
   if (
     !(target instanceof Element) ||
-    target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
+    target.closest(
+      '#header-search, input, textarea, select, [contenteditable]:not([contenteditable="false"])',
+    ) ||
     document.querySelector('dialog[open]')
   )
     return;

@@ -1,4 +1,4 @@
-import { clipGenre, normalizeName, pickClip } from './selection.mjs?v=7';
+import { clipGenre, normalizeName } from './selection.mjs?v=7';
 
 const genreNames = {
   pop: 'Поп',
@@ -17,19 +17,26 @@ const genreNames = {
 const get = (id) => document.getElementById(id);
 
 function waveUrl(slug) {
-  const url = new URL('./', location.href);
-  url.searchParams.set('wave', slug);
-  return url.href;
+  return new URL('./' + slug, location.href).href;
 }
 
 export function sharedWaveKey() {
-  return new URLSearchParams(location.search).get('wave');
+  const slug = location.pathname.match(/\/([a-f0-9]{32})$/)?.[1];
+  if (slug) return slug;
+
+  const legacy = new URLSearchParams(location.search).get('wave');
+  if (legacy && /^[a-f0-9]{32}$/.test(legacy)) {
+    history.replaceState(history.state, '', waveUrl(legacy));
+  }
+  return legacy;
 }
 
 export function setupLibrary(account, selectClip, getStation) {
   const query = get('search-query');
-  const search = get('search-dialog');
-  const related = get('related-dialog');
+  const search = get('header-search');
+  const searchButton = get('search-button');
+  const searchPanel = get('search-panel');
+  const searchResults = get('search-results');
   const profile = get('profile-dialog');
   const link = get('wave-link');
   const wave = sharedWaveKey();
@@ -38,29 +45,37 @@ export function setupLibrary(account, selectClip, getStation) {
   let subscriptionError = '';
   let previousProfile;
   let previousSearch;
+  let backdropPressed = false;
 
-  function showClips(list, clips, dialog, kind) {
-    list.replaceChildren(
-      ...clips.map((clip) => {
-        const row = document.createElement('li');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'text-button';
-        button.textContent = clip.artist + ' — ' + clip.title;
-        const genre = genreNames[clipGenre(clip)];
-        if (genre && kind !== 'profile') {
-          const label = document.createElement('small');
-          label.textContent = genre;
-          button.append(label);
-        }
-        button.addEventListener('click', () => {
-          dialog.close();
-          selectClip(clip, kind);
-        });
-        row.append(button);
-        return row;
-      }),
-    );
+  function clipButton(text, play) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'text-button clip-play';
+    button.textContent = text;
+    button.addEventListener('click', play);
+    return button;
+  }
+
+  function closeSearch(returnFocus) {
+    search.hidden = true;
+    searchButton.setAttribute('aria-expanded', 'false');
+    if (returnFocus) searchButton.focus();
+  }
+
+  function searchResult(clip) {
+    const row = document.createElement('li');
+    const button = clipButton(clip.artist + ' — ' + clip.title, () => {
+      closeSearch(true);
+      selectClip(clip);
+    });
+    const genre = genreNames[clipGenre(clip)];
+    if (genre) {
+      const label = document.createElement('small');
+      label.textContent = genre;
+      button.append(label);
+    }
+    row.append(button);
+    return row;
   }
 
   function renderSearch() {
@@ -69,6 +84,7 @@ export function setupLibrary(account, selectClip, getStation) {
     const state = [catalog, catalogFailed, normalized];
     if (previousSearch?.every((value, i) => value === state[i])) return;
     previousSearch = state;
+    searchPanel.hidden = !normalized;
     const terms = normalized.split(' ').filter(Boolean);
     const matches = terms.length
       ? catalog.filter((clip) => {
@@ -84,38 +100,93 @@ export function setupLibrary(account, selectClip, getStation) {
         })
       : [];
     const limit = 60;
-    get('search-status').textContent = catalogFailed
-      ? 'Каталог не загрузился. Закройте поиск и повторите загрузку в плеере.'
-      : !catalog.length
-        ? 'Загружаем каталог…'
-        : !terms.length
-          ? 'Введите запрос, чтобы найти клип.'
+    get('search-status').textContent = !terms.length
+      ? ''
+      : catalogFailed
+        ? 'Каталог не загрузился. Закройте поиск и повторите загрузку в плеере.'
+        : !catalog.length
+          ? 'Загружаем каталог…'
           : matches.length
             ? (matches.length > limit ? 'Первые ' + limit + ' из ' : 'Найдено: ') + matches.length
             : 'Клипы по этому запросу не найдены.';
-    showClips(get('search-results'), matches.slice(0, limit), search, 'search');
+    searchResults.replaceChildren(...matches.slice(0, limit).map(searchResult));
+  }
+
+  function ratedClipRow(id, clip) {
+    const row = document.createElement('li');
+    row.className = 'rated-clip';
+    row.dataset.clipId = id;
+    const title = clip ? clip.artist + ' — ' + clip.title : id;
+    if (clip) {
+      row.append(
+        clipButton(title, () => {
+          profile.close();
+          selectClip(clip);
+        }),
+      );
+    } else {
+      const unavailable = document.createElement('span');
+      const key = document.createElement('small');
+      unavailable.textContent = 'Клип недоступен';
+      key.textContent = id;
+      unavailable.append(key);
+      row.append(unavailable);
+    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'text-button remove-rating';
+    remove.textContent = 'Снять оценку';
+    remove.setAttribute('aria-label', 'Снять оценку: ' + title);
+    remove.setAttribute('aria-disabled', String(account.busy));
+    remove.addEventListener('click', () => {
+      if (!account.busy) void account.rate(id, 0);
+    });
+    row.append(remove);
+    return row;
+  }
+
+  function renderRatings(list, ids, byId) {
+    const active = document.activeElement;
+    const focusedRow = list.contains(active) ? active.closest('li') : null;
+    const previousIndex = focusedRow ? Array.from(list.children).indexOf(focusedRow) : -1;
+    const rows = ids.map((id) => ratedClipRow(id, byId.get(id)));
+    list.replaceChildren(...rows);
+    if (!focusedRow) return;
+
+    const same = rows.find((row) => row.dataset.clipId === focusedRow.dataset.clipId);
+    const selector = active.matches('.remove-rating') ? '.remove-rating' : '.clip-play';
+    const next = rows[Math.min(previousIndex, rows.length - 1)];
+    const target =
+      same?.querySelector(selector) ??
+      next?.querySelector('.remove-rating') ??
+      list.closest('details').querySelector('summary');
+    target.focus();
   }
 
   function renderProfile() {
     const { catalog } = getStation();
     if (!account.wave || !profile.open) return;
+    const status = String(account.busy);
+    for (const button of profile.querySelectorAll('.remove-rating')) {
+      button.setAttribute('aria-disabled', status);
+    }
     const state = [account.wave, account.ratings, account.subscriptions, catalog];
     if (previousProfile?.every((value, i) => value === state[i])) return;
     previousProfile = state;
     link.value = waveUrl(account.wave);
+    const byId = new Map(catalog.map((clip) => [clip.id, clip]));
+    const ratings = Object.entries(account.ratings);
     for (const [kind, value] of [
       ['liked', 1],
       ['disliked', -1],
     ]) {
-      const clips = catalog.filter((clip) => account.ratings[clip.id] === value);
-      const count = Object.values(account.ratings).filter((rating) => rating === value).length;
-      get(kind + '-count').textContent = String(count);
-      get(kind + '-empty').textContent = !count
-        ? 'Здесь появятся ваши оценки.'
-        : count > clips.length
-          ? 'Часть клипов сейчас недоступна в каталоге.'
-          : '';
-      showClips(get(kind + '-clips'), clips, profile, 'profile');
+      const ids = catalog.filter(({ id }) => account.ratings[id] === value).map(({ id }) => id);
+      for (const [id, rating] of ratings) {
+        if (rating === value && !byId.has(id)) ids.push(id);
+      }
+      get(kind + '-count').textContent = String(ids.length);
+      get(kind + '-empty').textContent = ids.length ? '' : 'Здесь появятся ваши оценки.';
+      renderRatings(get(kind + '-clips'), ids, byId);
     }
     get('subscriptions-count').textContent = String(account.subscriptions.length);
     get('subscriptions-empty').textContent = account.subscriptions.length
@@ -138,7 +209,7 @@ export function setupLibrary(account, selectClip, getStation) {
     const shared = get('shared-wave');
     const follow = get('follow-wave');
     shared.hidden = false;
-    get('search-button').disabled = genres === null;
+    searchButton.disabled = genres === null;
     const title = get('shared-title');
     title.textContent = genres ? 'Волна · ' + wave.slice(-8) : 'Общая волна';
     get('shared-description').textContent =
@@ -176,39 +247,50 @@ export function setupLibrary(account, selectClip, getStation) {
     renderShared();
   }
 
-  get('search-button').addEventListener('click', () => {
-    search.showModal();
+  searchButton.addEventListener('click', () => {
+    search.hidden = false;
+    searchButton.setAttribute('aria-expanded', 'true');
+    query.focus();
+    query.select();
     renderSearch();
   });
+  get('search-close').addEventListener('click', () => closeSearch(true));
   query.addEventListener('input', renderSearch);
-  query.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.isComposing) return;
-    event.preventDefault();
-    search.close();
+  search.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSearch(true);
+    } else if (event.target === query && event.key === 'ArrowDown' && !searchPanel.hidden) {
+      const first = searchResults.querySelector('button');
+      if (first) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  const header = search.closest('header');
+  document.addEventListener('click', (event) => {
+    if (!search.hidden && !header.contains(event.target)) closeSearch(false);
   });
   get('account-button').addEventListener('click', renderProfile);
-  get('related-button').addEventListener('click', () => {
-    const { catalog, track, unavailable, ratings } = getStation();
-    if (!track) return;
-    const excluded = new Set([...unavailable, track.id]);
-    const byGenre = catalog.filter((clip) => clipGenre(clip) === clipGenre(track));
-    const clips = [];
-    for (let i = 0; i < 6; i++) {
-      const clip = pickClip(
-        byGenre,
-        { ...ratings, [track.id]: 1 },
-        {
-          unavailable: excluded,
-          recent: [track.id, ...clips.map(({ id }) => id)],
-        },
-      );
-      if (!clip) break;
-      clips.push(clip);
-      excluded.add(clip.id);
-    }
-    get('related-status').textContent = clips.length ? '' : 'Похожие клипы пока не найдены.';
-    showClips(get('related-results'), clips, related, 'recommendation');
-    related.showModal();
+  function onBackdrop(event) {
+    if (event.target !== profile) return false;
+    const { left, right, top, bottom } = profile.getBoundingClientRect();
+    return (
+      event.clientX < left ||
+      event.clientX >= right ||
+      event.clientY < top ||
+      event.clientY >= bottom
+    );
+  }
+
+  profile.addEventListener('pointerdown', (event) => {
+    backdropPressed = onBackdrop(event);
+  });
+  profile.addEventListener('click', (event) => {
+    if (backdropPressed && onBackdrop(event)) profile.close();
+    backdropPressed = false;
   });
   get('copy-wave').addEventListener('click', async () => {
     const feedback = get('profile-status');
@@ -247,7 +329,7 @@ export function setupLibrary(account, selectClip, getStation) {
     render() {
       renderShared();
       renderProfile();
-      if (search.open) renderSearch();
+      if (!search.hidden) renderSearch();
     },
   };
 }

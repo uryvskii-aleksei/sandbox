@@ -14,7 +14,7 @@ import { CardTitleEditor, CardTitleFit } from './CardTitleEditor';
 import { linkPort, routeBoardLinks, routeConnection } from './connectionRoutes';
 import { LinkControl } from './LinkControl';
 import { IconButton } from './ui';
-import { ancestorLinks, canConnect, cardDimensions, clampCardSize } from './graph';
+import { activeLinks, canConnect, cardDimensions, clampCardSize } from './graph';
 import { isTextInput, markTools } from './shortcuts';
 import { readLocal, writeLocal } from './storage';
 import { TrashDialog } from './TrashDialog';
@@ -426,10 +426,11 @@ export function Board({
     };
   }, [referenceKey, referenceRevision]);
   const selection = visible.some((card) => card.id === selectedId) ? selectedId : null;
-  const ancestors = useMemo(() => ancestorLinks(links, selection), [links, selection]);
-  const related = (link: CardLink) => ancestors.has(link) || link.source === selection;
+  const highlightedLinks = useMemo(() => activeLinks(links, selection), [links, selection]);
   const neighbors = new Set(
-    routedLinks.flatMap(({ link }) => (related(link) ? [link.source, link.target] : [])),
+    routedLinks.flatMap(({ link }) =>
+      highlightedLinks.has(link) ? [link.source, link.target] : [],
+    ),
   );
   const fit = (items = visible) => {
     if (!root.current || !items.length) return;
@@ -1584,7 +1585,11 @@ export function Board({
               highlightedGroup.cards.includes(link.source) &&
               highlightedGroup.cards.includes(link.target);
             const appearance =
-              grouped || related(link) ? 'related-link' : selection === null ? '' : 'dimmed-link';
+              grouped || highlightedLinks.has(link)
+                ? 'related-link'
+                : selection === null
+                  ? ''
+                  : 'dimmed-link';
             return (
               <g key={key}>
                 <path
@@ -1617,7 +1622,7 @@ export function Board({
             key={key}
             link={link}
             highlighted={hoveredLink === key}
-            dimmed={selection !== null && !related(link)}
+            dimmed={selection !== null && !highlightedLinks.has(link)}
             busy={busy}
             style={{ left: center.x, top: center.y }}
             save={(item, label) => connect(item.source, item.target, label)}

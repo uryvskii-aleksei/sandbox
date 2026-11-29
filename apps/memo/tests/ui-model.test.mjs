@@ -4,7 +4,7 @@ import { linkPort, routeBoardLinks, routeConnection } from '../frontend/src/conn
 import { inlineText, replaceInlineText } from '../frontend/src/inline-text.ts';
 import { parseRoute, routeUrl } from '../frontend/src/routes.ts';
 import {
-  ancestorLinks,
+  activeLinks,
   branchIds,
   canConnect,
   cardDimensions,
@@ -78,11 +78,22 @@ test('editing archived descriptions preserves paragraph line breaks and empty co
   assert.deepEqual(replaceInlineText(updated, '').content, []);
 });
 
-test('active cards highlight every incoming branch through the roots', () => {
-  const links = [edge(1, 3), edge(2, 3), edge(3, 4), edge(1, 5), edge(4, 6)];
-  assert.deepEqual(ancestorLinks(links, 4), new Set(links.slice(0, 3)));
-  assert.equal(ancestorLinks(links, 1).size, 0);
-  assert.equal(ancestorLinks(links, null).size, 0);
+test('active cards highlight full incoming and outgoing branches without switching direction', () => {
+  const ancestors = [edge(1, 3), edge(2, 3), edge(3, 4), edge(5, 4)];
+  const descendants = [edge(4, 6), edge(4, 7), edge(6, 8), edge(7, 9), edge(8, 10)];
+  const other = [edge(1, 11), edge(3, 12), edge(13, 6), edge(14, 8)];
+  const links = [...ancestors, ...descendants, ...other];
+  assert.deepEqual(activeLinks(links, 4), new Set([...ancestors, ...descendants]));
+  assert.deepEqual(
+    activeLinks(links, 10),
+    new Set([...ancestors, descendants[0], descendants[2], descendants[4], other[2], other[3]]),
+  );
+  assert.equal(activeLinks(links, null).size, 0);
+});
+
+test('highlighting stays bounded if links contain a cycle', () => {
+  const links = [edge(1, 2), edge(2, 3), edge(3, 1)];
+  assert.deepEqual(activeLinks(links, 1), new Set(links));
 });
 
 test('default cards are 188 by 94 while manually resized cards keep their geometry', () => {

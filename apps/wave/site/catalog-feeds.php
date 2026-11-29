@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 const RUTUBE_CHANNELS = [
+    13190847 => ['folk', 'pop'],       // OTYKEN
+    30287277 => ['jazz'],              // Butman Music
     23894382 => ['rock', 'pop'],       // Союз Мьюзик
     23586656 => ['pop'],               // Gutseriev Media
     23342656 => ['pop', 'indie'],      // Velvet Music
@@ -28,7 +30,7 @@ const RUTUBE_CHANNELS = [
 function isAncillaryVideo(string $title): bool
 {
     return (bool) preg_match(
-        '/тизер|сниппет|shorts|трейлер|б[эе]кстейдж|back[\s-]*stage|making[\s-]+of|съ[её]мк[аи]\s+клипа|фильм\s+о\s+клипе|как\s+снимали|анонс\s+(?:клипа|концерта)|сбор\s+средств|реакция\s+на|интервью|разбор\s+(?:клипа|песни|трека)|сборник|подборка|\baudio\b/iu',
+        '/тизер|сниппет|shorts|трейлер|мастер[\s-]*класс|лекци[яию]|мини[\s-]*фильм|б[эе]кстейдж|back[\s-]*stage|making[\s-]+of|съ[её]мк[аи]\s+клипа|фильм\s+о\s+клипе|как\s+снимали|анонс\s+(?:клипа|концерта)|сбор\s+средств|реакция\s+на|интервью|разбор\s+(?:клипа|песни|трека)|сборник|подборка|\baudio\b/iu',
         $title
     );
 }
@@ -44,7 +46,7 @@ function rutubeGenres(array $item, int $channel): array
         'hip-hop' => 'hip[_-]?hop|хип[_-]?хоп|rap|рэп|trap|трэп|русский_?рэп',
         'electronic' => 'electronic|электроника|techno|техно|edm|house|phonk|фонк|synthwave',
         'dance' => 'dance|dancepop|дэнс|танцевальнаямузыка|house|edm',
-        'folk' => 'folk|фолк|народнаямузыка|этномузыка|folkmusic',
+        'folk' => 'folk|фолк|народнаямузыка|этно|этномузыка|folkmusic',
         'indie' => 'indie|инди|indiepop|indierock',
         'chanson' => 'chanson|шансон|русский_?шансон',
         'jazz' => 'jazz|джаз',
@@ -84,9 +86,9 @@ function rutubeClip(array $item, int $channel): ?array
     if (count($parts) !== 2 || in_array('', $parts, true)) {
         return null;
     }
-    [$artist, $title] = $parts;
+    [$artist, $title] = array_map('trim', $parts);
     $title = trim(preg_replace('/\s*[([][^)\]]*(?:клип|официальное\s+видео|(?:official(?:\s+live)?|music)\s+video)[^)\]]*[)\]].*$/iu', '', $title));
-    if ($title === '') {
+    if ($artist === '' || $title === '') {
         return null;
     }
     $poster = $item['thumbnail_url'] ?? '';
@@ -178,7 +180,10 @@ function cachedClips(PDO $db, bool $refresh = false): array
         return $previous;
     }
     $merged = array_column($fresh, null, 'id') + array_column($previous, null, 'id');
-    $clips = array_slice(array_values($merged), 0, 300);
+    $latest = array_slice($merged, 0, 300, true);
+    // Старые видео с оценками остаются доступны в личном кабинете.
+    $rated = array_fill_keys($db->query('SELECT DISTINCT clip_id FROM ratings')->fetchAll(PDO::FETCH_COLUMN), true);
+    $clips = array_values($latest + array_intersect_key($merged, $rated));
     $db->prepare('UPDATE catalog_cache SET clips = ?, next_refresh = ? WHERE id = 1')
         ->execute([json_encode($clips, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $now + 3600]);
     return $clips;

@@ -7214,5 +7214,66 @@
     "source": "https://rutube.ru/video/bdfcd06b2013300d6648605063e4fea7/",
     "embed": "https://rutube.ru/play/embed/bdfcd06b2013300d6648605063e4fea7",
     "poster": "https://pic.rtbcdn.ru/video/2026-09-22/52/39/5239576e81a0d61bfe35f1e535fe3f84.jpg"
+  },
+  {
+    "id": "rutube-eb9b6be0d35bcfd697cc0f6872b59d2f",
+    "provider": "rutube",
+    "artist": "Игорь Бутман и Московский джазовый оркестр",
+    "title": "Русь. Ожившая картина",
+    "tags": ["jazz", "classical"],
+    "credit": "Butman Music",
+    "source": "https://rutube.ru/video/eb9b6be0d35bcfd697cc0f6872b59d2f/",
+    "embed": "https://rutube.ru/play/embed/eb9b6be0d35bcfd697cc0f6872b59d2f",
+    "poster": "https://pic.rtbcdn.ru/video/2026-10-07/03/38/03387ef3577e007c0e550d4bf7f9ee8c.jpg"
+  },
+  {
+    "id": "rutube-71350fc6d85c6304a20480036379ba8b",
+    "provider": "rutube",
+    "artist": "OTYKEN",
+    "title": "Storm",
+    "tags": ["folk", "electronic"],
+    "credit": "OTYKEN",
+    "source": "https://rutube.ru/video/71350fc6d85c6304a20480036379ba8b/",
+    "embed": "https://rutube.ru/play/embed/71350fc6d85c6304a20480036379ba8b",
+    "poster": "https://pic.rtbcdn.ru/video/2024-12-20/8b/47/8b47acc66a6bfb6e7df8e2d7e6fe33b5.jpg"
+  },
+  {
+    "id": "rutube-87d9285f0ec87c49e7e7d2eca90af7cc",
+    "provider": "rutube",
+    "artist": "OTYKEN",
+    "title": "Tundra",
+    "tags": ["folk", "pop"],
+    "credit": "OTYKEN",
+    "source": "https://rutube.ru/video/87d9285f0ec87c49e7e7d2eca90af7cc/",
+    "embed": "https://rutube.ru/play/embed/87d9285f0ec87c49e7e7d2eca90af7cc",
+    "poster": "https://pic.rtbcdn.ru/video/2026-04-17/76/f2/76f2acb4179addae1f9a79b1495f3cdc.jpg"
+  },
+  {
+    "id": "coraline-ada-cameras",
+    "artist": "Coraline Ada",
+    "title": "Cameras",
+    "tags": ["electronic"],
+    "credit": "CoralineAda",
+    "source": "https://commons.wikimedia.org/wiki/File:Cameras_%28Official_Video%29.webm",
+    "video": "https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f4/Cameras_%28Official_Video%29.webm/Cameras_%28Official_Video%29.webm.480p.vp9.webm",
+    "license": {
+      "name": "CC BY-SA 4.0",
+      "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    "poster": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/960px-Cameras_%28Official_Video%29.webm.jpg"
+  },
+  {
+    "id": "dbo-twinkle",
+    "artist": "Dbo",
+    "title": "Twinkle",
+    "tags": ["hip-hop"],
+    "credit": "EumKo",
+    "source": "https://commons.wikimedia.org/wiki/File:%28DOP%29_Dbo_-_Twinkle_-_MusicVideo.webm",
+    "video": "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/ef/%28DOP%29_Dbo_-_Twinkle_-_MusicVideo.webm/%28DOP%29_Dbo_-_Twinkle_-_MusicVideo.webm.480p.vp9.webm",
+    "license": {
+      "name": "CC BY 3.0",
+      "url": "https://creativecommons.org/licenses/by/3.0/"
+    },
+    "poster": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/960px-%28DOP%29_Dbo_-_Twinkle_-_MusicVideo.webm.jpg"
   }
 ]

@@ -58,6 +58,16 @@ function database(): PDO
             username TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS shared_waves (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            slug TEXT NOT NULL UNIQUE
+        );
+        CREATE TABLE IF NOT EXISTS wave_subscriptions (
+            subscriber_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            wave_id INTEGER NOT NULL REFERENCES shared_waves(user_id) ON DELETE CASCADE,
+            CHECK (subscriber_id <> wave_id),
+            PRIMARY KEY (subscriber_id, wave_id)
+        );
         CREATE TABLE IF NOT EXISTS ratings (
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             clip_id TEXT NOT NULL,
@@ -85,10 +95,15 @@ function database(): PDO
     return $db;
 }
 
-function knownClips(PDO $db): array
+function allClips(PDO $db): array
 {
     $base = json_decode(file_get_contents(__DIR__ . '/catalog.json'), true, 512, JSON_THROW_ON_ERROR);
-    return array_column(array_merge($base, cachedClips($db)), 'id');
+    return array_values(array_column($base, null, 'id') + array_column(cachedClips($db), null, 'id'));
+}
+
+function knownClips(PDO $db): array
+{
+    return array_column(allClips($db), 'id');
 }
 
 function throttleAuth(PDO $db): void
@@ -128,23 +143,107 @@ function readBody(): array
     return $body;
 }
 
+function preferences(PDO $db, int $userId, string $table): array
+{
+    $query = $db->prepare("SELECT clip_id, value FROM $table WHERE user_id = ?");
+    $query->execute([$userId]);
+    return $query->fetchAll(PDO::FETCH_KEY_PAIR);
+}
+
+function waveSlug(PDO $db, int $userId): string
+{
+    $query = $db->prepare('SELECT slug FROM shared_waves WHERE user_id = ?');
+    $query->execute([$userId]);
+    $slug = $query->fetchColumn();
+    if ($slug !== false) {
+        return $slug;
+    }
+    $db->prepare('INSERT OR IGNORE INTO shared_waves (user_id, slug) VALUES (?, ?)')->execute([
+        $userId, bin2hex(random_bytes(16)),
+    ]);
+    $query->execute([$userId]);
+    $slug = $query->fetchColumn();
+    if ($slug === false) {
+        throw new RuntimeException('Could not assign a wave link');
+    }
+    return $slug;
+}
+
+function sharedWaveOwner(PDO $db, mixed $slug): int
+{
+    if (!is_string($slug) || !preg_match('/^[a-f0-9]{32}$/D', $slug)) {
+        throw new RequestError('Волна не найдена.', 404);
+    }
+    $query = $db->prepare('SELECT user_id FROM shared_waves WHERE slug = ?');
+    $query->execute([$slug]);
+    $id = $query->fetchColumn();
+    if ($id === false) {
+        throw new RequestError('Волна не найдена.', 404);
+    }
+    return (int) $id;
+}
+
+function publicWave(PDO $db, mixed $slug): array
+{
+    $id = sharedWaveOwner($db, $slug);
+    $ratings = preferences($db, $id, 'ratings');
+    $playback = preferences($db, $id, 'playback_preferences');
+    $genres = ['pop', 'rock', 'metal', 'indie', 'hip-hop', 'electronic', 'folk', 'jazz', 'blues', 'classical', 'chanson'];
+    $weights = [];
+    foreach (allClips($db) as $clip) {
+        $rating = $ratings[$clip['id']] ?? 0;
+        $signal = $rating * 3 ?: ($playback[$clip['id']] ?? 0);
+        if (!$signal) {
+            continue;
+        }
+        $genre = current(array_intersect($clip['tags'], $genres));
+        if ($genre !== false) {
+            $weights[$genre] = ($weights[$genre] ?? 0) + $signal;
+        }
+    }
+    arsort($weights);
+    return ['genres' => array_keys(array_slice(array_filter($weights, static fn(int $weight): bool => $weight > 0), 0, 3, true))];
+}
+
+function setSubscription(PDO $db, array $body): void
+{
+    $subscriber = $_SESSION['user_id'];
+    $wave = sharedWaveOwner($db, $body['wave'] ?? null);
+    $following = $body['following'] ?? null;
+    if ($subscriber === $wave || !is_bool($following)) {
+        throw new RequestError('Некорректная подписка на волну.', 400);
+    }
+    $sql = $following
+        ? 'INSERT INTO wave_subscriptions (subscriber_id, wave_id) VALUES (?, ?) ON CONFLICT DO NOTHING'
+        : 'DELETE FROM wave_subscriptions WHERE subscriber_id = ? AND wave_id = ?';
+    $db->prepare($sql)->execute([$subscriber, $wave]);
+}
+
 function sessionState(?PDO $db = null): array
 {
     $ratings = [];
     $playback = [];
+    $wave = null;
+    $subscriptions = [];
     if (isset($_SESSION['user_id'])) {
         $db ??= database();
-        $query = $db->prepare('SELECT clip_id, value FROM ratings WHERE user_id = ?');
-        $query->execute([$_SESSION['user_id']]);
-        $ratings = $query->fetchAll(PDO::FETCH_KEY_PAIR);
-        $query = $db->prepare('SELECT clip_id, value FROM playback_preferences WHERE user_id = ?');
-        $query->execute([$_SESSION['user_id']]);
-        $playback = $query->fetchAll(PDO::FETCH_KEY_PAIR);
+        $id = $_SESSION['user_id'];
+        $ratings = preferences($db, $id, 'ratings');
+        $playback = preferences($db, $id, 'playback_preferences');
+        $wave = waveSlug($db, $id);
+        $query = $db->prepare(
+            'SELECT slug FROM wave_subscriptions JOIN shared_waves ON user_id = wave_id
+             WHERE subscriber_id = ? ORDER BY wave_subscriptions.rowid DESC'
+        );
+        $query->execute([$id]);
+        $subscriptions = $query->fetchAll(PDO::FETCH_COLUMN);
     }
     return [
         'username' => $_SESSION['username'] ?? null,
         'ratings' => (object) $ratings,
         'playback' => (object) $playback,
+        'wave' => $wave,
+        'subscriptions' => $subscriptions,
         'csrf' => $_SESSION['csrf'],
     ];
 }
@@ -250,10 +349,10 @@ function recordPlayback(PDO $db, array $body): void
     )->execute([$_SESSION['user_id'], $clip, $value]);
 }
 
-function rate(PDO $db, array $body): void
+function rate(PDO $db, array $body, bool $automatic): void
 {
     $clip = $body['id'] ?? null;
-    $value = $body['value'] ?? null;
+    $value = $automatic ? 1 : ($body['value'] ?? null);
     if (!in_array($clip, knownClips($db), true) || !in_array($value, [-1, 0, 1], true)) {
         throw new RequestError('Некорректная оценка клипа.', 400);
     }
@@ -261,9 +360,10 @@ function rate(PDO $db, array $body): void
     if ($value === 0) {
         $db->prepare('DELETE FROM ratings WHERE user_id = ? AND clip_id = ?')->execute([$id, $clip]);
     } else {
+        $conflict = $automatic ? 'DO NOTHING' : 'DO UPDATE SET value = excluded.value';
         $db->prepare(
-            'INSERT INTO ratings (user_id, clip_id, value) VALUES (?, ?, ?)
-             ON CONFLICT (user_id, clip_id) DO UPDATE SET value = excluded.value'
+            "INSERT INTO ratings (user_id, clip_id, value) VALUES (?, ?, ?)
+             ON CONFLICT (user_id, clip_id) $conflict"
         )->execute([$id, $clip, $value]);
     }
 }
@@ -281,6 +381,10 @@ try {
 
     if ($method === 'GET' && ($_GET['catalog'] ?? null) === '1') {
         respond(['clips' => cachedClips(database(), true)]);
+    }
+
+    if ($method === 'GET' && array_key_exists('wave', $_GET)) {
+        respond(publicWave(database(), $_GET['wave']));
     }
 
     session_name('wave_session');
@@ -314,11 +418,19 @@ try {
             rotateSession([]);
             respond(sessionState());
         case 'rate':
+        case 'like-replay':
             if (!isset($_SESSION['user_id'])) {
                 throw new RequestError('Войдите, чтобы сохранить оценку в аккаунте.', 401);
             }
             $db = database();
-            rate($db, $body);
+            rate($db, $body, $action === 'like-replay');
+            respond(sessionState($db));
+        case 'subscription':
+            if (!isset($_SESSION['user_id'])) {
+                throw new RequestError('Войдите, чтобы подписаться на волну.', 401);
+            }
+            $db = database();
+            setSubscription($db, $body);
             respond(sessionState($db));
         case 'playback':
             if (!isset($_SESSION['user_id'])) {

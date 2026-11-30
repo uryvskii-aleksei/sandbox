@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#141116" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Wave — видеорадио Amodu</title>
-    <link rel="stylesheet" href="./styles.css?v=14" />
+    <link rel="stylesheet" href="./styles.css?v=15" />
     <script type="module" src="./radio.mjs?v=17"></script>
   </head>
   <body>
@@ -17,7 +17,7 @@
       <h1 class="wordmark">wave</h1>
       <div class="account">
         <button
-          class="control search-button"
+          class="control search-control search-button"
           id="search-button"
           type="button"
           aria-controls="header-search"
@@ -46,8 +46,13 @@
             aria-label="Исполнитель, название или жанр"
             placeholder="Исполнитель, название или жанр"
           />
-          <button class="control close" id="search-close" type="button" aria-label="Закрыть поиск">
-            ×
+          <button
+            class="control search-control search-close"
+            id="search-close"
+            type="button"
+            aria-label="Закрыть поиск"
+          >
+            <span aria-hidden="true">×</span>
           </button>
         </div>
         <div class="search-panel" id="search-panel" hidden>

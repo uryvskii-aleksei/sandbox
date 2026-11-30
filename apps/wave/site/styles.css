@@ -162,11 +162,19 @@ summary:focus-visible {
   line-height: 1;
 }
 
-.control.search-button {
+.control.search-control {
+  --button-highlight-size: calc(var(--control-highlight-size) / 1.5);
   position: relative;
-  inline-size: var(--control-highlight-size);
   border: 0;
   color: #fff;
+}
+
+.control.search-button {
+  inline-size: var(--control-highlight-size);
+}
+
+.search-control > span {
+  position: relative;
 }
 
 .page-header:has(.header-search:not([hidden])) {
@@ -213,11 +221,12 @@ summary:focus-visible {
   appearance: none;
 }
 
-.search-field .close {
+.search-field .search-close {
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: 0;
   transform: translateY(-50%);
+  font-size: 1.5rem;
 }
 
 .search-panel {
@@ -233,7 +242,6 @@ summary:focus-visible {
 }
 
 .search-icon {
-  position: relative;
   width: 0.84rem;
   height: 0.84rem;
   border: 1.5px solid currentColor;
@@ -538,12 +546,12 @@ summary:focus-visible {
   position: relative;
 }
 
-:is(.search-button, .transport-skip):is(:hover, :focus-visible):not(:disabled)::before {
+:is(.search-control, .transport-skip):is(:hover, :focus-visible):not(:disabled)::before {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  inline-size: min(100%, var(--control-highlight-size));
+  inline-size: min(100%, var(--button-highlight-size, var(--control-highlight-size)));
   aspect-ratio: 1;
   border-radius: inherit;
   background: color-mix(in srgb, var(--accent) 18%, transparent);

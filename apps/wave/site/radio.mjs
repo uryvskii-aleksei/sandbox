@@ -1,4 +1,4 @@
-import { setupAccount } from './account.mjs?v=8';
+import { setupAccount } from './account.mjs?v=9';
 import { setupEmbedPlayer } from './embed-player.mjs?v=7';
 import { setupLibrary, sharedWaveKey } from './library.mjs?v=6';
 import { playbackSignal, watchedReplay } from './playback.mjs?v=2';
@@ -56,6 +56,13 @@ const account = setupAccount(
   },
   (error) => {
     message.textContent = error;
+  },
+  () => {
+    if (shared || !current()) return;
+    // Просмотр, начатый до сброса, не должен снова добавить реакцию.
+    recordedPlayback = true;
+    replay = false;
+    history = history.slice(0, position + 1);
   },
 );
 const current = () => history[position];

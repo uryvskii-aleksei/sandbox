@@ -2,7 +2,9 @@
   color-scheme: dark;
   font-family: 'Segoe UI', system-ui, sans-serif;
   color: #f7eeeb;
-  background: #141116;
+  background: var(--page-color);
+  --page-color: #141116;
+  --page-glow: radial-gradient(ellipse at 50% 35%, var(--backdrop-glow), transparent 75%);
   --accent: #c1acaf;
   --accent-button: #402b36;
   --accent-hover: color-mix(in srgb, var(--accent-button) 92%, white);
@@ -20,7 +22,7 @@
 
 :root.has-clip {
   --accent-button: color-mix(in srgb, var(--accent) 57%, #13111a);
-  --backdrop-glow: color-mix(in srgb, var(--accent) 13%, #141116);
+  --backdrop-glow: color-mix(in srgb, var(--accent) 13%, var(--page-color));
 }
 
 * {
@@ -41,7 +43,7 @@ body {
   height: 100vh;
   height: 100dvh;
   isolation: isolate;
-  background: radial-gradient(ellipse at 50% 35%, var(--backdrop-glow), transparent 75%);
+  background: var(--page-glow);
 }
 
 .soundscape,
@@ -716,19 +718,31 @@ dialog::backdrop {
   font-size: 1.5rem;
 }
 
-#account-dialog,
-.library-dialog {
+#account-dialog {
   border-color: var(--field-line);
   background: color-mix(in srgb, var(--accent) 10%, #181218);
+  width: min(50rem, calc(100% - 2rem));
+  padding: 0;
 }
 
-.library-dialog {
+.profile-surface {
+  border-color: var(--field-line);
+  background: var(--page-glow) var(--page-color);
+}
+
+#profile-dialog {
   width: min(36rem, calc(100% - 2rem));
 }
 
-#account-dialog {
-  width: min(50rem, calc(100% - 2rem));
-  padding: 0;
+#reset-description {
+  margin-block: 0.75rem 1rem;
+}
+
+.reset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .auth-layout {
@@ -911,7 +925,7 @@ input:focus {
   z-index: 1;
   padding: 0.45rem 0.6rem;
   border-radius: var(--control-radius);
-  background: #241b24;
+  background: var(--page-color);
 }
 
 .rated-clip {
@@ -964,7 +978,8 @@ input:focus {
   border-radius: 0.12rem 0.12rem 0 0;
 }
 
-.remove-rating[aria-disabled='true'] {
+.remove-rating[aria-disabled='true'],
+#reset-reactions[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
@@ -996,7 +1011,6 @@ input:focus {
   justify-content: space-between;
 }
 
-.profile-footer small,
 .profile-sections summary span {
   color: var(--muted);
   margin-inline-start: 0.3rem;

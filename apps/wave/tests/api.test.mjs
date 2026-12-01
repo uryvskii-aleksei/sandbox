@@ -450,3 +450,67 @@ test('лайк за повторный просмотр идемпотентен
   await visit({ action: 'rate', id: first.id, value: -1 });
   assert.equal((await visit({ action: 'like-replay', id: first.id })).ratings[first.id], -1);
 });
+
+test('сброс удаляет оценки и сигналы только текущего аккаунта', async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'wave-reset-test-'));
+  const dbPath = path.join(temp, 'wave.sqlite3');
+  const root = await startPreview(t, temp, { dbPath });
+  const api = root + '/wave/api.php';
+  const visit = client(api);
+  const other = client(api);
+  const credentials = { login: 'reset@example.invalid', password: 'test' };
+
+  await visit();
+  await visit({ action: 'reset-reactions' }, 401);
+  const account = await visit({
+    action: 'register',
+    ...credentials,
+    ratings: { [first.id]: 1, [second.id]: -1 },
+    playback: { [third.id]: 1 },
+  });
+  await other();
+  const neighbor = await other({
+    action: 'register',
+    login: 'other@example.invalid',
+    password: 'test',
+    ratings: { [first.id]: 1 },
+    playback: { [third.id]: -1 },
+  });
+  const before = await visit({ action: 'subscription', wave: neighbor.wave, following: true });
+  execFileSync('php', [
+    '-r',
+    `$db = new PDO('sqlite:' . $argv[1]);
+     $account = $db->prepare('SELECT id FROM users WHERE username = ?');
+     $account->execute([$argv[2]]);
+     $id = $account->fetchColumn();
+     $db->prepare('INSERT INTO ratings VALUES (?, ?, -1)')->execute([$id, 'retired-track']);
+     $db->prepare('INSERT INTO playback_preferences VALUES (?, ?, 1)')->execute([$id, 'retired-track']);`,
+    dbPath,
+    credentials.login,
+  ]);
+  await visit({ action: 'reset-reactions', csrf: 'invalid' }, 403);
+  assert.deepEqual(await visit(), before);
+
+  const reset = await visit({ action: 'reset-reactions', wave: neighbor.wave });
+  assert.deepEqual(reset, { ...before, ratings: {}, playback: {} });
+  assert.deepEqual(await visit({ action: 'reset-reactions' }), reset);
+  assert.deepEqual(await visit(), reset);
+  assert.deepEqual(await other(), neighbor);
+  assert.deepEqual(await (await fetch(api + '?wave=' + account.wave)).json(), { genres: [] });
+  const legacyCount = execFileSync(
+    'php',
+    [
+      '-r',
+      `$db = new PDO('sqlite:' . $argv[1]);
+       echo $db->query("SELECT
+          (SELECT COUNT(*) FROM ratings WHERE clip_id = 'retired-track') +
+          (SELECT COUNT(*) FROM playback_preferences WHERE clip_id = 'retired-track')")->fetchColumn();`,
+      dbPath,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(legacyCount, '0');
+  assert.deepEqual((await visit({ action: 'rate', id: first.id, value: 1 })).ratings, {
+    [first.id]: 1,
+  });
+});

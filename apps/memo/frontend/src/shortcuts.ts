@@ -18,6 +18,7 @@ export const markTools = [
 
 export const toolbarTools = [
   { kind: 'record', icon: 'record', name: 'Запись', label: 'Режим добавления записи', key: 'N' },
+  { kind: 'link', icon: 'link', name: 'Связь', label: 'Соединить записи', key: 'L' },
   ...markTools,
 ] as const;
 

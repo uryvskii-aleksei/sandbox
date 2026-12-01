@@ -5,6 +5,7 @@ export type Block = Point & { id: number; width: number; height: number };
 type Rect = { left: number; top: number; right: number; bottom: number };
 type Segment = { from: Point; to: Point };
 type Endpoint = { at: Point; direction?: Point };
+type LinkEdge = 'top' | 'right' | 'bottom' | 'left';
 type Cubic = [from: Point, first: Point, second: Point, to: Point];
 
 const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
@@ -23,10 +24,45 @@ const inside = (p: Point, r: Rect) =>
 const closeTo = (a: Point, b: Point) => distance(a, b) < 0.01;
 const linkKey = ({ source, target }: CardLink) => source + ':' + target;
 
-export function linkPort(block: Block, output: boolean, offset = 0): Endpoint {
+export const oppositeLinkEdge = {
+  top: 'bottom',
+  right: 'left',
+  bottom: 'top',
+  left: 'right',
+} as const;
+
+const isSide = (edge: LinkEdge) => edge === 'left' || edge === 'right';
+
+export function linkEdge(
+  block: Block,
+  other: Point & Partial<Pick<Block, 'width' | 'height'>>,
+): LinkEdge {
+  const width = other.width ?? 0;
+  const height = other.height ?? 0;
+  const dx = other.x + width / 2 - (block.x + block.width / 2);
+  const dy = other.y + height / 2 - (block.y + block.height / 2);
+  // В диагональных рядах сохраняем вертикальные ветви, пока боковое направление не преобладает.
+  if (Math.abs(dx) * (block.height + height) > 1.6 * Math.abs(dy) * (block.width + width))
+    return dx < 0 ? 'left' : 'right';
+  return dy < 0 ? 'top' : 'bottom';
+}
+
+export function linkPort(block: Block, edge: LinkEdge, offset = 0): Endpoint {
+  if (isSide(edge)) {
+    return {
+      at: {
+        x: block.x + (edge === 'right' ? block.width : 0),
+        y: block.y + block.height / 2 + offset,
+      },
+      direction: { x: edge === 'right' ? 1 : -1, y: 0 },
+    };
+  }
   return {
-    at: { x: block.x + block.width / 2 + offset, y: block.y + (output ? block.height : 0) },
-    direction: { x: 0, y: output ? 1 : -1 },
+    at: {
+      x: block.x + block.width / 2 + offset,
+      y: block.y + (edge === 'bottom' ? block.height : 0),
+    },
+    direction: { x: 0, y: edge === 'bottom' ? 1 : -1 },
   };
 }
 
@@ -483,28 +519,42 @@ export function routeConnection(
 
 export function routeBoardLinks(links: CardLink[], blocks: Block[]) {
   const byId = new Map(blocks.map((block) => [block.id, block]));
-  const visible = links.filter((link) => byId.has(link.source) && byId.has(link.target));
-  const ports = (id: number, output: boolean, link: CardLink) => {
-    const block = byId.get(id);
-    if (!block) return null;
-    const others = visible
-      .filter((item) => (output ? item.source : item.target) === id)
-      .map((item) => ({ item, x: byId.get(output ? item.target : item.source)?.x ?? 0 }))
-      .sort((a, b) => a.x - b.x || a.item.source - b.item.source || a.item.target - b.item.target);
-    const spacing = Math.min(24, (block.width - 48) / Math.max(1, others.length - 1));
-    return linkPort(
-      block,
-      output,
-      (others.findIndex(({ item }) => item === link) - (others.length - 1) / 2) * spacing,
-    );
-  };
-  let plan = visible.flatMap((link) => {
-    const start = ports(link.source, true, link);
-    const end = ports(link.target, false, link);
+  const visible = links.flatMap((link) => {
     const source = byId.get(link.source);
     const target = byId.get(link.target);
-    return start && end && source && target ? [{ start, end, source, target, link }] : [];
+    if (!source || !target) return [];
+    const startEdge = linkEdge(source, target);
+    return [{ source, target, link, startEdge, endEdge: oppositeLinkEdge[startEdge] }];
   });
+  const port = (block: Block, edge: LinkEdge, link: CardLink) => {
+    const axis = isSide(edge) ? 'y' : 'x';
+    const others = visible
+      .flatMap((item) => {
+        if (item.source === block && item.startEdge === edge)
+          return [{ peer: item.target, link: item.link }];
+        if (item.target === block && item.endEdge === edge)
+          return [{ peer: item.source, link: item.link }];
+        return [];
+      })
+      .sort(
+        (a, b) =>
+          a.peer[axis] - b.peer[axis] ||
+          a.link.source - b.link.source ||
+          a.link.target - b.link.target,
+      );
+    const span = isSide(edge) ? block.height : block.width;
+    const spacing = Math.min(24, Math.max(0, span - 48) / Math.max(1, others.length - 1));
+    return linkPort(
+      block,
+      edge,
+      (others.findIndex((item) => item.link === link) - (others.length - 1) / 2) * spacing,
+    );
+  };
+  let plan = visible.map((item) => ({
+    ...item,
+    start: port(item.source, item.startEdge, item.link),
+    end: port(item.target, item.endEdge, item.link),
+  }));
   const bounds = blocks.map((block) => rect(block));
   const draw = (items: typeof plan) => {
     const traffic: Segment[] = [];
@@ -529,8 +579,9 @@ export function routeBoardLinks(links: CardLink[], blocks: Block[]) {
     const reordered = [...plan];
     reordered[i] = b;
     reordered[j] = a;
-    const side =
-      a.link.source === b.link.source ? 'start' : a.link.target === b.link.target ? 'end' : null;
+    const sameStart = a.source === b.source && a.startEdge === b.startEdge;
+    const sameEnd = a.target === b.target && a.endEdge === b.endEdge;
+    const side = sameStart ? 'start' : sameEnd ? 'end' : null;
     if (!side) return [reordered];
     const swappedPorts = [...plan];
     swappedPorts[i] = { ...a, [side]: b[side] };
@@ -598,7 +649,7 @@ export function routeBoardLinks(links: CardLink[], blocks: Block[]) {
   }
 
   const byLink = new Map(routes.map((route) => [route.link, route]));
-  return visible.flatMap((link) => {
+  return visible.flatMap(({ link }) => {
     const route = byLink.get(link);
     return route ? [route] : [];
   });

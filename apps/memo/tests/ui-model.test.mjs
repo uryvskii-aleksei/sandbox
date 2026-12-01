@@ -188,13 +188,29 @@ test('clear diagonal connections keep a single smooth bend between their ports',
   for (const y of [245, 640]) {
     const target = block(2, 400, y, 240, 190);
     const blocks = [source, target];
-    const route = routeConnection(linkPort(source, true), linkPort(target, false), blocks);
+    const route = routeConnection(linkPort(source, 'bottom'), linkPort(target, 'top'), blocks);
     assert.deepEqual(route.d.match(/[MCL]/g), ['M', 'C']);
     assert.ok(
       route.samples.every(
         (point, index, samples) => index === 0 || point.y >= samples[index - 1].y,
       ),
     );
+    routeClears(route, blocks);
+  }
+});
+
+test('a saved connection changes edges as its target moves around the source', () => {
+  const source = block(1, 0, 0, 188, 94);
+  for (const { target, start, end } of [
+    { target: block(2, 300, 0, 188, 94), start: { x: 188, y: 47 }, end: { x: 300, y: 47 } },
+    { target: block(2, -300, 0, 188, 94), start: { x: 0, y: 47 }, end: { x: -112, y: 47 } },
+    { target: block(2, 0, -200, 188, 94), start: { x: 94, y: 0 }, end: { x: 94, y: -106 } },
+    { target: block(2, 0, 200, 188, 94), start: { x: 94, y: 94 }, end: { x: 94, y: 200 } },
+  ]) {
+    const blocks = [source, target];
+    const [route] = routeBoardLinks([edge(1, 2)], blocks);
+    assert.deepEqual(route.start, start);
+    assert.deepEqual(route.end, end);
     routeClears(route, blocks);
   }
 });
@@ -235,7 +251,7 @@ test('connections curve around stacked obstacles and adapt when a block is moved
   const upper = block(3, 50, 175, 360, 230);
   const lower = block(4, -50, 385, 350, 280);
   const route = (obstacles) =>
-    routeConnection(linkPort(source, true), linkPort(target, false), obstacles);
+    routeConnection(linkPort(source, 'bottom'), linkPort(target, 'top'), obstacles);
   const obstacles = [source, target, upper, lower];
   const detour = route(obstacles);
   assert.match(detour.d, /C/);
@@ -250,7 +266,7 @@ test('an upward connection turns into the top port over a longer approach', () =
   const source = block(1, 0, 521.016, 240, 190);
   const target = block(2, 474.406, 0, 240, 190);
   const route = (blocks) =>
-    routeConnection(linkPort(source, true), linkPort(target, false), blocks);
+    routeConnection(linkPort(source, 'bottom'), linkPort(target, 'top'), blocks);
   const open = route([source, target]);
   let approach = 0;
   for (const { from, to } of open.segments.toReversed()) {

@@ -9,6 +9,7 @@ export function LinkControl({
   highlighted,
   dimmed,
   busy,
+  inert,
   save,
   requestRemove,
   reassign,
@@ -18,6 +19,7 @@ export function LinkControl({
   highlighted: boolean;
   dimmed: boolean;
   busy: boolean;
+  inert: boolean;
   save: (link: CardLink, label: string) => Promise<void>;
   requestRemove: (link: CardLink) => void;
   reassign: (moving: 'source' | 'target') => void;
@@ -51,6 +53,7 @@ export function LinkControl({
     <div
       className={`connection-control ${highlighted ? 'connection-hover' : ''} ${dimmed ? 'connection-muted' : ''} ${link.label ? 'connection-named' : ''}`}
       style={style}
+      inert={inert}
       onPointerDown={(event) => event.stopPropagation()}
     >
       {editing ? (

@@ -22,12 +22,14 @@ function saveGuestSignals(key, values) {
   }
 }
 
-export function setupAccount(onChange, onRatingError) {
+export function setupAccount(onChange, onRatingError, onReset) {
   const get = (id) => document.getElementById(id);
   const button = get('account-button');
   const dialog = get('account-dialog');
   const profile = get('profile-dialog');
   const profileStatus = get('profile-status');
+  const reset = get('reset-reactions');
+  const resetDialog = get('reset-dialog');
   const logout = get('logout');
   const form = get('account-form');
   const login = form.elements.login;
@@ -47,6 +49,7 @@ export function setupAccount(onChange, onRatingError) {
   let csrf = '';
   let register = false;
   let busy = false;
+  let resetting = false;
 
   function render() {
     button.classList.toggle('avatar', Boolean(username));
@@ -54,6 +57,7 @@ export function setupAccount(onChange, onRatingError) {
     button.setAttribute('aria-label', username ? 'Личный кабинет' : 'Войти');
     button.setAttribute('aria-controls', username ? profile.id : dialog.id);
     button.disabled = busy;
+    reset.setAttribute('aria-disabled', String(busy));
     login.disabled =
       password.disabled =
       submit.disabled =
@@ -126,6 +130,7 @@ export function setupAccount(onChange, onRatingError) {
   }
 
   function recordPlayback(id, value) {
+    if (resetting) return;
     if (!username) {
       guestPlayback = { ...guestPlayback, [id]: value };
       saveGuestSignals(playbackKey, guestPlayback);
@@ -137,6 +142,7 @@ export function setupAccount(onChange, onRatingError) {
   }
 
   function likeReplay(id) {
+    if (resetting) return;
     if ((username ? accountRatings : guestRatings)[id]) return;
     if (!username) {
       guestRatings = { ...guestRatings, [id]: 1 };
@@ -164,6 +170,36 @@ export function setupAccount(onChange, onRatingError) {
     }
     profileStatus.textContent = '';
     profile.showModal();
+  });
+
+  reset.addEventListener('click', () => {
+    if (!username || busy) return;
+    resetDialog.returnValue = '';
+    resetDialog.showModal();
+  });
+
+  resetDialog.addEventListener('close', async () => {
+    if (profile.open) reset.focus();
+    if (resetDialog.returnValue !== 'reset' || !username || busy) return;
+    resetting = busy = true;
+    profileStatus.textContent = 'Сбрасываем историю реакций…';
+    render();
+    try {
+      await writes;
+      const data = await request({ action: 'reset-reactions' });
+      apply(data);
+      accountPlayback = data.playback;
+      onReset();
+      profileStatus.textContent = 'История реакций очищена.';
+    } catch (error) {
+      profileStatus.textContent =
+        error.status === 401 || error.status === 403
+          ? 'Сессия обновилась. Перезагрузите страницу и попробуйте снова.'
+          : 'Не удалось сбросить историю реакций. Попробуйте снова.';
+    } finally {
+      resetting = busy = false;
+      render();
+    }
   });
 
   logout.addEventListener('click', async () => {

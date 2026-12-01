@@ -377,6 +377,19 @@ function rate(PDO $db, array $body, bool $automatic): void
     }
 }
 
+function resetReactions(PDO $db, int $userId): void
+{
+    $db->beginTransaction();
+    try {
+        $db->prepare('DELETE FROM ratings WHERE user_id = ?')->execute([$userId]);
+        $db->prepare('DELETE FROM playback_preferences WHERE user_id = ?')->execute([$userId]);
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
+}
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
@@ -433,6 +446,13 @@ try {
             }
             $db = database();
             rate($db, $body, $action === 'like-replay');
+            respond(sessionState($db));
+        case 'reset-reactions':
+            if (!isset($_SESSION['user_id'])) {
+                throw new RequestError('Войдите, чтобы сбросить историю реакций.', 401);
+            }
+            $db = database();
+            resetReactions($db, $_SESSION['user_id']);
             respond(sessionState($db));
         case 'subscription':
             if (!isset($_SESSION['user_id'])) {

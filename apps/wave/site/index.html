@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#141116" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Wave — видеорадио Amodu</title>
-    <link rel="stylesheet" href="./styles.css?v=15" />
-    <script type="module" src="./radio.mjs?v=17"></script>
+    <link rel="stylesheet" href="./styles.css?v=16" />
+    <script type="module" src="./radio.mjs?v=18"></script>
   </head>
   <body>
     <canvas class="soundscape" id="soundscape" aria-hidden="true"></canvas>
@@ -190,7 +190,7 @@
       </p>
     </dialog>
 
-    <dialog class="library-dialog" id="profile-dialog" aria-labelledby="profile-title">
+    <dialog class="profile-surface" id="profile-dialog" aria-labelledby="profile-title">
       <div class="dialog-header">
         <h2 id="profile-title">Личный кабинет</h2>
         <form method="dialog">
@@ -223,14 +223,27 @@
         </details>
       </div>
       <div class="profile-footer">
-        <div title="Создание клипов появится позже">
-          <button class="text-button" type="button" aria-describedby="ai-clip-status" disabled>
-            Создать AI-клип
-          </button>
-          <small id="ai-clip-status">Скоро</small>
-        </div>
+        <button class="text-button" id="reset-reactions" type="button" aria-haspopup="dialog">
+          Сбросить
+        </button>
         <button class="text-button" id="logout" type="button">Выйти</button>
       </div>
+    </dialog>
+
+    <dialog
+      class="profile-surface"
+      id="reset-dialog"
+      aria-labelledby="reset-title"
+      aria-describedby="reset-description"
+    >
+      <h2 id="reset-title">Сбросить историю реакций?</h2>
+      <p id="reset-description">
+        Wave удалит все лайки, дизлайки и сигналы просмотра, по которым подбирает клипы.
+      </p>
+      <form class="reset-actions" method="dialog">
+        <button class="text-button" type="submit" value="cancel" autofocus>Отмена</button>
+        <button class="text-button" type="submit" value="reset">Сбросить</button>
+      </form>
     </dialog>
 
     <dialog id="account-dialog" aria-labelledby="account-title">

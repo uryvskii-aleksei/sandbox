@@ -30,6 +30,7 @@ export const oppositeLinkEdge = {
   bottom: 'top',
   left: 'right',
 } as const;
+const linkEdges = ['top', 'right', 'bottom', 'left'] as const;
 
 const isSide = (edge: LinkEdge) => edge === 'left' || edge === 'right';
 
@@ -615,37 +616,71 @@ export function routeBoardLinks(links: CardLink[], blocks: Block[]) {
     if (!improved) break;
   }
 
-  let remainingDetours = attemptLimit;
-  // Если смена порядка не помогла, ищем обход по обе стороны уже проведённой линии.
-  while (crossings.length && remainingDetours > 0) {
-    let rerouted = false;
-    for (const pair of crossings) {
-      for (const index of pair) {
-        if (remainingDetours-- <= 0) break;
-        const { start, end, source, target, link } = plan[index];
-        const traffic = routes.flatMap(({ segments }, other) => (index === other ? [] : segments));
-        const blocker = routes[index === pair[0] ? pair[1] : pair[0]];
-        const ports = overlapPorts(source, target, start, end, bounds, traffic);
-        const candidate = routeConnection(
-          ports.start,
-          ports.end,
-          blocks,
-          traffic,
-          detourGuides(blocker.samples),
-        );
-        if (
-          pathsCross(candidate.segments, traffic) ||
-          candidate.segments.some(({ from, to }) => bounds.some((r) => entersRect(from, to, r)))
-        )
-          continue;
-        routes[index] = { key: linkKey(link), link, ...candidate };
-        crossings = crossings.filter((pair) => !pair.includes(index));
-        rerouted = true;
-        break;
-      }
-      if (rerouted || remainingDetours <= 0) break;
+  // Раскладка пересчитывается при перемещении карточек, поэтому ограничиваем перебор рёбер.
+  let remainingPortPairs = 32;
+  const detour = (index: number, blockers: number[], changeEdges: boolean) => {
+    if (changeEdges && remainingPortPairs === 0) return null;
+    const { start, end, source, target, link, startEdge, endEdge } = plan[index];
+    const traffic = routes.flatMap(({ segments }, other) => (index === other ? [] : segments));
+    const ports = overlapPorts(source, target, start, end, bounds, traffic);
+    const guides = detourGuides(blockers.flatMap((other) => routes[other].samples));
+    const drawClear = (from: Endpoint, to: Endpoint) => {
+      const candidate = routeConnection(from, to, blocks, traffic, guides);
+      if (
+        pathsCross(candidate.segments, traffic) ||
+        candidate.segments.some(({ from, to }) => bounds.some((r) => entersRect(from, to, r)))
+      )
+        return null;
+      return { key: linkKey(link), link, ...candidate };
+    };
+    if (!changeEdges) return drawClear(ports.start, ports.end);
+
+    const otherPorts = (block: Block, edge: LinkEdge) =>
+      linkEdges.filter((side) => side !== edge).map((side) => linkPort(block, side));
+    const candidates = [ports.start, ...otherPorts(source, startEdge)].flatMap((from) =>
+      [ports.end, ...otherPorts(target, endEdge)].flatMap((to) => {
+        const changes = Number(from !== ports.start) + Number(to !== ports.end);
+        return changes ? [{ from, to, penalty: 24 * changes }] : [];
+      }),
+    );
+    let best: ReturnType<typeof drawClear> = null;
+    let bestCost = Infinity;
+    for (const { from, to, penalty } of candidates) {
+      if (remainingPortPairs === 0) break;
+      if (distance(from.at, to.at) + penalty >= bestCost) continue;
+      remainingPortPairs -= 1;
+      const route = drawClear(from, to);
+      if (!route) continue;
+      const cost = route.segments.reduce((sum, { from, to }) => sum + distance(from, to), penalty);
+      if (cost >= bestCost) continue;
+      best = route;
+      bestCost = cost;
     }
-    if (!rerouted) break;
+    return best;
+  };
+
+  // Сначала сохраняем выбранные рёбра. Если они закрывают проход, пробуем другие.
+  for (const changeEdges of [false, true]) {
+    let remainingDetours = attemptLimit;
+    while (crossings.length && remainingDetours > 0) {
+      const blockedBy = new Map<number, number[]>();
+      for (const [a, b] of crossings) {
+        blockedBy.set(a, [...(blockedBy.get(a) ?? []), b]);
+        blockedBy.set(b, [...(blockedBy.get(b) ?? []), a]);
+      }
+      // Обход самой занятой линии может убрать несколько пересечений за один шаг.
+      const candidates = [...blockedBy].sort((a, b) => b[1].length - a[1].length);
+      const repaired = candidates.some(([index, blockers]) => {
+        if (remainingDetours <= 0) return false;
+        remainingDetours -= 1;
+        const route = detour(index, blockers, changeEdges);
+        if (!route) return false;
+        routes[index] = route;
+        crossings = crossings.filter((pair) => !pair.includes(index));
+        return true;
+      });
+      if (!repaired) break;
+    }
   }
 
   const byLink = new Map(routes.map((route) => [route.link, route]));

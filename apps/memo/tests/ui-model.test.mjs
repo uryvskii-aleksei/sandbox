@@ -358,6 +358,34 @@ test('detours stay clear when two links nearly follow the same segment', () => {
   routesDoNotCross(routes);
 });
 
+test('a link can change edges to go around the other branches of the board', () => {
+  const blocks = [
+    block(1, 300, 330, 188, 94),
+    block(2, 30, 330, 188, 94),
+    block(3, 606.11, 235.5, 188, 94),
+    block(4, 300, 120, 188, 94),
+    block(5, 300, 540, 188, 94),
+    block(6, 427.69, -83.61, 188, 94),
+  ];
+  const links = [
+    edge(1, 2),
+    edge(1, 3),
+    edge(1, 5),
+    edge(2, 4),
+    edge(4, 3),
+    edge(4, 6),
+    edge(6, 3),
+    edge(6, 5),
+  ];
+  const routes = routeBoardLinks(links, blocks);
+  assert.deepEqual(
+    routes.map(({ link }) => link),
+    links,
+  );
+  routes.forEach((route) => routeClears(route, blocks));
+  routesDoNotCross(routes);
+});
+
 test('multiple parents keep both branches reachable and reject cycles across every parent', () => {
   const links = [edge(1, 3), edge(2, 3), edge(3, 4)];
   assert.equal(canConnect(links, 4, 1), false);

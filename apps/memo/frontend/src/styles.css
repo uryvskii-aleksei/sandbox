@@ -2037,6 +2037,15 @@ kbd {
 .board[data-tool='record'] {
   cursor: copy;
 }
+.board[data-tool='link'] :is(.mind-card, .card-title) {
+  cursor: crosshair;
+}
+.board[data-tool='link'] .link-hit {
+  pointer-events: none;
+}
+.mind-card[data-link-source]:not(.valid-target, .invalid-target) {
+  outline: 3px solid var(--accent);
+}
 .mark-error {
   position: absolute;
   z-index: 5;

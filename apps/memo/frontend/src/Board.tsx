@@ -11,7 +11,13 @@ import { MarkLayer, useCanvasMarks } from './CanvasMarks';
 import type { StartShapeDrag } from './CanvasMarks';
 import { nearbyControls } from './canvasControls';
 import { CardTitleEditor, CardTitleFit } from './CardTitleEditor';
-import { linkPort, routeBoardLinks, routeConnection } from './connectionRoutes';
+import {
+  linkEdge,
+  linkPort,
+  oppositeLinkEdge,
+  routeBoardLinks,
+  routeConnection,
+} from './connectionRoutes';
 import { LinkControl } from './LinkControl';
 import { IconButton } from './ui';
 import {
@@ -318,6 +324,7 @@ export function Board({
   const suppressLinkClick = useRef(false);
   const linkFocus = useRef<HTMLElement | SVGElement | null>(null);
   const marks = useCanvasMarks(projectId);
+  const linkMode = tool === 'link';
   const onThisBoard = (card: Card) => card.project === projectId;
   const draggedSelection = (current: Drag): BoardSelection =>
     current.selection ??
@@ -607,6 +614,18 @@ export function Board({
     linkPress.current = null;
     setReconnecting(null);
   };
+  const beginLink = (id: number) => {
+    cancelLink();
+    setSource(id);
+    setNotice('');
+  };
+  const cardAtPointer = ({ clientX, clientY }: MenuPosition) => {
+    const id = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest('[data-card-id]')
+      ?.getAttribute('data-card-id');
+    return id ? Number(id) : null;
+  };
   const worldPoint = (event: MenuPosition, offset?: Card['coordinates']) => {
     const rect = root.current?.getBoundingClientRect();
     const clamp = (value: number) => Math.max(-coordinateLimit, Math.min(coordinateLimit, value));
@@ -641,13 +660,15 @@ export function Board({
     requestTrash({ selection, requestId: crypto.randomUUID() });
   useLayoutEffect(() => {
     if (canvasPress.current) canvasPress.current.moved = true;
+    cancelLink();
     if (tool || markPointer.current !== null) {
       marks.cancel();
       markPointer.current = null;
     }
-    if (tool) {
-      cancelLink();
-      setGroup(emptySelection);
+    if (tool) setGroup(emptySelection);
+    if (linkMode) {
+      setSelectedId(null);
+      setNotice('');
     }
   }, [tool]);
   const dismissMenu = () => {
@@ -817,7 +838,7 @@ export function Board({
   ) => {
     if (
       busy ||
-      source !== null ||
+      (source !== null && (!linkMode || !pan || linking.current)) ||
       drag.current ||
       resizing.current ||
       (!pan && event.button !== 0) ||
@@ -829,7 +850,7 @@ export function Board({
       return;
     event.stopPropagation();
     if (!pan && tool) {
-      if (tool !== 'record' && marks.start(tool, worldPoint(event))) {
+      if ((tool === 'square' || tool === 'stroke') && marks.start(tool, worldPoint(event))) {
         event.currentTarget.setPointerCapture(event.pointerId);
         setSelectedId(null);
         markPointer.current = event.pointerId;
@@ -1039,7 +1060,7 @@ export function Board({
     }
     if (markPointer.current === event.pointerId && marks.move(worldPoint(event), event.shiftKey))
       return;
-    if (linking.current && source !== null && root.current) {
+    if (source !== null && (linking.current || (linkMode && !event.buttons && !drag.current))) {
       const press = linkPress.current;
       if (press && press.pointer !== event.pointerId) return;
       if (press && !press.moved) {
@@ -1047,15 +1068,14 @@ export function Board({
         press.moved = true;
         suppressLinkClick.current = true;
       }
-      const rect = root.current.getBoundingClientRect();
-      setCursor({
-        x: (event.clientX - rect.left - camera.x) / camera.scale,
-        y: (event.clientY - rect.top - camera.y) / camera.scale,
-      });
-      const element = document
-        .elementFromPoint(event.clientX, event.clientY)
-        ?.closest<HTMLElement>('[data-card-id]');
-      setTarget(element ? Number(element.dataset.cardId) : null);
+      const candidate = cardAtPointer(event);
+      if (linkMode && candidate === source && !linking.current) {
+        setCursor(null);
+        setTarget(null);
+      } else {
+        setCursor(worldPoint(event));
+        setTarget(candidate);
+      }
       return;
     }
     const current = drag.current;
@@ -1119,6 +1139,11 @@ export function Board({
       const press = linkPress.current;
       if (press && press.pointer !== event.pointerId) return;
       if (press && !press.moved) {
+        if (linkMode && !cancelled) {
+          linking.current = false;
+          linkPress.current = null;
+          return;
+        }
         cancelLink();
         if (!cancelled && press.child) {
           if (event.pointerType === 'mouse') {
@@ -1129,10 +1154,7 @@ export function Board({
         }
         return;
       }
-      const element = document
-        .elementFromPoint(event.clientX, event.clientY)
-        ?.closest<HTMLElement>('[data-card-id]');
-      const destination = element ? Number(element.dataset.cardId) : null;
+      const destination = cardAtPointer(event);
       if (!cancelled && destination !== null) await finishLink(source, destination);
       else {
         cancelLink();
@@ -1281,8 +1303,7 @@ export function Board({
           open(card, true);
         } else if (event.code === 'KeyL') {
           event.preventDefault();
-          cancelLink();
-          setSource(card.id);
+          beginLink(card.id);
         }
       }
       if (
@@ -1329,21 +1350,28 @@ export function Board({
   }, [sourceCard, destinationCard, movingStart, reconnecting, links, blocks]);
   const fixedBlock = blocks.find(({ id }) => id === source);
   const targetBlock = blocks.find(({ id }) => id === target && id !== source);
-  const fixedPort = fixedBlock ? linkPort(fixedBlock, !movingStart) : null;
-  const movingPort = targetBlock ? linkPort(targetBlock, movingStart) : cursor && { at: cursor };
+  const toward = targetBlock ?? cursor;
+  const fixedEdge = fixedBlock && toward ? linkEdge(fixedBlock, toward) : null;
+  const fixedPort = fixedBlock && fixedEdge ? linkPort(fixedBlock, fixedEdge) : null;
+  const movingPort =
+    targetBlock && fixedEdge
+      ? linkPort(targetBlock, oppositeLinkEdge[fixedEdge])
+      : cursor && { at: cursor };
   const draftRoute =
-    cursor && fixedPort && movingPort
-      ? (snappedRoute ??
-        routeConnection(
+    snappedRoute ??
+    (cursor && fixedPort && movingPort
+      ? routeConnection(
           movingStart ? movingPort : fixedPort,
           movingStart ? fixedPort : movingPort,
           blocks,
-        ))
-      : null;
+        )
+      : null);
   const linkNotice = sourceCard
     ? target !== null
       ? validTarget(sourceCard.id, target)
-        ? 'Отпустите, чтобы связать'
+        ? linking.current
+          ? 'Отпустите, чтобы связать'
+          : 'Выберите запись, чтобы связать'
         : 'Недопустимая связь'
       : reconnecting
         ? 'Выберите карточку для нового конца связи'
@@ -1394,6 +1422,18 @@ export function Board({
       onClickCapture={(event) => {
         const press = canvasPress.current;
         canvasPress.current = null;
+        if (linkMode) {
+          if (!(event.target instanceof Element)) return;
+          const id = event.target.closest('[data-card-id]')?.getAttribute('data-card-id');
+          if (!id) return;
+          event.stopPropagation();
+          if (busy || event.button !== 0 || (event.detail !== 0 && press?.moved) || linking.current)
+            return;
+          const cardId = Number(id);
+          if (source === null) beginLink(cardId);
+          else if (source !== cardId) void finishLink(source, cardId);
+          return;
+        }
         if (tool === 'record' || press?.tool === 'record') {
           if (
             !busy &&
@@ -1506,6 +1546,7 @@ export function Board({
           cancelLink();
           return;
         }
+        if (linkMode) return;
         const owner =
           event.button === 0 &&
           event.pointerType === 'mouse' &&
@@ -1545,6 +1586,10 @@ export function Board({
         mousePosition.current = null;
         placeRecordPreview(null);
         showNearbyControls(null);
+        if (linkMode && !linking.current) {
+          setCursor(null);
+          setTarget(null);
+        }
       }}
       onPointerUp={(event) => {
         if (presence && event.pointerType === 'touch') presence.pointer.current = null;
@@ -1618,11 +1663,11 @@ export function Board({
           </button>
         </div>
       )}
-      <div className="board-world" style={worldStyle} inert={tool !== null}>
+      <div className="board-world" style={worldStyle} inert={tool !== null && !linkMode}>
         <MarkLayer
           marks={marks}
           scale={camera.scale}
-          busy={busy || source !== null}
+          busy={busy || source !== null || linkMode}
           group={highlightedGroup.marks}
           offset={groupOffset}
           shapeDragRef={startShapeDrag}
@@ -1675,6 +1720,7 @@ export function Board({
             highlighted={hoveredLink === key}
             dimmed={selection !== null && !highlightedLinks.has(link)}
             busy={busy}
+            inert={linkMode}
             style={{ left: center.x, top: center.y }}
             save={(item, label) => connect(item.source, item.target, label)}
             requestRemove={(link) => requestTrash({ link })}
@@ -1697,11 +1743,21 @@ export function Board({
             <article
               key={card.id}
               data-card-id={card.id}
+              data-link-source={(linkMode && source === card.id) || undefined}
               data-has-images={images.length > 0 || undefined}
               data-actions-dismissed={dismissedCardActions === card.id || undefined}
               className={`mind-card ${local ? '' : 'reference-card'} ${connected ? (validTarget(source ?? card.id, card.id) ? 'valid-target' : 'invalid-target') : ''} ${grouped ? 'grouped-card' : selection === card.id ? 'focused-card' : neighbors.has(card.id) ? 'related-card' : ''} ${temporary[card.id] ? 'dragging-card' : ''}`}
               style={style}
-              onPointerDown={(event) => start(event, card)}
+              onPointerDown={(event) => {
+                if (!linkMode) {
+                  start(event, card);
+                  return;
+                }
+                if (busy || source !== null || drag.current || event.button !== 0) return;
+                event.stopPropagation();
+                beginLink(card.id);
+                captureLink(event);
+              }}
             >
               {images.length > 0 && (
                 <div className="card-image-background" aria-hidden="true">
@@ -1732,9 +1788,13 @@ export function Board({
                     className="card-title"
                     disabled={busy}
                     title={card.name}
-                    aria-keyshortcuts={source === null ? 'F2' : undefined}
+                    aria-keyshortcuts={source === null && !tool ? 'F2' : undefined}
                     aria-label={
-                      source !== null ? `Связать с ${card.name}` : `Открыть запись ${card.name}`
+                      source !== null
+                        ? `Связать с ${card.name}`
+                        : linkMode
+                          ? `Начать связь от записи ${card.name}`
+                          : `Открыть запись ${card.name}`
                     }
                     aria-pressed={source === null ? grouped || selection === card.id : undefined}
                     onFocus={() => {
@@ -1815,6 +1875,7 @@ export function Board({
                 })}
               <div
                 className="card-actions"
+                hidden={linkMode}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => event.stopPropagation()}
               >
@@ -1838,8 +1899,7 @@ export function Board({
                       if (busy || source !== null || event.button !== 0) return;
                       marks.cancel();
                       setGroup(emptySelection);
-                      cancelLink();
-                      setSource(card.id);
+                      beginLink(card.id);
                       captureLink(event, card);
                     }}
                     onClick={(event) => {
@@ -1900,7 +1960,7 @@ export function Board({
         {linkNotice ??
           (group.cards.length || group.marks.length
             ? `Выделено элементов: ${group.cards.length + group.marks.length}`
-            : notice)}
+            : notice || (linkMode ? 'Выберите начальную запись.' : ''))}
       </span>
       {trash && (
         <TrashDialog

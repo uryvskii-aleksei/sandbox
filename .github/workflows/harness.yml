@@ -30,6 +30,7 @@ jobs:
       - run: npm run build:sites
       - run: npm run build:memo
       - run: npm run test:wave:api
+      - run: npm run test:php --workspace=@sandbox/relay-17
 
   php:
     runs-on: ubuntu-latest

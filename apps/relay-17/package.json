@@ -1,0 +1,12 @@
+{
+  "name": "@sandbox/relay-17",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --experimental-sqlite ../../scripts/preview-sites.mjs",
+    "build": "node ../../scripts/build-sites.mjs relay-17",
+    "check": "node ../../scripts/build-sites.mjs --check relay-17",
+    "test": "node --experimental-sqlite --test tests/*.test.mjs",
+    "test:php": "php -l site/api.php && node --test tests/php-accounts.mjs"
+  }
+}

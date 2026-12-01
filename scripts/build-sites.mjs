@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const siteNames = ['amodu', 'wave', 'purpur', 'stonehaus'];
+const siteNames = ['amodu', 'wave', 'purpur', 'stonehaus', 'relay-17'];
 
 /** Создаёт отдельную копию файлов сайта для дальнейшей поставки. */
 export function buildSite(appDirectory) {

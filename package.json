@@ -25,7 +25,7 @@
     "format:check": "prettier --check .",
     "doctor": "node scripts/doctor.mjs",
     "timeweb": "node scripts/timeweb.mjs",
-    "test:sites": "npm test --workspace=@sandbox/purpur && npm test --workspace=@sandbox/stonehaus && node --test apps/wave/tests/selection.test.mjs",
+    "test:sites": "npm test --workspace=@sandbox/purpur && npm test --workspace=@sandbox/stonehaus && npm test --workspace=@sandbox/relay-17 && node --test apps/wave/tests/selection.test.mjs",
     "test:wave:api": "node --test apps/wave/tests/api.test.mjs",
     "deploy:memo": "node apps/memo/scripts/deploy.mjs",
     "test:deploy:memo": "npm run test:deploy --workspace=@sandbox/memo",

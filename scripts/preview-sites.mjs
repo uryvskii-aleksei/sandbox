@@ -9,6 +9,7 @@ const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -22,7 +23,7 @@ const contentTypes = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-/** Показывает оба сайта под их публичными путями без копирования исходников. */
+/** Показывает исходники сайтов по их локальным путям без копирования. */
 export function createPreviewServer(
   mounts = [
     ...['v1', 'v2', 'v3'].map((version) => ({
@@ -31,21 +32,24 @@ export function createPreviewServer(
     })),
     { prefix: '/purpur/', root: path.join(repo, 'apps/purpur/site') },
     { prefix: '/stonehaus/', root: path.join(repo, 'apps/stonehaus/site') },
+    { prefix: '/relay-17/', root: path.join(repo, 'apps/relay-17/site') },
   ],
+  route,
 ) {
   const resolved = mounts
     .map((mount) => ({ ...mount, root: fs.realpathSync(mount.root) }))
     .sort((a, b) => b.prefix.length - a.prefix.length);
   return http.createServer((request, response) => {
-    if (!['GET', 'HEAD'].includes(request.method)) {
-      response.writeHead(405, { Allow: 'GET, HEAD' }).end();
-      return;
-    }
     try {
       const url = new URL(request.url, 'http://localhost');
       const pathname = decodeURIComponent(url.pathname);
       if (pathname.split('/').some((part) => part.startsWith('.'))) {
         response.writeHead(403).end();
+        return;
+      }
+      if (route?.(request, response, pathname)) return;
+      if (!['GET', 'HEAD'].includes(request.method)) {
+        response.writeHead(405, { Allow: 'GET, HEAD' }).end();
         return;
       }
       const mount = resolved.find((item) => pathname.startsWith(item.prefix));
@@ -93,9 +97,15 @@ export function createPreviewServer(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 4173);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Некорректный PORT.');
-  createPreviewServer().listen(port, '127.0.0.1', () => {
-    console.log(`Пурпур: http://127.0.0.1:${port}/purpur/`);
-    console.log(`Stone Haus: http://127.0.0.1:${port}/stonehaus/`);
-    console.log('Все исходные варианты доступны по прежним путям. PHP здесь не выполняется.');
-  });
+  const { createAccountApi } = await import('../apps/relay-17/server/accounts.mjs');
+  const liveData = process.env.RELAY_17_DATA_DIR || path.join(repo, 'apps/relay-17/.local-data');
+  const accounts = createAccountApi(path.join(liveData, 'accounts.sqlite'));
+  createPreviewServer(undefined, accounts.handle)
+    .on('close', accounts.close)
+    .listen(port, '127.0.0.1', () => {
+      console.log(`Пурпур: http://127.0.0.1:${port}/purpur/`);
+      console.log(`Stone Haus: http://127.0.0.1:${port}/stonehaus/`);
+      console.log(`Relay 17: http://127.0.0.1:${port}/relay-17/`);
+      console.log('Все исходные варианты доступны по прежним путям. PHP здесь не выполняется.');
+    });
 }

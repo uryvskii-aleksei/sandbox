@@ -110,6 +110,7 @@ let lastHud = 0;
 let panel = '';
 let painted = false;
 let mapSelection = null;
+let controlHeld = false;
 
 function setText(node, value) {
   if (node.textContent !== String(value)) node.textContent = value;
@@ -210,6 +211,7 @@ function syncHud() {
 function clearInput() {
   keys.clear();
   pointers.clear();
+  controlHeld = false;
   if (game.crouching) {
     game.crouching = false;
     painted = false;
@@ -296,7 +298,7 @@ function movement() {
   return {
     x: Number(active.has('right')) - Number(active.has('left')),
     y: Number(active.has('down')) - Number(active.has('up')),
-    crouch: keys.has('ControlLeft') || keys.has('ControlRight'),
+    crouch: controlHeld,
     sprint:
       keys.has('ShiftLeft') ||
       keys.has('ShiftRight') ||
@@ -787,12 +789,13 @@ function setup(view) {
       return;
     }
     if (atlas.open) return;
+    controlHeld = event.ctrlKey;
     if (direction) {
       event.preventDefault();
       start();
       keys.add(code);
       game.order = null;
-    } else if (shift || control) {
+    } else if (shift) {
       keys.add(code);
     } else if (event.key === 'Escape' && !event.repeat) {
       event.preventDefault();
@@ -805,7 +808,10 @@ function setup(view) {
       else pressAction((state) => useItem(state, itemKeys[code]));
     }
   });
-  document.addEventListener('keyup', ({ code }) => keys.delete(code));
+  document.addEventListener('keyup', (event) => {
+    keys.delete(event.code);
+    controlHeld = event.ctrlKey && controlHeld;
+  });
   window.addEventListener('blur', clearInput);
   document.addEventListener('visibilitychange', () => {
     clearInput();

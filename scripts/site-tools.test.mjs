@@ -144,19 +144,21 @@ test('Purpur order and delivery requests stay within the app mount', () => {
   }
 });
 
-test('preview preserves both path namespaces and does not disclose PHP or private paths', async (t) => {
+test('preview serves site assets and modules without disclosing PHP or private paths', async (t) => {
   const f = fixture(t);
   const root = f.write('purpur/index.html', 'Purpur');
   f.write('purpur/purpur/v3/index.html', 'Purpur v3');
   f.write('purpur/order.php', '<?php privateImplementation();');
   f.write('purpur/.env', 'PRIVATE=value');
   f.write('stonehaus/v2/index.html', 'Stone Haus v2');
+  f.write('relay-17/main.mjs', 'export const ready = true;');
   const secret = f.write('outside.txt', 'outside');
   fs.symlinkSync(secret, path.join(f.root, 'purpur/escape.txt'));
   const server = createPreviewServer([
     { prefix: '/purpur/v3/', root: path.join(f.root, 'purpur/purpur/v3') },
     { prefix: '/purpur/', root: path.dirname(root) },
     { prefix: '/stonehaus/', root: path.join(f.root, 'stonehaus') },
+    { prefix: '/relay-17/', root: path.join(f.root, 'relay-17') },
   ]);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -164,6 +166,9 @@ test('preview preserves both path namespaces and does not disclose PHP or privat
   assert.equal(await (await fetch(base + '/purpur/')).text(), 'Purpur');
   assert.equal(await (await fetch(base + '/purpur/v3/')).text(), 'Purpur v3');
   assert.equal(await (await fetch(base + '/stonehaus/v2/')).text(), 'Stone Haus v2');
+  const module = await fetch(base + '/relay-17/main.mjs');
+  assert.equal(module.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal(await module.text(), 'export const ready = true;');
   assert.equal((await fetch(base + '/purpur/order.php')).status, 501);
   assert.equal((await fetch(base + '/purpur/.env')).status, 403);
   assert.equal((await fetch(base + '/purpur/escape.txt')).status, 403);

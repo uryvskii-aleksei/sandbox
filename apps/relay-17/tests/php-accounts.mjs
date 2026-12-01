@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { captureGame, restoreGame } from '../site/save-game.mjs';
+import { createGame, tick } from '../site/simulation.mjs';
+
+async function preview(t) {
+  const probe = createServer();
+  await new Promise((resolve, reject) =>
+    probe.once('error', reject).listen(0, '127.0.0.1', resolve),
+  );
+  const port = probe.address().port;
+  await new Promise((resolve) => probe.close(resolve));
+
+  const folder = await mkdtemp(join(tmpdir(), 'relay-17-php-'));
+  const origin = `http://127.0.0.1:${port}`;
+  const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'dist', 'server/php-preview.php'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, RELAY_17_PHP_DATA_DIR: folder },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let failure;
+  let diagnostics = '';
+  php.on('error', (error) => (failure = error));
+  php.stderr.on('data', (part) => (diagnostics += part));
+  t.after(async () => {
+    if (php.pid && php.exitCode === null && php.signalCode === null) {
+      await new Promise((resolve) => {
+        php.once('close', resolve);
+        php.kill();
+      });
+    }
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (failure) throw failure;
+    const session = await fetch(origin + '/relay-17/api/session').catch(() => null);
+    if (session?.ok) return origin;
+    if (session) throw new Error(await session.text());
+    await delay(50);
+  }
+  throw new Error(diagnostics || 'PHP-предпросмотр не запустился.');
+}
+
+test(
+  'PHP API из сборки сохраняет результат и защищает сессию и прогресс',
+  { timeout: 20000 },
+  async (t) => {
+    const origin = process.env.RELAY_17_PHP_TEST_ORIGIN || (await preview(t));
+    const base = origin + '/relay-17/api/';
+    const client = () => {
+      let cookie;
+      return async (path, method = 'GET', body, expected = 200, from = origin) => {
+        const response = await fetch(base + path, {
+          method,
+          body: JSON.stringify(body),
+          headers: {
+            ...(body && { 'content-type': 'application/json', origin: from }),
+            ...(cookie && { cookie }),
+          },
+        });
+        const content = await response.text();
+        assert.equal(response.status, expected, content);
+        const session = response.headers.get('set-cookie');
+        if (session) {
+          assert.match(session, /HttpOnly/i);
+          assert.match(session, /SameSite=Strict/i);
+          if (origin.startsWith('https:')) assert.match(session, /Secure/i);
+          cookie = session.split(';')[0];
+        }
+        return JSON.parse(content);
+      };
+    };
+    const first = client();
+    const second = client();
+    const suffix = randomUUID().slice(0, 8);
+    const credentials = { login: 'Я' + suffix, password: '7' };
+    assert.deepEqual(await first('session'), { account: null });
+    await first('save', 'PUT', {}, 401);
+    await first('register', 'POST', credentials, 403, 'https://unrelated.invalid');
+    const { account, bestSurvival } = await first('register', 'POST', credentials, 201);
+    assert.equal(account.login, 'я' + suffix);
+    assert.equal(bestSurvival, null);
+    await second('register', 'POST', credentials, 409);
+    const other = await second('register', 'POST', { login: 'z' + suffix, password: '8' }, 201);
+    assert.equal(other.save, null);
+
+    const game = createGame({ random: () => 0.4 });
+    game.phase = 'playing';
+    game.elapsed = 84;
+    Object.assign(game.player, { water: 0, health: 0.01, x: 14.52 });
+    tick(game, 0.05, { x: 0, y: 0 });
+    const final = captureGame(game);
+    const writer = randomUUID();
+    const payload = { owner: account.id, revision: 0, sequence: 1, writer, save: final };
+    await second('save', 'PUT', payload, 401);
+    await first('save', 'PUT', { ...payload, save: { phase: 'lost', elapsed: 15 } }, 400);
+    const completed = await first('save', 'PUT', payload);
+    assert.equal(completed.revision, 1);
+    assert.equal(completed.bestSurvival, game.elapsed);
+
+    const stale = await first('save', 'PUT', { ...payload, save: captureGame(createGame()) });
+    assert.deepEqual(stale, completed);
+    const newRun = await first('save', 'PUT', {
+      ...payload,
+      sequence: 2,
+      save: captureGame(createGame()),
+    });
+    assert.equal(newRun.revision, 2);
+    assert.equal(newRun.bestSurvival, game.elapsed);
+    await first(
+      'save',
+      'PUT',
+      { ...payload, writer: randomUUID(), save: { ...final, elapsed: 100 } },
+      409,
+    );
+    const current = await first('session');
+    assert.equal(current.save.phase, 'ready');
+    assert.equal(current.bestSurvival, 100);
+
+    await first('logout', 'POST', { owner: account.id });
+    assert.deepEqual(await first('session'), { account: null });
+    await first('login', 'POST', { ...credentials, password: 'wrong' }, 401);
+    const reopened = await first('login', 'POST', credentials);
+    assert.equal(restoreGame(reopened.save).phase, 'ready');
+    assert.equal(reopened.bestSurvival, 100);
+    assert.equal((await second('session')).bestSurvival, null);
+  },
+);

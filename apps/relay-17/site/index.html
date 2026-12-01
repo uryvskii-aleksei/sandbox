@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1b1e19" />
+    <meta
+      name="description"
+      content="Браузерная песочница на выживание. Исследуйте Северный округ и продержитесь как можно дольше."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Relay 17</title>
+    <script type="module" src="./main.mjs"></script>
+  </head>
+  <body>
+    <header class="hud">
+      <div class="identity">
+        <div class="emblem" aria-hidden="true"><span></span></div>
+        <div>
+          <h1>Relay <b>17</b></h1>
+          <span class="eyebrow">Северный округ</span>
+        </div>
+      </div>
+      <div class="clock" aria-label="Игровые день и время суток">
+        <span class="eyebrow" id="day">День 01</span>
+        <time id="clock" datetime="18:42">18:42</time>
+        <span class="clock-period" id="day-period">Вечер</span>
+      </div>
+      <div class="vitals" aria-label="Состояние персонажа">
+        <div class="vital health">
+          <div><label for="health">Здоровье</label><span id="health-value">100</span></div>
+          <meter min="0" max="100" value="100" id="health">100</meter>
+        </div>
+        <div class="vital stamina">
+          <div><label for="stamina">Выносливость</label><span id="stamina-value">100</span></div>
+          <meter min="0" max="100" value="100" id="stamina">100</meter>
+        </div>
+        <div class="vital food">
+          <div><label for="food">Сытость</label><span id="food-value">83</span></div>
+          <meter min="0" max="100" value="83" id="food">83</meter>
+        </div>
+        <div class="vital water">
+          <div><label for="water">Вода</label><span id="water-value">76</span></div>
+          <meter min="0" max="100" value="76" id="water">76</meter>
+        </div>
+      </div>
+      <div class="utilities">
+        <button
+          class="utility"
+          type="button"
+          id="open-health"
+          aria-haspopup="dialog"
+          aria-label="Карточка персонажа"
+          title="Карточка персонажа (H)"
+        >
+          <span class="person-icon" aria-hidden="true"></span>
+        </button>
+        <button class="utility" type="button" id="help" aria-label="Управление" title="Управление">
+          <span aria-hidden="true">?</span>
+        </button>
+        <button class="utility" type="button" id="pause" aria-label="Пауза" title="Пауза (Esc)">
+          <span class="pause-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas
+        id="scene"
+        tabindex="0"
+        aria-label="Игровое поле. Левый клик для движения, правый клик или Shift+F10 для меню"
+      >
+        Для игры нужен браузер с поддержкой Canvas.
+      </canvas>
+
+      <button class="primary start" type="button" id="start">Начать выживание</button>
+
+      <button
+        class="map panel"
+        type="button"
+        id="open-atlas"
+        aria-label="Открыть карту округа"
+        aria-haspopup="dialog"
+        title="Карта округа (M)"
+      >
+        <span class="map-head eyebrow"
+          ><span>Карта округа</span><span aria-hidden="true">▣</span></span
+        >
+        <canvas id="map" aria-hidden="true" width="224" height="172"></canvas>
+      </button>
+
+      <button id="context" class="context panel" type="button" hidden>
+        <span class="context-line"><kbd>E</kbd><span id="context-label"></span></span>
+        <span class="context-line" id="context-secondary" hidden>
+          <kbd>F</kbd><span id="context-secondary-label"></span>
+        </span>
+      </button>
+
+      <section class="journal panel" aria-labelledby="journal-title">
+        <h2 class="eyebrow" id="journal-title"><span aria-hidden="true">≋</span> Полевой журнал</h2>
+        <ol id="events" aria-live="polite" aria-relevant="additions">
+          <li><time>18:42</time><span>На посту тихо. Пока что.</span></li>
+        </ol>
+      </section>
+
+      <section class="inventory" aria-labelledby="items-title">
+        <div class="inventory-heading">
+          <h2 class="eyebrow" id="items-title">Снаряжение</h2>
+          <button
+            class="bag-toggle"
+            id="open-bag"
+            type="button"
+            aria-haspopup="dialog"
+            aria-keyshortcuts="I"
+          >
+            Рюкзак <kbd>I</kbd>
+          </button>
+        </div>
+        <div class="slots">
+          <button
+            class="slot"
+            type="button"
+            data-item="water"
+            aria-label="Выпить воду. 1 в запасе"
+            title="Выпить воду (1)"
+          >
+            <kbd>1</kbd><span class="item-icon item-water" aria-hidden="true"></span
+            ><span class="count" id="count-water">1</span><span class="item-name">Вода</span>
+          </button>
+          <button
+            class="slot"
+            type="button"
+            data-item="food"
+            aria-label="Съесть консервы. 1 в запасе"
+            title="Съесть консервы (2)"
+          >
+            <kbd>2</kbd><span class="item-icon item-food" aria-hidden="true"></span
+            ><span class="count" id="count-food">1</span><span class="item-name">Консервы</span>
+          </button>
+          <button
+            class="slot"
+            type="button"
+            data-item="med"
+            aria-label="Использовать бинт. 1 в запасе"
+            title="Использовать бинт (3)"
+          >
+            <kbd>3</kbd><span class="item-icon item-med" aria-hidden="true"></span
+            ><span class="count" id="count-med">1</span><span class="item-name">Бинт</span>
+          </button>
+        </div>
+      </section>
+
+      <div class="touch-controls" role="group" aria-label="Экранное управление" hidden>
+        <div class="dpad" role="group" aria-label="Движение">
+          <button type="button" data-direction="up" aria-label="Вверх">↑</button>
+          <button type="button" data-direction="left" aria-label="Влево">←</button>
+          <button type="button" data-direction="down" aria-label="Вниз">↓</button>
+          <button type="button" data-direction="right" aria-label="Вправо">→</button>
+        </div>
+        <div class="touch-actions">
+          <button type="button" id="touch-sprint" aria-pressed="false">Бег</button>
+          <button type="button" id="touch-search">Обыск</button>
+          <button type="button" id="touch-hit">Удар</button>
+        </div>
+      </div>
+
+      <noscript><p class="fatal panel">Включите JavaScript, чтобы начать игру.</p></noscript>
+      <p class="fatal panel" id="fatal" hidden>
+        Не удалось запустить игру. Проверьте поддержку Canvas и обновите страницу.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <div class="survival-time">Время выживания <b id="survival-time">0:00</b></div>
+      <div class="keyboard-guide" aria-label="Основные клавиши управления">
+        <span><kbd>ЛКМ</kbd> Движение / обыск</span>
+        <span><kbd>ПКМ</kbd> Действия</span>
+        <span><kbd>WASD</kbd> Движение</span>
+        <span><kbd>M</kbd> Карта</span>
+      </div>
+      <div class="footer-account">
+        <button
+          id="open-account"
+          class="account-toggle"
+          type="button"
+          aria-haspopup="dialog"
+          hidden
+        >
+          Аккаунт
+        </button>
+      </div>
+    </footer>
+
+    <dialog
+      id="auth"
+      class="auth-dialog"
+      aria-labelledby="auth-title"
+      aria-describedby="auth-intro"
+    >
+      <section class="overlay-content">
+        <div class="auth-identity">
+          <div class="emblem" aria-hidden="true"><span></span></div>
+          <div>
+            <p class="eyebrow overlay-tag">Relay 17</p>
+            <h2 id="auth-title">Вход в аккаунт</h2>
+          </div>
+        </div>
+        <div class="auth-switch" role="group" aria-label="Действие с аккаунтом">
+          <button class="secondary" type="button" data-auth-mode="login" aria-pressed="true">
+            Войти
+          </button>
+          <button class="secondary" type="button" data-auth-mode="register" aria-pressed="false">
+            Регистрация
+          </button>
+        </div>
+        <p id="auth-intro" class="auth-intro">
+          Создайте аккаунт, чтобы сохранить прогресс и продолжить смену позже.
+        </p>
+        <form id="auth-form" class="auth-form" method="post" hidden>
+          <input
+            id="auth-login"
+            name="login"
+            autocomplete="username"
+            spellcheck="false"
+            placeholder="Логин"
+            aria-label="Логин"
+            required
+          />
+          <input
+            id="auth-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Пароль"
+            aria-label="Пароль"
+            required
+          />
+          <button id="auth-submit" class="primary" type="submit">Войти</button>
+        </form>
+        <p id="auth-status" class="account-feedback" role="status" aria-live="polite"></p>
+      </section>
+    </dialog>
+
+    <dialog id="account" class="account-dialog" aria-labelledby="account-title">
+      <section class="overlay-content">
+        <div class="atlas-header">
+          <h2 id="account-title">Аккаунт</h2>
+          <button class="secondary" id="close-account" type="button">Закрыть</button>
+        </div>
+        <p class="account-name" id="account-login"></p>
+        <p class="account-record">Личный рекорд <strong id="account-record">Пока нет</strong></p>
+        <p class="account-feedback" id="account-status" role="status"></p>
+        <div class="overlay-actions">
+          <button class="primary" id="save-now" type="button">Сохранить сейчас</button>
+          <button class="primary" id="reload-save" type="button" hidden>
+            Загрузить сохранение
+          </button>
+          <button class="secondary" id="account-logout" type="button">Выйти</button>
+        </div>
+      </section>
+    </dialog>
+
+    <dialog id="overlay" aria-labelledby="overlay-title">
+      <div class="overlay-content">
+        <p class="eyebrow overlay-tag">Relay 17</p>
+        <h2 id="overlay-title"></h2>
+        <p id="overlay-copy"></p>
+        <dl class="control-list run-results" id="run-results" hidden>
+          <div>
+            <dt>Время выживания</dt>
+            <dd id="result-time"></dd>
+          </div>
+          <div>
+            <dt>Прожито в мире игры</dt>
+            <dd id="result-days"></dd>
+          </div>
+          <div>
+            <dt>Убито зомби</dt>
+            <dd id="result-kills"></dd>
+          </div>
+          <div>
+            <dt>Причина смерти</dt>
+            <dd id="result-cause"></dd>
+          </div>
+        </dl>
+        <p class="account-feedback" id="result-status" role="status" hidden></p>
+        <dl class="control-list" id="control-list" hidden>
+          <div>
+            <dt>Движение и обыск мышью</dt>
+            <dd><kbd>ЛКМ</kbd></dd>
+          </div>
+          <div>
+            <dt>Меню на игровом поле</dt>
+            <dd><kbd>ПКМ</kbd> или <kbd>Shift</kbd> + <kbd>F10</kbd></dd>
+          </div>
+          <div>
+            <dt>Движение с клавиатуры</dt>
+            <dd><kbd>WASD</kbd> или стрелки</dd>
+          </div>
+          <div>
+            <dt>Карта округа</dt>
+            <dd><kbd>M</kbd></dd>
+          </div>
+          <div>
+            <dt>Бег</dt>
+            <dd><kbd>Shift</kbd></dd>
+          </div>
+          <div>
+            <dt>Пригнуться и красться</dt>
+            <dd>Удерживать <kbd>Ctrl</kbd></dd>
+          </div>
+          <div>
+            <dt>Действия с окном или дверью</dt>
+            <dd><kbd>ПКМ</kbd> по проёму</dd>
+          </div>
+          <div>
+            <dt>Подбор, обыск, дверь, перелезание или посадка</dt>
+            <dd><kbd>E</kbd></dd>
+          </div>
+          <div>
+            <dt>Разбить стекло или выйти из машины</dt>
+            <dd><kbd>F</kbd></dd>
+          </div>
+          <div>
+            <dt>Действия с машиной</dt>
+            <dd><kbd>ПКМ</kbd> по кузову</dd>
+          </div>
+          <div>
+            <dt>Завести или заглушить двигатель в салоне</dt>
+            <dd><kbd>E</kbd></dd>
+          </div>
+          <div>
+            <dt>Газ, тормоз и задний ход</dt>
+            <dd><kbd>W</kbd> / <kbd>S</kbd> или <kbd>↑</kbd> / <kbd>↓</kbd></dd>
+          </div>
+          <div>
+            <dt>Руль влево и вправо</dt>
+            <dd><kbd>A</kbd> / <kbd>D</kbd> или <kbd>←</kbd> / <kbd>→</kbd></dd>
+          </div>
+          <div>
+            <dt>Карточка персонажа</dt>
+            <dd><kbd>H</kbd></dd>
+          </div>
+          <div>
+            <dt>Рюкзак</dt>
+            <dd><kbd>I</kbd></dd>
+          </div>
+          <div>
+            <dt>Действия с предметом</dt>
+            <dd><kbd>ПКМ</kbd></dd>
+          </div>
+          <div>
+            <dt>Удар</dt>
+            <dd><kbd>Пробел</kbd></dd>
+          </div>
+          <div>
+            <dt>Вода, еда, бинт</dt>
+            <dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dd>
+          </div>
+          <div>
+            <dt>Пауза</dt>
+            <dd><kbd>Esc</kbd></dd>
+          </div>
+        </dl>
+        <div class="overlay-actions">
+          <button class="primary" type="button" id="overlay-action"></button>
+          <button class="secondary" type="button" id="restart" hidden>Начать заново</button>
+          <button class="secondary" type="button" id="overlay-account" hidden>Аккаунт</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog class="atlas" id="atlas" aria-labelledby="atlas-title">
+      <div class="atlas-content">
+        <div class="atlas-header">
+          <h2 id="atlas-title">Карта округа</h2>
+          <button class="secondary" id="close-atlas" type="button">Закрыть</button>
+        </div>
+        <div class="atlas-scope" role="group" aria-label="Масштаб карты">
+          <button class="secondary" type="button" data-map-scope="whole" aria-pressed="true">
+            Весь округ
+          </button>
+          <button class="secondary" type="button" data-map-scope="nearby" aria-pressed="false">
+            Окрестности
+          </button>
+        </div>
+        <div class="atlas-viewport">
+          <canvas
+            id="atlas-map"
+            width="790"
+            height="490"
+            tabindex="0"
+            aria-label="Карта Северного округа"
+            aria-describedby="atlas-legend"
+          ></canvas>
+        </div>
+        <div class="atlas-legend" id="atlas-legend">
+          <span><i aria-hidden="true"></i> Вы</span>
+          <span class="atlas-mouse-hint">ПКМ по карте — проложить маршрут</span>
+          <span class="atlas-touch-hint">Коснитесь карты, чтобы проложить маршрут</span>
+          <span class="atlas-scroll-hint">Прокрутите карту вбок, чтобы увидеть весь район.</span>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog class="health-card" id="health-card" aria-labelledby="health-card-title">
+      <div class="atlas-content">
+        <div class="atlas-header">
+          <h2 id="health-card-title">Состояние персонажа</h2>
+          <button class="secondary" id="close-health" type="button">Закрыть</button>
+        </div>
+        <p id="health-overview" role="status"></p>
+        <div class="health-layout">
+          <div class="body-map" id="body-map" role="group" aria-label="Части тела"></div>
+          <section class="wound-detail" aria-labelledby="wound-part">
+            <h3 id="wound-part"></h3>
+            <div id="wound-list"></div>
+          </section>
+        </div>
+        <p id="health-feedback" role="status"></p>
+      </div>
+    </dialog>
+
+    <dialog id="bag" class="bag" aria-labelledby="bag-title">
+      <div class="atlas-content">
+        <div class="atlas-header">
+          <h2 id="bag-title">Рюкзак</h2>
+          <button class="secondary" id="close-bag" type="button">Закрыть</button>
+        </div>
+        <p class="equipment-summary" id="bag-equipment"></p>
+        <ul class="bag-items" id="bag-items" aria-label="Предметы в рюкзаке"></ul>
+        <p id="bag-feedback" role="status">Выберите предмет, чтобы открыть меню действий.</p>
+      </div>
+    </dialog>
+
+    <div
+      class="map-menu panel"
+      id="map-menu"
+      role="menu"
+      aria-label="Действия на карте"
+      aria-describedby="map-menu-title"
+      hidden
+    >
+      <p class="eyebrow" id="map-menu-title" aria-hidden="true">Место на карте</p>
+      <div id="object-actions" role="group" aria-label="Действия с объектом" hidden></div>
+      <button type="button" role="menuitem" data-map-action="walk">Идти сюда</button>
+      <button type="button" role="menuitem" data-map-action="run">Бежать сюда</button>
+      <button type="button" role="menuitem" data-map-action="interact" hidden>Обыскать</button>
+      <button type="button" role="menuitem" data-map-action="hit">Ударить рядом</button>
+    </div>
+  </body>
+</html>

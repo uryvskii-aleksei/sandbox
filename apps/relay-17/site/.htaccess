@@ -1,0 +1,4 @@
+AddType text/javascript .mjs
+
+RewriteEngine On
+RewriteRule ^api/(session|login|register|logout|save)$ api.php [END]

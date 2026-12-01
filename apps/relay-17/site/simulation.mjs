@@ -1,0 +1,1104 @@
+import {
+  blocked as terrainBlocks,
+  directions,
+  looseItems,
+  noise,
+  size,
+  spawn,
+  supplies,
+  terrain,
+  visible,
+  openingsNear,
+  zombieSpawns,
+} from './world.mjs';
+import { canApproach, distance, routeTo } from './navigation.mjs';
+import {
+  canUseCar,
+  carDistance,
+  carStances,
+  drive,
+  makeVehicles,
+  worldCollision,
+} from './vehicles.mjs';
+import { windowCommands, windowIsTransparent, windowState } from './windows.mjs';
+import {
+  barricadeHits,
+  doorBlocks,
+  doorCommands,
+  doorState,
+  canUseOpening,
+  isOpening,
+  maxBoardHits,
+  openingSide,
+} from './openings.mjs';
+import { advanceHordes, followHorde, makeHordes } from './hordes.mjs';
+
+import { bagCapacity, bagUsed, items, pickup } from './items.mjs';
+import { addWound, advanceWounds, canTreat, treatWound, woundEffects } from './wounds.mjs';
+
+export { items } from './items.mjs';
+
+export const startMinute = 18 * 60 + 42;
+export const deathCauses = {
+  bite: 'Укус зомби',
+  attack: 'Нападение зомби',
+  glass: 'Порез осколками стекла',
+  hunger: 'Голод',
+  thirst: 'Жажда',
+  deprivation: 'Голод и жажда',
+  bleeding: 'Кровопотеря',
+  inflammation: 'Инфекция раны',
+  infection: 'Зомби-инфекция',
+};
+
+export function createGame({ random = Math.random } = {}) {
+  const vehicles = makeVehicles();
+  const obstacle = worldCollision(vehicles);
+  const transparent = (window, x, y) => windowIsTransparent(game, window, x, y);
+  const sightObstacle = worldCollision(vehicles, (x, y, radius) =>
+    terrainBlocks(x, y, radius, transparent),
+  );
+  const game = {
+    random,
+    phase: 'ready',
+    elapsed: 0,
+    deathCause: null,
+    crouching: false,
+    player: {
+      ...spawn,
+      health: 100,
+      stamina: 100,
+      food: 83,
+      water: 76,
+      moving: false,
+      heading: 1,
+      swing: 0,
+      hit: 0,
+      attackedAt: -Infinity,
+      bleeding: 0,
+      wounds: [],
+      infection: null,
+      turned: false,
+      climb: null,
+    },
+    inventory: Object.fromEntries(
+      Object.keys(items).map((key) => [key, Number(['water', 'food', 'med'].includes(key))]),
+    ),
+    equipment: { flashlight: false, gloves: false, pack: 'satchel', coat: 'scoutcoat' },
+    pickups: new Set(looseItems),
+    alarms: [],
+    opened: new Set(),
+    containerItems: new Map(),
+    windows: new Map(),
+    curtains: new Set(),
+    doors: new Map(),
+    barricades: new Map(),
+    hordes: makeHordes(random),
+    vehicles,
+    vehicle: null,
+    blocked: (x, y, radius = 0.2, except) =>
+      obstacle(x, y, radius, except) || Boolean(doorBlocks(game, x, y, radius)),
+    sightBlocked: (x, y, radius, except) =>
+      sightObstacle(x, y, radius, except) || Boolean(doorBlocks(game, x, y, radius)),
+    sounds: [],
+    zombies: zombieSpawns.map(([x, y], index) => makeZombie(x, y, index)),
+    log: [{ time: startMinute, text: 'На посту тихо. Пока что.', kind: 'normal' }],
+    flow: null,
+    order: null,
+  };
+  for (const horde of game.hordes) {
+    for (let i = 0; i < horde.count; i++) {
+      const angle = i * 2.39996;
+      const radius = i === 0 ? 0 : 0.4 + Math.sqrt(i) * 0.36;
+      const formation = { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+      let x = horde.anchor.x + formation.x;
+      let y = horde.anchor.y + formation.y;
+      if (game.blocked(x, y)) ({ x, y } = horde.anchor);
+      game.zombies.push({ ...makeZombie(x, y, game.zombies.length), horde, formation });
+    }
+  }
+  return game;
+}
+
+function makeZombie(x, y, index) {
+  return {
+    x,
+    y,
+    index,
+    health: 2,
+    heading: [0, 3, 4, 1, 2, 7, 5, 6][index % 8],
+    patrol: index % directions.length,
+    moving: false,
+    alerted: false,
+    lastSeen: null,
+    cooldown: 0,
+    recoil: 0,
+  };
+}
+
+const limit = (value) => Math.max(0, Math.min(100, value));
+
+function damagePlayer(game, amount, cause, flash = 0.52) {
+  const { player } = game;
+  if (amount <= 0 || player.health <= 0) return;
+  player.health = limit(player.health - amount);
+  player.hit = Math.max(player.hit, flash);
+  if (!player.health) game.deathCause = cause;
+}
+
+function soundAt(game, { x, y }, radius, duration, kind, breach = false) {
+  game.sounds.push({ x, y, radius, kind, breach, until: game.elapsed + duration });
+  if (game.sounds.length > 12) game.sounds.shift();
+}
+
+function shatter(game, position) {
+  soundAt(game, position, 12, 5, 'glass');
+}
+
+export function gameMinute(game) {
+  return startMinute + Math.floor(game.elapsed * 1.12);
+}
+
+export function report(game, text, kind = 'normal') {
+  if (game.log.at(-1)?.text === text) return;
+  game.log.push({ time: gameMinute(game), text, kind });
+  if (game.log.length > 5) game.log.shift();
+}
+
+export function nearby(game) {
+  const { player, blocked } = game;
+  if (game.vehicle) return game.vehicle;
+  if (player.climb) return undefined;
+  const reachable = [...supplies, ...game.pickups].filter(
+    (target) => !game.opened.has(target) && canApproach(player, target, blocked),
+  );
+  reachable.push(
+    ...openingsNear(player).filter((opening) => canUseOpening(player, opening, blocked)),
+  );
+  reachable.push(
+    ...game.vehicles.filter(
+      (car) => carDistance(car, player) < 1.1 && canUseCar(player, car, blocked),
+    ),
+  );
+  return reachable.sort((a, b) => distance(player, a) - distance(player, b))[0];
+}
+
+export function quickCommand(game, target, key = 'E') {
+  if (key === 'F') {
+    if (target?.kind === 'car') {
+      if (game.vehicle === target) return { id: 'car-exit', label: 'Выйти из машины' };
+      if (!target.glassBroken && !target.glassOpen)
+        return { id: 'car-break', label: 'Разбить стекло' };
+    }
+    if (target?.kind === 'window' && !barricadeHits(game, target)) {
+      const { mode } = windowState(game, target);
+      if (mode === 'closed' || mode === 'open') return { id: 'break', label: 'Разбить стекло' };
+    }
+    return null;
+  }
+  if (target?.kind === 'window') {
+    if (barricadeHits(game, target)) return { label: 'Окно заколочено' };
+    const { mode } = windowState(game, target);
+    if (mode === 'closed') {
+      return { id: 'open', label: target.stuck ? 'Попробовать открыть окно' : 'Открыть окно' };
+    }
+    return {
+      id: 'climb',
+      label: mode === 'broken' ? 'Перелезть через осколки' : 'Перелезть через окно',
+    };
+  }
+  if (target?.kind === 'door') {
+    const { mode, locked } = doorState(game, target);
+    if (barricadeHits(game, target)) return { label: 'Дверь заколочена' };
+    if (mode === 'broken') return { label: 'Дверь выбита' };
+    if (mode === 'open') return { id: 'door-close', label: 'Закрыть дверь' };
+    return { id: 'door-open', label: locked ? 'Дверь заперта' : 'Открыть дверь' };
+  }
+  if (target?.kind === 'car') {
+    if (game.vehicle === target) {
+      if (!target.durability) return { label: 'Двигатель сломан' };
+      return target.running
+        ? { id: 'car-stop', label: 'Заглушить двигатель' }
+        : { id: 'car-start', label: 'Завести двигатель' };
+    }
+    if (target.doorOpen) return { id: 'car-enter', label: 'Сесть в машину' };
+    if (target.glassBroken || target.glassOpen)
+      return { id: 'car-enter', label: 'Забраться в салон' };
+    return { id: 'car-open', label: target.locked ? 'Дверца заперта' : 'Открыть дверцу' };
+  }
+  return null;
+}
+
+export function quickInteract(game, key = 'E') {
+  if (game.phase !== 'playing' || game.player.climb) return;
+  const target = nearby(game);
+  const command = quickCommand(game, target, key);
+  if (key === 'F' && !command) return;
+  if (command && !command.id) {
+    report(game, `${command.label}.`);
+    return;
+  }
+  interact(game, target, command?.id);
+}
+
+export function interact(game, target = nearby(game), action) {
+  if (game.phase !== 'playing' || game.player.climb || (game.vehicle && game.vehicle !== target))
+    return;
+  if (target?.kind === 'car') {
+    if (game.vehicle === target || canUseCar(game.player, target, game.blocked))
+      interactCar(game, target, action);
+    else report(game, 'Подойдите ближе к машине.');
+    return;
+  }
+  if (isOpening(target)) {
+    if (!canUseOpening(game.player, target, game.blocked)) {
+      report(game, 'Подойдите к проёму вплотную.');
+    } else if (action === 'barricade' || action === 'unbar') {
+      interactBarricade(game, target, action);
+    } else if (target.kind === 'door') interactDoor(game, target, action);
+    else interactWindow(game, target, action);
+    return;
+  }
+  if (!target || game.opened.has(target) || !canApproach(game.player, target, game.blocked)) {
+    report(game, 'Подойдите ближе к предмету.');
+    return;
+  }
+  if (target.kind === 'pickup') {
+    if (bagUsed(game) >= bagCapacity(game)) {
+      report(game, 'Рюкзак заполнен.');
+      return;
+    }
+    if (!game.pickups.delete(target)) return;
+    game.inventory[target.key]++;
+    report(game, `Подобран предмет. ${target.name}.`, 'good');
+    return;
+  }
+  const remaining = game.containerItems.get(target) ?? target.items;
+  const collected = [];
+  const left = {};
+  let space = bagCapacity(game) - bagUsed(game);
+  for (const [key, amount] of Object.entries(remaining)) {
+    const taken = Math.min(amount, space);
+    space -= taken;
+    if (taken) {
+      game.inventory[key] += taken;
+      collected.push(`${items[key].label} ×${taken}`);
+    }
+    if (taken < amount) left[key] = amount - taken;
+  }
+  if (Object.keys(left).length) game.containerItems.set(target, left);
+  else {
+    game.containerItems.delete(target);
+    game.opened.add(target);
+  }
+  if (!collected.length) report(game, 'Рюкзак заполнен.');
+  else
+    report(
+      game,
+      `Припасы пополнены. ${collected.join(', ')}.${Object.keys(left).length ? ' Часть осталась в ящике.' : ''}`,
+      'good',
+    );
+}
+
+function beginClimb(actor, window, duration, dirty = false) {
+  const side = openingSide(actor, window);
+  const from = { x: actor.x, y: actor.y };
+  const stand = window.sides[side];
+  const to = window.sides[1 - side];
+  actor.climb = { window, from, stand, to, duration, progress: 0, dirty };
+  turnActor(actor, to.x - stand.x, to.y - stand.y);
+}
+
+function advanceClimb(actor, delta) {
+  const climb = actor.climb;
+  climb.progress = Math.min(1, climb.progress + delta / climb.duration);
+  const liningUp = climb.progress < 0.2;
+  const from = liningUp ? climb.from : climb.stand;
+  const to = liningUp ? climb.stand : climb.to;
+  const t = liningUp ? climb.progress / 0.2 : (climb.progress - 0.2) / 0.8;
+  actor.x = from.x + (to.x - from.x) * t;
+  actor.y = from.y + (to.y - from.y) * t;
+  actor.moving = true;
+  if (climb.progress < 1) return null;
+  actor.climb = null;
+  return climb;
+}
+
+function interactWindow(
+  game,
+  window,
+  action = barricadeHits(game, window) ? undefined : windowCommands(game, window)[0]?.id,
+) {
+  const pane = windowState(game, window);
+  const { player } = game;
+  if (!windowCommands(game, window).some(({ id }) => id === action)) return;
+  switch (action) {
+    case 'open':
+      if (window.stuck) {
+        report(game, 'Раму заклинило. Нажмите F, чтобы разбить стекло.');
+        return;
+      }
+      game.windows.set(window, { mode: 'open', rattleAt: window.windy ? game.elapsed + 6 : 0 });
+      soundAt(game, window, 2.2, 1);
+      report(game, window.windy ? 'Окно открыто. Створка качается на ветру.' : 'Окно открыто.');
+      break;
+    case 'close':
+      if (game.zombies.some((zombie) => zombie.health && zombie.climb?.window === window)) {
+        report(game, 'Створку держит заражённый на подоконнике.', 'danger');
+        return;
+      }
+      game.windows.delete(window);
+      report(game, 'Окно закрыто.');
+      break;
+    case 'break':
+      if (player.stamina < 8) {
+        report(game, 'Нужно восстановить силы.');
+        return;
+      }
+      player.stamina -= 8;
+      game.windows.set(window, { mode: 'broken', rattleAt: 0 });
+      shatter(game, window);
+      report(game, 'Стекло разбилось. На раме остались осколки.', 'danger');
+      break;
+    case 'clear':
+      game.windows.set(window, { mode: 'clear', rattleAt: 0 });
+      soundAt(game, window, 2.8, 1.4);
+      report(game, 'Осколки убраны. Через раму можно безопасно перелезть.');
+      break;
+    case 'curtain-close':
+      game.curtains.add(window);
+      report(game, 'Шторы задёрнуты.');
+      break;
+    case 'curtain-open':
+      game.curtains.delete(window);
+      report(game, 'Шторы раздвинуты.');
+      break;
+    case 'latch':
+      pane.rattleAt = 0;
+      report(game, 'Створка зафиксирована. Ветер её больше не раскачивает.');
+      break;
+    case 'climb':
+      if (player.stamina < 12) {
+        report(game, 'Нужно восстановить силы, чтобы перелезть.');
+        return;
+      }
+      if (game.zombies.some((zombie) => zombie.health && zombie.climb?.window === window)) {
+        report(game, 'На подоконнике заражённый.', 'danger');
+        return;
+      }
+      player.stamina -= 12;
+      beginClimb(
+        player,
+        window,
+        0.92 * woundEffects(player).climbTime,
+        pane.mode === 'broken' && !game.equipment.gloves,
+      );
+      break;
+  }
+}
+
+function interactBarricade(game, opening, action) {
+  const commands =
+    opening.kind === 'door' ? doorCommands(game, opening) : windowCommands(game, opening);
+  if (!commands.some((command) => command.id === action && !command.disabled)) return;
+  const hits = barricadeHits(game, opening);
+  if (action === 'unbar') {
+    game.barricades.delete(opening);
+    game.flow = null;
+    report(game, 'Баррикада снята.');
+    return;
+  }
+  if (game.zombies.some((zombie) => zombie.health && zombie.climb?.window === opening)) {
+    report(game, 'Заражённый уже лезет через проём.', 'danger');
+    return;
+  }
+  if (opening.kind === 'door' && !doorwayClear(game, opening)) return;
+  game.inventory.boards--;
+  game.barricades.set(opening, Math.min(maxBoardHits, hits + 3));
+  game.flow = null;
+  soundAt(game, opening, 7, 2, 'wood');
+  report(game, hits ? 'Баррикада укреплена.' : 'Проём заколочен.');
+}
+
+function doorwayClear(game, door) {
+  const inDoorway = ({ x, y }) => Math.abs(x - door.x) < 0.65 && Math.abs(y - door.y) < 0.32;
+  if (
+    !inDoorway(game.player) &&
+    !game.zombies.some((zombie) => zombie.health && inDoorway(zombie))
+  ) {
+    return true;
+  }
+  report(game, 'Проход занят.');
+  return false;
+}
+
+function interactDoor(game, door, action = 'door-open') {
+  const state = doorState(game, door);
+  if (state.mode === 'broken' || barricadeHits(game, door)) return;
+  if (action === 'door-open' && state.mode === 'open') return;
+  if (action === 'door-open' && state.locked) {
+    report(game, 'Дверь заперта. Действия доступны по ПКМ.');
+    return;
+  }
+  if (!doorCommands(game, door).some((command) => command.id === action && !command.disabled))
+    return;
+  if ((action === 'door-close' || action === 'door-lock') && !doorwayClear(game, door)) return;
+  const mode = action === 'door-open' ? 'open' : 'closed';
+  const locked = action === 'door-lock';
+  game.doors.set(door, { ...state, mode, locked });
+  game.flow = null;
+  const message = {
+    'door-open': 'Дверь открыта.',
+    'door-close': 'Дверь закрыта.',
+    'door-lock': 'Дверь заперта изнутри.',
+    'door-unlock': 'Дверь отперта.',
+  };
+  report(game, message[action]);
+}
+
+function interactCar(game, car, action = 'car-open') {
+  const { player } = game;
+  const inside = game.vehicle === car;
+  switch (action) {
+    case 'car-open':
+      if (car.doorOpen) report(game, 'Дверца уже открыта.');
+      else if (!inside && car.locked && !car.glassBroken && !car.glassOpen)
+        report(game, 'Дверца заперта. Нажмите F, чтобы разбить стекло.');
+      else {
+        car.doorOpen = true;
+        report(game, 'Дверца открыта.');
+      }
+      break;
+    case 'car-close':
+      if (!car.doorOpen) return;
+      car.doorOpen = false;
+      report(game, 'Дверца закрыта.');
+      break;
+    case 'car-window-open':
+    case 'car-window-close':
+      if (!inside || car.glassBroken) return;
+      car.glassOpen = action === 'car-window-open';
+      report(game, car.glassOpen ? 'Стекло опущено.' : 'Стекло поднято.');
+      break;
+    case 'car-break':
+      if (inside || car.glassBroken || car.glassOpen) return;
+      if (player.stamina < 8) {
+        report(game, 'Нужно восстановить силы.');
+        return;
+      }
+      player.stamina -= 8;
+      car.glassBroken = true;
+      shatter(game, car);
+      report(game, 'Стекло машины разбилось. Заражённые услышали звон.', 'danger');
+      break;
+    case 'car-enter':
+      if (inside || (!car.doorOpen && !car.glassBroken && !car.glassOpen)) return;
+      game.vehicle = car;
+      car.doorOpen = false;
+      game.order = null;
+      player.x = car.x;
+      player.y = car.y;
+      player.moving = false;
+      report(
+        game,
+        car.running ? 'Вы в салоне. Двигатель работает.' : 'Вы в салоне. Двигатель заглушён.',
+      );
+      break;
+    case 'car-start':
+      if (!inside || car.running) return;
+      if (!car.durability) {
+        report(game, 'Двигатель сломан. Машина не заведётся.', 'danger');
+        return;
+      }
+      car.running = true;
+      car.nextNoise = game.elapsed + 1;
+      soundAt(game, car, 12, 2.5);
+      report(
+        game,
+        'Двигатель завёлся. W или ↑ — газ, S или ↓ — тормоз и задний ход, A/D или ←/→ — руль.',
+        'good',
+      );
+      break;
+    case 'car-stop':
+      if (!inside || !car.running) return;
+      car.running = false;
+      car.moving = false;
+      car.speed = 0;
+      report(game, 'Двигатель заглушён.');
+      break;
+    case 'car-exit': {
+      if (!inside) return;
+      const outside = carStances(car).find(
+        (point) =>
+          !game.blocked(point.x, point.y) &&
+          visible(car, point, 0, (x, y, radius) => game.blocked(x, y, radius, car)),
+      );
+      if (!outside) {
+        report(game, 'Рядом с машиной нет места, чтобы выйти.');
+        return;
+      }
+      game.vehicle = null;
+      car.doorOpen = true;
+      car.moving = false;
+      car.speed = 0;
+      car.bump = 0;
+      player.x = outside.x;
+      player.y = outside.y;
+      turnActor(player, outside.x - car.x, outside.y - car.y);
+      report(game, 'Вы вышли из машины.');
+      break;
+    }
+  }
+}
+
+function approachRoute(game, target) {
+  const { player, blocked } = game;
+  let stances;
+  if (isOpening(target)) {
+    if (canUseOpening(player, target, blocked)) return [];
+    const side = openingSide(player, target);
+    stances = [target.sides[side], target.sides[1 - side]];
+  } else {
+    if (canUseCar(player, target, blocked)) return [];
+    stances = carStances(target).sort((a, b) => distance(player, a) - distance(player, b));
+  }
+  for (const stand of stances) {
+    if (blocked(stand.x, stand.y)) continue;
+    const route = routeTo(player, stand, false, blocked);
+    if (route && distance(route.at(-1) ?? player, stand) < 0.08) return route;
+  }
+  return null;
+}
+
+export function travel(game, destination, { sprint = false, target = null, action } = {}) {
+  if (game.phase !== 'playing' || game.player.climb) return;
+  if (game.vehicle) {
+    if (target === game.vehicle) interact(game, target, action);
+    return;
+  }
+  game.order = null;
+  const route =
+    isOpening(target) || target?.kind === 'car'
+      ? approachRoute(game, target)
+      : routeTo(game.player, destination, Boolean(target), game.blocked);
+  if (!route) {
+    report(game, 'Сюда не пройти.');
+    return;
+  }
+  if (!route.length) {
+    if (target) interact(game, target, action);
+    return;
+  }
+  game.order = { route, index: 0, sprint, target, action };
+}
+
+export function useItem(game, key) {
+  if (game.phase !== 'playing' || !game.inventory[key] || game.player.climb) return;
+  const { player, equipment, inventory } = game;
+  const { label, effects, gear, medical, slot, capacity } = items[key];
+  if (slot) {
+    if (capacity && bagUsed(game) > capacity) {
+      report(game, 'Освободите место, чтобы сменить рюкзак.');
+      return;
+    }
+    inventory[key]--;
+    inventory[equipment[slot]]++;
+    equipment[slot] = key;
+    report(game, `Экипировано. ${label}.`, 'good');
+    return;
+  }
+  const candidates = player.wounds.filter((entry) => canTreat(game, entry, key));
+  const wound = candidates.sort((a, b) => b.bleedingUntil - a.bleedingUntil)[0];
+  if (wound) {
+    applyTreatment(game, wound, key);
+    return;
+  }
+  if (gear) {
+    equipment[key] = !equipment[key];
+    const message =
+      key === 'flashlight'
+        ? equipment[key]
+          ? 'Фонарь включён.'
+          : 'Фонарь выключен.'
+        : equipment[key]
+          ? 'Перчатки надеты.'
+          : 'Перчатки сняты.';
+    report(game, message, 'good');
+    return;
+  }
+  if (key === 'alarm') {
+    if (game.vehicle) {
+      report(game, 'Выйдите из машины, чтобы поставить будильник.');
+      return;
+    }
+    inventory[key]--;
+    game.alarms.push({
+      x: player.x,
+      y: player.y,
+      ringsAt: game.elapsed + 5,
+      endsAt: game.elapsed + 11,
+      rings: 0,
+    });
+    report(game, 'Будильник на земле. До звонка пять секунд.');
+    return;
+  }
+  if (!effects) return;
+  const restore = Object.entries(effects);
+  if (restore.every(([stat]) => player[stat] >= 100) && !(medical && player.bleeding)) {
+    report(game, 'Сейчас это не требуется.');
+    return;
+  }
+  inventory[key]--;
+  for (const [stat, amount] of restore) player[stat] = limit(player[stat] + amount);
+  if (medical && player.bleeding) {
+    player.bleeding = 0;
+    report(game, 'Кровотечение остановлено.', 'good');
+  } else report(game, `${label}. Запас восстановлен.`, 'good');
+}
+
+export function applyTreatment(game, wound, key) {
+  if (game.phase !== 'playing' || game.player.climb || !canTreat(game, wound, key)) return;
+  treatWound(game, wound, key);
+  if (key === 'antiseptic') report(game, 'Рана обработана.', 'good');
+  else if (key === 'unbandage') report(game, 'Повязка снята.');
+  else {
+    game.player.health = limit(game.player.health + items[key].effects.health);
+    report(game, 'Рана перевязана.', 'good');
+  }
+}
+
+export function dropItem(game, key) {
+  if (game.phase !== 'playing' || !game.inventory[key] || game.vehicle || game.player.climb) return;
+  const { player, inventory, equipment } = game;
+  const x = player.x + 0.34;
+  const y = player.y - 0.12;
+  const blocked = game.blocked(x, y);
+  inventory[key]--;
+  if (!inventory[key] && items[key].gear) equipment[key] = false;
+  const dropped = pickup(key, blocked ? player.x : x, blocked ? player.y : y);
+  game.pickups.add(dropped);
+  report(game, `Предмет на земле. ${dropped.name}.`);
+}
+
+function turnActor(actor, dx, dy) {
+  if (Math.abs(dx) + Math.abs(dy) < 0.004) return;
+  const direction = Math.round((Math.atan2(dx + dy, dx - dy) * 4) / Math.PI);
+  actor.heading = (direction + 8) % 8;
+}
+
+function move(actor, dx, dy, blocked) {
+  const { x, y } = actor;
+  if (!blocked(actor.x + dx, actor.y)) actor.x += dx;
+  if (!blocked(actor.x, actor.y + dy)) actor.y += dy;
+  turnActor(actor, dx, dy);
+  actor.moving = Math.hypot(actor.x - x, actor.y - y) > 0.0001;
+}
+
+export function swing(game) {
+  const { player } = game;
+  if (
+    game.phase !== 'playing' ||
+    game.vehicle ||
+    player.climb ||
+    player.swing > 0 ||
+    player.stamina < 14
+  )
+    return;
+  player.stamina -= 14;
+  player.swing = 0.42;
+  soundAt(game, player, 8, 1.25);
+  const { hitPower } = woundEffects(player);
+  let closest = Infinity;
+  for (const zombie of game.zombies) {
+    const reach = distance(player, zombie);
+    if (!zombie.health || reach > 1.35 || !visible(player, zombie, 0, game.blocked)) continue;
+    if (reach < closest) {
+      closest = reach;
+      turnActor(player, zombie.x - player.x, zombie.y - player.y);
+    }
+    zombie.health = Math.max(0, zombie.health - hitPower);
+    zombie.recoil = 0.28 * hitPower;
+    zombie.alerted = true;
+    if (reach > 0.01)
+      move(
+        zombie,
+        ((zombie.x - player.x) / reach) * 0.5 * hitPower,
+        ((zombie.y - player.y) / reach) * 0.5 * hitPower,
+        game.blocked,
+      );
+    if (!zombie.health) report(game, 'Заражённый повержен.', 'good');
+  }
+}
+
+function buildFlow({ player, blocked }) {
+  const distances = new Int16Array(size.width * size.height).fill(-1);
+  const start = Math.floor(player.y) * size.width + Math.floor(player.x);
+  const queue = [start];
+  distances[start] = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const index = queue[i];
+    if (distances[index] >= 28) continue;
+    const x = index % size.width;
+    const y = Math.floor(index / size.width);
+    for (const [dx, dy] of directions) {
+      const nextX = x + dx;
+      const nextY = y + dy;
+      const next = nextY * size.width + nextX;
+      if (distances[next] !== -1 || blocked(nextX + 0.5, nextY + 0.5)) continue;
+      if (blocked(x + 0.5 + dx / 2, y + 0.5 + dy / 2)) continue;
+      distances[next] = distances[index] + 1;
+      queue.push(next);
+    }
+  }
+  return { x: Math.floor(player.x), y: Math.floor(player.y), distances };
+}
+
+function nextStep(zombie, { flow, blocked }) {
+  const x = Math.floor(zombie.x);
+  const y = Math.floor(zombie.y);
+  let best = flow.distances[y * size.width + x];
+  let target = zombie;
+  for (const [dx, dy] of directions) {
+    const step = { x: x + dx + 0.5, y: y + dy + 0.5 };
+    if (blocked(step.x, step.y) || blocked(x + 0.5 + dx / 2, y + 0.5 + dy / 2)) continue;
+    const score = flow.distances[(y + dy) * size.width + x + dx];
+    if (score >= 0 && (best < 0 || score < best)) {
+      best = score;
+      target = step;
+    }
+  }
+  return target;
+}
+
+function moveToward(actor, target, speed, blocked) {
+  const length = distance(actor, target);
+  if (length < 0.01) return;
+  const step = Math.min(length, speed) / length;
+  move(actor, (target.x - actor.x) * step, (target.y - actor.y) * step, blocked);
+}
+
+function chooseBreach(game, zombie, goal) {
+  let best = null;
+  for (const opening of openingsNear(zombie, 3)) {
+    const side = openingSide(zombie, opening);
+    const stand = opening.sides[side];
+    const far = opening.sides[1 - side];
+    const reach = distance(zombie, stand);
+    if (reach > 2.5 || distance(goal, far) > 6 || openingSide(goal, opening) === side) continue;
+    if (opening === game.player.climb?.window || !visible(zombie, stand, 0, game.blocked)) continue;
+    if (!visible(far, goal, 0, game.blocked)) continue;
+    const state = opening.kind === 'door' ? doorState(game, opening) : windowState(game, opening);
+    const score =
+      reach +
+      distance(far, goal) * 0.45 +
+      barricadeHits(game, opening) * 0.25 +
+      (state.mode === 'closed' ? 0.8 : 0);
+    if (!best || score < best.score) best = { opening, stand, far, score, state };
+  }
+  return best;
+}
+
+function breachOpening(game, opening, state) {
+  soundAt(game, opening, 8.5, 1.4, 'wood', true);
+  const local = distance(game.player, opening) < 12;
+  const hits = barricadeHits(game, opening);
+  if (hits) {
+    if (hits > 1) game.barricades.set(opening, hits - 1);
+    else {
+      game.barricades.delete(opening);
+      game.flow = null;
+    }
+    if (local)
+      report(game, hits > 1 ? 'Заражённые бьют по баррикаде.' : 'Баррикада проломлена.', 'danger');
+    return;
+  }
+  if (opening.kind === 'window') {
+    const hits = (state.hits || 0) + 1;
+    if (hits < 3) {
+      game.windows.set(opening, { ...state, hits });
+      if (local) report(game, 'Заражённые бьют по окну.', 'danger');
+    } else {
+      game.windows.set(opening, { mode: 'broken', rattleAt: 0 });
+      shatter(game, opening);
+      if (local) report(game, 'Заражённые разбили окно.', 'danger');
+    }
+  } else {
+    const hits = state.hits + 1;
+    const broken = hits >= (state.locked ? 6 : 4);
+    game.doors.set(opening, broken ? { mode: 'broken', locked: false, hits } : { ...state, hits });
+    if (broken) game.flow = null;
+    if (local)
+      report(game, broken ? 'Заражённые выбили дверь.' : 'Заражённые ломают дверь.', 'danger');
+  }
+}
+
+function tryBreach(game, zombie, goal, speed) {
+  const entry = chooseBreach(game, zombie, goal);
+  if (!entry) return false;
+  const { opening, stand, far, state } = entry;
+  const blocked = state.mode === 'closed' || barricadeHits(game, opening);
+  if (opening.kind === 'door' && !blocked) {
+    moveToward(zombie, far, speed, game.blocked);
+  } else if (!canUseOpening(zombie, opening, game.blocked)) {
+    moveToward(zombie, stand, speed, game.blocked);
+  } else if (blocked) {
+    turnActor(zombie, opening.x - zombie.x, opening.y - zombie.y);
+    if (distance(zombie, stand) > 0.25) moveToward(zombie, stand, speed, game.blocked);
+    else if (zombie.cooldown <= 0) {
+      zombie.cooldown = 1.5;
+      breachOpening(game, opening, state);
+    }
+  } else if (!game.zombies.some((other) => other.health && other.climb?.window === opening)) {
+    beginClimb(zombie, opening, 1.4);
+  }
+  return true;
+}
+
+function hitCar(game, car) {
+  car.durability = Math.max(0, car.durability - 20);
+  car.bump = 0.24;
+  soundAt(game, car, 7, 1.2, 'impact');
+  if (!car.glassBroken && !car.glassOpen && !car.doorOpen && ++car.glassHits >= 3) {
+    car.glassBroken = true;
+    shatter(game, car);
+    report(game, 'Заражённые разбили стекло машины.', 'danger');
+  }
+  if (car.durability) {
+    report(game, `Заражённые бьют по машине. Прочность ${car.durability}%.`, 'danger');
+  } else {
+    car.running = false;
+    car.moving = false;
+    car.speed = 0;
+    game.player.attackedAt = game.elapsed;
+    report(game, 'Машина сломана. Заражённые могут достать вас.', 'danger');
+  }
+}
+
+function updateZombie(game, zombie, delta, footsteps) {
+  if (!zombie.health) return;
+  if (zombie.climb) {
+    advanceClimb(zombie, delta);
+    return;
+  }
+
+  const { player } = game;
+  const reach = distance(player, zombie);
+  if (reach > 24) {
+    zombie.alerted = false;
+    zombie.lastSeen = null;
+    zombie.moving = false;
+    if (zombie.horde) followHorde(game, zombie, delta * 0.95, moveToward);
+    return;
+  }
+  zombie.cooldown -= delta;
+  zombie.recoil = Math.max(0, zombie.recoil - delta);
+  zombie.moving = false;
+  if (zombie.recoil) return;
+  const car = game.vehicle;
+  const inReach = car ? carDistance(car, zombie) < 0.54 : reach < 0.67;
+  const sightRange = game.crouching ? 3.2 : 5;
+  const seesPlayer =
+    (inReach || reach <= sightRange) &&
+    visible(zombie, player, 0, (x, y, radius) => game.sightBlocked(x, y, radius, car));
+  if (seesPlayer) zombie.lastSeen = { x: player.x, y: player.y, until: game.elapsed + 8 };
+  else if (zombie.lastSeen?.until <= game.elapsed) zombie.lastSeen = null;
+  zombie.alerted = Boolean(zombie.lastSeen);
+
+  const obstacle = car ? (x, y, radius) => game.blocked(x, y, radius, car) : game.blocked;
+  if (inReach && seesPlayer && visible(zombie, player, 0, obstacle)) {
+    turnActor(zombie, player.x - zombie.x, player.y - zombie.y);
+    if (zombie.cooldown <= 0) {
+      zombie.cooldown = 1.65;
+      if (car?.durability) {
+        hitCar(game, car);
+      } else if (game.elapsed - player.attackedAt >= 0.48) {
+        player.attackedAt = game.elapsed;
+        const bite = game.random() < 0.34;
+        const wound = addWound(game, bite ? 'bite' : 'scratch');
+        const bitten = wound.type === 'bite';
+        damagePlayer(game, bitten ? 12 : 8, bitten ? 'bite' : 'attack');
+        report(
+          game,
+          wound.type === 'bite' ? 'Заражённый укусил вас.' : 'Заражённый ранил вас.',
+          'danger',
+        );
+      }
+    }
+    return;
+  }
+  const speed = (0.99 + noise(zombie.index, 12) * 0.28) * delta;
+  const heard =
+    game.sounds.findLast((sound) => !sound.breach && distance(zombie, sound) < sound.radius) ||
+    game.sounds.findLast((sound) => sound.breach && distance(zombie, sound) < sound.radius);
+  const goal = zombie.lastSeen || (reach < footsteps ? player : null) || heard;
+  if (goal) {
+    const pathOpen = visible(zombie, goal, 0, game.blocked);
+    if (!pathOpen && !goal.breach && tryBreach(game, zombie, goal, speed)) return;
+    const { flow } = game;
+    const sameCell = Math.floor(goal.x) === flow.x && Math.floor(goal.y) === flow.y;
+    const step = !pathOpen && sameCell ? nextStep(zombie, game) : goal;
+    moveToward(zombie, step === zombie ? goal : step, speed, game.blocked);
+    return;
+  }
+  if (zombie.horde) {
+    followHorde(game, zombie, delta * 0.95, moveToward);
+    return;
+  }
+  const cycle = (game.elapsed + zombie.index * 0.92) % 6;
+  if (cycle < delta || cycle >= 3.5) return;
+  if (cycle < 3) {
+    const [x, y] = directions[zombie.patrol];
+    move(zombie, x * delta * 0.28, y * delta * 0.28, game.blocked);
+    if (!zombie.moving) zombie.patrol = (zombie.patrol + 1) % directions.length;
+  } else {
+    const [x, y] = directions[(zombie.patrol + 1) % directions.length];
+    move(zombie, x * delta * 0.28, y * delta * 0.28, game.blocked);
+  }
+}
+
+function advanceOrder(game, allowance) {
+  const { order, player } = game;
+  while (order.index < order.route.length) {
+    const next = order.route[order.index];
+    const remaining = distance(player, next);
+    if (remaining > 0.01) {
+      if (allowance <= 0) return;
+      const fraction = Math.min(1, allowance / remaining);
+      const dx = (next.x - player.x) * fraction;
+      const dy = (next.y - player.y) * fraction;
+      if (game.blocked(player.x + dx, player.y + dy)) {
+        game.order = null;
+        return;
+      }
+      player.x += dx;
+      player.y += dy;
+      player.moving = true;
+      turnActor(player, dx, dy);
+      if (fraction < 1) return;
+      allowance -= remaining;
+    }
+    order.index++;
+  }
+  game.order = null;
+  if (order.target) interact(game, order.target, order.action);
+}
+
+export function tick(game, delta, input) {
+  if (game.phase !== 'playing') return;
+  const { player } = game;
+  const onFoot = !player.climb && !game.vehicle;
+  const crouching = onFoot && Boolean(input.crouch);
+  const strength = onFoot ? Math.hypot(input.x, input.y) : 0;
+  if (strength) game.order = null;
+  const inMotion = onFoot && (strength || game.order);
+  const running =
+    !crouching && inMotion && (input.sprint || game.order?.sprint) && player.stamina > 9;
+  const { runPace, walkPace } = woundEffects(player);
+  const pace = running ? 4.25 * runPace : (crouching ? 1.5 : 2.65) * walkPace;
+  game.elapsed += delta;
+  player.moving = false;
+  player.hit = Math.max(0, player.hit - delta);
+  player.swing = Math.max(0, player.swing - delta);
+  if (game.vehicle) {
+    const car = game.vehicle;
+    const struck = drive(game, input, delta);
+    player.x = car.x;
+    player.y = car.y;
+    if (struck) {
+      for (const zombie of struck) {
+        zombie.health = 0;
+        zombie.moving = false;
+        zombie.climb = null;
+      }
+      soundAt(game, car, 8.5, 1.8, 'impact');
+      report(game, 'Машина сбила заражённых.', 'good');
+    }
+  } else if (player.climb) {
+    const crossed = advanceClimb(player, delta);
+    if (crossed?.dirty && game.random() < 0.6) {
+      damagePlayer(game, 10, 'glass');
+      addWound(game, 'cut');
+      report(game, 'Осколки порезали вас. Используйте бинт.', 'danger');
+    } else if (crossed) report(game, 'Вы перелезли через окно.');
+  } else if (strength) {
+    const speed = (pace * delta) / (Math.max(1, strength) * Math.SQRT2);
+    move(player, (input.x + input.y) * speed, (input.y - input.x) * speed, game.blocked);
+  } else if (game.order) {
+    advanceOrder(game, pace * delta);
+  }
+  game.crouching = crouching && !player.climb && !game.vehicle;
+  if (!player.climb) {
+    player.stamina = limit(player.stamina + delta * (running ? -23 : inMotion ? 8 : 14));
+  }
+  const { food, water } = player;
+  player.food = limit(food - delta * 0.46);
+  player.water = limit(water - delta * (running ? 1.24 : 0.65));
+  if (!player.food || !player.water) {
+    const cause = player.food ? 'thirst' : player.water ? 'hunger' : 'deprivation';
+    damagePlayer(game, delta * 2.3, cause, 0.23);
+    if (food && !player.food) report(game, 'Голод отнимает здоровье.', 'danger');
+    if (water && !player.water) report(game, 'Жажда отнимает здоровье.', 'danger');
+  }
+  const alreadyInfected = player.infection;
+  const { bleeding, inflammation, infection } = advanceWounds(game, delta);
+  if (!alreadyInfected && player.infection) report(game, 'Появились признаки заражения.', 'danger');
+  damagePlayer(game, bleeding, 'bleeding', 0.25);
+  damagePlayer(game, inflammation, 'inflammation', 0.25);
+  damagePlayer(game, infection, 'infection', 0.25);
+  game.sounds = game.sounds.filter((sound) => sound.until > game.elapsed);
+  game.alarms = game.alarms.filter((alarm) => {
+    if (alarm.endsAt > game.elapsed) return true;
+    game.pickups.add(pickup('alarm', alarm.x, alarm.y));
+    return false;
+  });
+  for (const alarm of game.alarms) {
+    if (alarm.ringsAt > game.elapsed) continue;
+    if (!alarm.rings) report(game, 'Будильник зазвонил. Заражённые идут на звук.', 'danger');
+    soundAt(game, alarm, 14, 1.5, 'alarm');
+    alarm.rings++;
+    alarm.ringsAt = game.elapsed + 1.2;
+  }
+  for (const car of game.vehicles) {
+    if (!car.running || car.nextNoise > game.elapsed || distance(player, car) > 24) continue;
+    car.nextNoise = game.elapsed + 0.95;
+    soundAt(game, car, car.moving ? 12 : 9.5, 1.25);
+  }
+  for (const [window, pane] of game.windows) {
+    if (!pane.rattleAt || pane.rattleAt > game.elapsed) continue;
+    pane.rattleAt = game.elapsed + 7;
+    if (distance(player, window) > 20) continue;
+    soundAt(game, window, 9.5, 3);
+    if (distance(player, window) < 6) report(game, 'Ветер ударил открытой створкой.', 'danger');
+  }
+
+  if (game.flow?.x !== Math.floor(player.x) || game.flow.y !== Math.floor(player.y)) {
+    game.flow = buildFlow(game);
+  }
+  const surface = terrain(Math.floor(player.x), Math.floor(player.y));
+  const gravel = surface === 'gravel' || surface === 'bridge';
+  const quiet = surface === 'grass' || surface === 'field';
+  let footsteps = 0;
+  if (running) footsteps = gravel ? 8.1 : quiet ? 5.6 : 6.6;
+  else if (player.moving && gravel) footsteps = game.crouching ? 1.65 : 4.4;
+  advanceHordes(game, delta);
+  for (const zombie of game.zombies) {
+    if (!game.flow) game.flow = buildFlow(game);
+    updateZombie(game, zombie, delta, footsteps);
+  }
+  if (player.infection?.turnAt <= game.elapsed || (!player.health && player.infection)) {
+    game.deathCause ??= 'infection';
+    player.turned = true;
+    player.health = 0;
+    if (game.vehicle) {
+      const exit = carStances(game.vehicle).find(({ x, y }) => !game.blocked(x, y));
+      if (exit) Object.assign(player, exit);
+      game.vehicle.moving = false;
+      game.vehicle.speed = 0;
+      game.vehicle = null;
+    }
+    game.phase = 'lost';
+    report(game, 'Персонаж превратился в заражённого.', 'danger');
+  } else if (!player.health) {
+    game.phase = 'lost';
+  }
+}

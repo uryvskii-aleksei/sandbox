@@ -9,7 +9,7 @@
 | [Purpur](purpur/README.md)        | HTML/CSS/JS + PHP-обработчики. `npm run dev:sites`                     |
 | [Stone Haus](stonehaus/README.md) | Три статические концепции. `npm run dev:sites`                         |
 | [Memo](memo/README.md)            | React + PHP + MySQL. `npm run dev:memo`                                |
-| [Relay 17](relay-17/README.md)    | Браузерная игра на Canvas. `npm run dev --workspace=@sandbox/relay-17` |
+| [Quarantine](relay-17/README.md)  | Браузерная игра на Canvas. `npm run dev --workspace=@sandbox/relay-17` |
 
 ## 2. Границы
 

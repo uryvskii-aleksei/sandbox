@@ -62,7 +62,7 @@ test('Amodu resources resolve from both the domain root and its deployment direc
   }
 });
 
-test('Relay 17 invalidates the complete module graph when a dependency changes', (t) => {
+test('Quarantine invalidates the complete module graph when a dependency changes', (t) => {
   const f = fixture(t);
   f.write(
     'relay-17/site/index.html',

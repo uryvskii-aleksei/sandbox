@@ -2,6 +2,7 @@ import {
   blocked as terrainBlocks,
   cutsToFell,
   directions,
+  districts,
   furnitureBoards,
   isFurniture,
   looseItems,
@@ -48,7 +49,8 @@ import {
   roomFurniture,
 } from './furniture.mjs';
 import {
-  campFuelSeconds,
+  fuelDuration,
+  advanceExposure,
   canBuildFire,
   cookedItems,
   cookSeconds,
@@ -73,6 +75,7 @@ export const deathCauses = {
   glass: 'Порез осколками стекла',
   hunger: 'Голод',
   thirst: 'Жажда',
+  cold: 'Переохлаждение',
   deprivation: 'Голод и жажда',
   bleeding: 'Кровопотеря',
   inflammation: 'Инфекция раны',
@@ -98,6 +101,8 @@ export function createGame({ random = Math.random } = {}) {
     random,
     phase: 'ready',
     elapsed: 0,
+    nextArrival: 150,
+    retiredKills: 0,
     sleep: null,
     sleepMinutes: 0,
     deathCause: null,
@@ -106,6 +111,8 @@ export function createGame({ random = Math.random } = {}) {
       ...spawn,
       health: 100,
       stamina: 100,
+      warmth: 85,
+      wetness: 0,
       food: 83,
       water: 76,
       moving: false,
@@ -138,6 +145,7 @@ export function createGame({ random = Math.random } = {}) {
     doors: new Map(),
     barricades: new Map(),
     treeCuts: new Map(),
+    gatheredBranches: new Map(),
     brokenFurniture: new Set(),
     movedFurniture: new Map(),
     doorBraces: new Map(),
@@ -174,6 +182,64 @@ export function createGame({ random = Math.random } = {}) {
     }
   }
   return game;
+}
+
+export function newShift(options) {
+  const game = createGame(options);
+  const first = Math.floor(game.random() * districts.length);
+  const offset = Math.floor(game.random() * 8);
+  for (let i = 0; i < districts.length; i++) {
+    const district = districts[(first + i) % districts.length];
+    for (let j = 0; j < 8; j++) {
+      const angle = ((j + offset) * Math.PI) / 4;
+      const x = district.x + 0.5 + Math.cos(angle) * 9;
+      const y = district.y + 0.5 + Math.sin(angle) * 9;
+      if (
+        game.blocked(x, y, 0.32) ||
+        !outdoor({ x, y }) ||
+        game.zombies.some((z) => distance(z, { x, y }) < 5)
+      )
+        continue;
+      Object.assign(game.player, { x, y });
+      game.log[0].text = 'Начало смены · ' + district.label;
+      return game;
+    }
+  }
+  return game;
+}
+
+function replenish(game) {
+  if (game.elapsed < game.nextArrival) return;
+  game.nextArrival = game.elapsed + 150 + Math.floor(game.random() * 90);
+  const dead = game.zombies.filter((zombie) => !zombie.health);
+  if (dead.length < game.zombies.length * 0.55 || !dead.length || !game.hordes.length) return;
+  const observers = [game.player, ...(game.companions ?? []).map((peer) => peer.player)];
+  const unseen = (point) => observers.every((player) => distance(player, point) > 28);
+  const entries = [
+    { x: 1.5, y: 58.5 },
+    { x: size.width - 2, y: 109.5 },
+    { x: 185.5, y: 1.5 },
+    { x: 68.5, y: size.height - 2 },
+  ].filter((p) => unseen(p) && !game.blocked(p.x, p.y));
+  if (!entries.length) return;
+  const point = entries[Math.floor(game.random() * entries.length)];
+  const horde = game.hordes.reduce((a, b) =>
+    distance(a.anchor, point) < distance(b.anchor, point) ? a : b,
+  );
+  const candidates = [...dead.filter((z) => !unseen(z)), ...dead.filter(unseen)];
+  for (let index = 0; index < 5 && candidates.length; index++) {
+    const x = point.x + (index % 2) * 0.48;
+    const y = point.y + Math.floor(index / 2) * 0.48;
+    if (game.blocked(x, y)) continue;
+    const zombie = candidates.pop();
+    const slot = game.zombies.indexOf(zombie);
+    game.zombies[slot] = {
+      ...makeZombie(x, y, zombie.index),
+      horde,
+      formation: { x: x - point.x, y: y - point.y },
+    };
+    game.retiredKills++;
+  }
 }
 
 function makeZombie(x, y, index) {
@@ -247,7 +313,7 @@ function interactGround(game, target, action) {
     name: 'Костёр',
     x: target.x,
     y: target.y,
-    until: game.elapsed + campFuelSeconds,
+    until: game.elapsed + fuelDuration(fuel),
     job: null,
   });
   report(game, 'Костёр разгорелся.', 'good');
@@ -270,8 +336,9 @@ function finishFireJob(game, fire, cooked) {
 function interactFire(game, fire, action) {
   if (!fireCommands(game, fire).some(({ id, disabled }) => id === action && !disabled)) return;
   if (action === 'fire-light' || action === 'fire-fuel') {
-    game.inventory[fuelItem(game.inventory)]--;
-    fire.until = Math.max(fire.until, game.elapsed) + campFuelSeconds;
+    const fuel = fuelItem(game.inventory);
+    game.inventory[fuel]--;
+    fire.until = Math.max(fire.until, game.elapsed) + fuelDuration(fuel);
     report(game, action === 'fire-light' ? 'Костёр разгорелся.' : 'Дрова подложены.');
   } else if (action === 'fire-out') {
     fire.until = game.elapsed;
@@ -429,7 +496,26 @@ export function furnitureCommands(game, prop) {
     label: tool ? 'Разобрать на доски' : 'Разобрать · нужен топор или лом',
     disabled: !tool,
   };
-  return prop.kind === 'bed' ? [bedSleep, transfer, dismantle] : [transfer, dismantle];
+  return prop.kind === 'bed'
+    ? [
+        game.cooperative
+          ? { ...bedSleep, disabled: true, label: 'Сон доступен в личной смене' }
+          : bedSleep,
+        transfer,
+        dismantle,
+      ]
+    : [transfer, dismantle];
+}
+
+export function branchCommand(game, tree) {
+  const today = Math.floor(gameMinute(game) / 1440);
+  const disabled =
+    game.gatheredBranches.get(tree) === today || game.treeCuts.get(tree) === cutsToFell;
+  return {
+    id: 'gather-branches',
+    label: disabled ? 'Хворост уже собран' : 'Собрать хворост',
+    disabled,
+  };
 }
 
 export function treeCommand(game, tree) {
@@ -498,6 +584,7 @@ export function quickCommand(game, target, key = 'E') {
 }
 
 export function quickInteract(game, key = 'E') {
+  if (game.sendCommand) return game.sendCommand({ name: 'quick', key });
   if (game.phase !== 'playing' || game.player.climb) return;
   const target = nearby(game);
   const command = quickCommand(game, target, key);
@@ -510,6 +597,7 @@ export function quickInteract(game, key = 'E') {
 }
 
 export function interact(game, target = nearby(game), action) {
+  if (game.sendCommand) return game.sendCommand({ name: 'interact', target, action });
   if (game.phase !== 'playing' || game.player.climb || (game.vehicle && game.vehicle !== target))
     return;
   if (game.sleep) {
@@ -544,7 +632,11 @@ export function interact(game, target = nearby(game), action) {
     return;
   }
   if (target.kind === 'tree') {
-    if (!action || action === 'tree-chop') chopTree(game, target);
+    if (action === 'gather-branches' && !branchCommand(game, target).disabled) {
+      game.gatheredBranches.set(target, Math.floor(gameMinute(game) / 1440));
+      leavePickup(game, 'sticks', game.player);
+      report(game, 'Вы собрали хворост. Подберите его у ног.', 'good');
+    } else if (!action || action === 'tree-chop') chopTree(game, target);
     return;
   }
   if (isFurniture(target)) {
@@ -747,6 +839,10 @@ function interactFurniture(game, prop, action) {
     return;
   }
   if (action === 'bed-sleep') {
+    if (game.cooperative) {
+      report(game, 'В совместной смене сон недоступен.');
+      return;
+    }
     if (sleepThreat(game)) {
       report(game, 'Заражённые слишком близко. Спать опасно.', 'danger');
       return;
@@ -777,6 +873,7 @@ function interactFurniture(game, prop, action) {
 }
 
 export function placeFurniture(game, point, target) {
+  if (game.sendCommand) return game.sendCommand({ name: 'place', point, target });
   const prop = game.movingFurniture;
   if (game.phase !== 'playing' || !prop || game.vehicle || game.player.climb || game.sleep) return;
   const door = target?.kind === 'door' ? target : null;
@@ -920,6 +1017,10 @@ function interactDoor(game, door, action = 'door-open') {
 }
 
 function interactCar(game, car, action = 'car-open') {
+  if (action === 'car-enter' && game.occupiedCar?.(car)) {
+    report(game, 'Место водителя занято.');
+    return;
+  }
   const { player } = game;
   const inside = game.vehicle === car;
   switch (action) {
@@ -1034,6 +1135,8 @@ function approachRoute(game, target) {
 }
 
 export function travel(game, destination, { sprint = false, target = null, action } = {}) {
+  if (game.sendCommand)
+    return game.sendCommand({ name: 'walk', point: destination, sprint, target, action });
   if (game.phase !== 'playing' || game.player.climb) return;
   if (game.sleep) {
     if (action === 'bed-wake') interact(game, target, action);
@@ -1076,6 +1179,7 @@ export function travel(game, destination, { sprint = false, target = null, actio
 }
 
 export function useItem(game, key) {
+  if (game.sendCommand) return game.sendCommand({ name: 'use', key });
   if (game.phase !== 'playing' || !game.inventory[key] || game.player.climb || game.sleep) return;
   const { player, equipment, inventory } = game;
   const { label, effects, gear, medical, slot, capacity, melee, ranged } = items[key];
@@ -1147,6 +1251,7 @@ export function useItem(game, key) {
 }
 
 export function craftItem(game, key) {
+  if (game.sendCommand) return game.sendCommand({ name: 'craft', key });
   if (game.phase !== 'playing' || game.player.climb || game.sleep) return;
   const reason = craftBlock(game, key);
   if (reason) {
@@ -1163,6 +1268,14 @@ export function craftItem(game, key) {
 }
 
 export function applyTreatment(game, wound, key) {
+  if (game.sendCommand)
+    return game.sendCommand({
+      name: 'treat',
+      key,
+      wound: game.player.wounds.indexOf(wound),
+      type: wound.type,
+      part: wound.part,
+    });
   if (game.phase !== 'playing' || game.player.climb || game.sleep || !canTreat(game, wound, key))
     return;
   treatWound(game, wound, key);
@@ -1184,6 +1297,7 @@ function leavePickup(game, key, position = game.player) {
 }
 
 export function dropItem(game, key) {
+  if (game.sendCommand) return game.sendCommand({ name: 'drop', key });
   if (
     game.phase !== 'playing' ||
     !game.inventory[key] ||
@@ -1215,6 +1329,7 @@ function move(actor, dx, dy, blocked) {
 }
 
 export function swing(game) {
+  if (game.sendCommand) return game.sendCommand({ name: 'hit' });
   const { player } = game;
   if (items[game.equipment.weapon]?.ranged) {
     shootBow(game);
@@ -1530,7 +1645,7 @@ function advanceOrder(game, allowance) {
   if (order.target) interact(game, order.target, order.action);
 }
 
-export function tick(game, delta, input) {
+export function tick(game, delta, input, actorOnly = false) {
   if (game.phase !== 'playing') return;
   const { player } = game;
   const previousHealth = player.health;
@@ -1543,11 +1658,13 @@ export function tick(game, delta, input) {
     !crouching && inMotion && (input.sprint || game.order?.sprint) && player.stamina > 9;
   const { runPace, walkPace } = woundEffects(player);
   const pace = running ? 4.25 * runPace : (crouching ? 1.5 : 2.65) * walkPace;
-  game.elapsed += delta;
-  for (const fire of game.campfires) {
-    if (!fire.job) continue;
-    if (fire.job.readyAt <= Math.min(game.elapsed, fire.until)) finishFireJob(game, fire, true);
-    else if (!fireLit(fire, game.elapsed)) finishFireJob(game, fire, false);
+  if (!actorOnly) {
+    game.elapsed += delta;
+    for (const fire of game.campfires) {
+      if (!fire.job) continue;
+      if (fire.job.readyAt <= Math.min(game.elapsed, fire.until)) finishFireJob(game, fire, true);
+      else if (!fireLit(fire, game.elapsed)) finishFireJob(game, fire, false);
+    }
   }
   player.moving = false;
   player.hit = Math.max(0, player.hit - delta);
@@ -1580,10 +1697,15 @@ export function tick(game, delta, input) {
     advanceOrder(game, pace * delta);
   }
   game.crouching = crouching && !player.climb && !game.vehicle && !game.sleep;
-  advanceWildlife(game, delta);
+  if (!actorOnly) advanceWildlife(game, delta);
   if (!player.climb) {
     player.stamina = limit(player.stamina + delta * (running ? -23 : inMotion ? 8 : 14));
   }
+  const warmth = player.warmth;
+  advanceExposure(game, delta, gameMinute(game));
+  if (warmth >= 25 && player.warmth < 25)
+    report(game, 'Вы замерзаете. Найдите укрытие или горящий костёр.', 'danger');
+  if (!player.warmth) damagePlayer(game, delta * 1.2, 'cold', 0.23);
   const { food, water } = player;
   player.food = limit(food - delta * 0.46);
   player.water = limit(water - delta * (running ? 1.24 : 0.65));
@@ -1599,45 +1721,60 @@ export function tick(game, delta, input) {
   damagePlayer(game, bleeding, 'bleeding', 0.25);
   damagePlayer(game, inflammation, 'inflammation', 0.25);
   damagePlayer(game, infection, 'infection', 0.25);
-  game.sounds = game.sounds.filter((sound) => sound.until > game.elapsed);
-  game.alarms = game.alarms.filter((alarm) => {
-    if (alarm.endsAt > game.elapsed) return true;
-    game.pickups.add(pickup('alarm', alarm.x, alarm.y));
-    return false;
-  });
-  for (const alarm of game.alarms) {
-    if (alarm.ringsAt > game.elapsed) continue;
-    if (!alarm.rings) report(game, 'Будильник зазвонил. Заражённые идут на звук.', 'danger');
-    soundAt(game, alarm, 14, 1.5, 'alarm');
-    alarm.rings++;
-    alarm.ringsAt = game.elapsed + 1.2;
-  }
-  for (const car of game.vehicles) {
-    if (!car.running || car.nextNoise > game.elapsed || distance(player, car) > 24) continue;
-    car.nextNoise = game.elapsed + 0.95;
-    soundAt(game, car, car.moving ? 12 : 9.5, 1.25, 'engine');
-  }
-  for (const [window, pane] of game.windows) {
-    if (!pane.rattleAt || pane.rattleAt > game.elapsed) continue;
-    pane.rattleAt = game.elapsed + 7;
-    if (distance(player, window) > 20) continue;
-    soundAt(game, window, 9.5, 3);
-    if (distance(player, window) < 6) report(game, 'Ветер ударил открытой створкой.', 'danger');
-  }
+  if (!actorOnly) {
+    game.sounds = game.sounds.filter((sound) => sound.until > game.elapsed);
+    game.alarms = game.alarms.filter((alarm) => {
+      if (alarm.endsAt > game.elapsed) return true;
+      game.pickups.add(pickup('alarm', alarm.x, alarm.y));
+      return false;
+    });
+    for (const alarm of game.alarms) {
+      if (alarm.ringsAt > game.elapsed) continue;
+      if (!alarm.rings) report(game, 'Будильник зазвонил. Заражённые идут на звук.', 'danger');
+      soundAt(game, alarm, 14, 1.5, 'alarm');
+      alarm.rings++;
+      alarm.ringsAt = game.elapsed + 1.2;
+    }
+    for (const car of game.vehicles) {
+      if (!car.running || car.nextNoise > game.elapsed || distance(player, car) > 24) continue;
+      car.nextNoise = game.elapsed + 0.95;
+      soundAt(game, car, car.moving ? 12 : 9.5, 1.25, 'engine');
+    }
+    for (const [window, pane] of game.windows) {
+      if (!pane.rattleAt || pane.rattleAt > game.elapsed) continue;
+      pane.rattleAt = game.elapsed + 7;
+      if (distance(player, window) > 20) continue;
+      soundAt(game, window, 9.5, 3);
+      if (distance(player, window) < 6) report(game, 'Ветер ударил открытой створкой.', 'danger');
+    }
 
-  if (game.flow?.x !== Math.floor(player.x) || game.flow.y !== Math.floor(player.y)) {
-    game.flow = buildFlow(game);
-  }
-  const surface = terrain(Math.floor(player.x), Math.floor(player.y));
-  const gravel = surface === 'gravel' || surface === 'bridge';
-  const quiet = surface === 'grass' || surface === 'field';
-  let footsteps = 0;
-  if (running) footsteps = gravel ? 8.1 : quiet ? 5.6 : 6.6;
-  else if (player.moving && gravel) footsteps = game.crouching ? 1.65 : 4.4;
-  advanceHordes(game, delta);
-  for (const zombie of game.zombies) {
-    if (!game.flow) game.flow = buildFlow(game);
-    updateZombie(game, zombie, delta, footsteps);
+    if (game.flow?.x !== Math.floor(player.x) || game.flow.y !== Math.floor(player.y)) {
+      game.flow = buildFlow(game);
+    }
+    const surface = terrain(Math.floor(player.x), Math.floor(player.y));
+    const gravel = surface === 'gravel' || surface === 'bridge';
+    const quiet = surface === 'grass' || surface === 'field';
+    let footsteps = 0;
+    if (running) footsteps = gravel ? 8.1 : quiet ? 5.6 : 6.6;
+    else if (player.moving && gravel) footsteps = game.crouching ? 1.65 : 4.4;
+    replenish(game);
+    advanceHordes(game, delta);
+    for (const zombie of game.zombies) {
+      const companion = game.closestCompanion?.(zombie);
+      if (companion) {
+        game.withCompanion(companion, () => {
+          if (
+            game.flow?.x !== Math.floor(game.player.x) ||
+            game.flow?.y !== Math.floor(game.player.y)
+          )
+            game.flow = buildFlow(game);
+          updateZombie(game, zombie, delta, 0);
+        });
+      } else {
+        if (!game.flow) game.flow = buildFlow(game);
+        updateZombie(game, zombie, delta, footsteps);
+      }
+    }
   }
   if (game.sleep) advanceSleep(game, delta, previousHealth);
   if (player.infection?.turnAt <= game.elapsed || (!player.health && player.infection)) {

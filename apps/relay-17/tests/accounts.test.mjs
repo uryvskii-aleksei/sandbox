@@ -1,3 +1,4 @@
+import { checkRoom } from './room-cases.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -278,4 +279,10 @@ test('личный рекорд сохраняется при новой сме�
     body: { ...credentials, login: 'second-scout' },
   });
   assert.equal((await other.json()).bestSurvival, null);
+});
+
+test('приглашение, общая карта, права записи и пауза на локальном сервере', async (t) => {
+  const server = await serve(':memory:');
+  t.after(() => server.close());
+  await checkRoom(server.origin);
 });

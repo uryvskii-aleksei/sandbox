@@ -393,6 +393,12 @@ function paintWall(ctx, wall, game) {
   box(ctx, left, top, w, h, 0, height, color);
   box(ctx, left - 0.025, top - 0.025, w + 0.05, h + 0.05, height - 1, 3, '#483e31');
   if (!back) return;
+  const [ax, ay] = at(0, 0);
+  const finish = ctx.createLinearGradient(ax, ay - height, ax, ay);
+  finish.addColorStop(0, '#f2d7a11c');
+  finish.addColorStop(0.78, '#27302808');
+  finish.addColorStop(1, '#211f1a66');
+  polygon(ctx, [at(0, 0), at(1, 0), at(1, height - 1), at(0, height - 1)], finish);
   if (kind === 'house') {
     for (let level = 26; level <= 47; level += 6)
       line(ctx, at(0, level), at(1, level), '#392b2375', 0.66);
@@ -408,6 +414,53 @@ function paintWall(ctx, wall, game) {
     line(ctx, at(0, level), at(1, level), '#25272063', 0.85);
   }
   line(ctx, at(0.68, 10), at(0.68, 25), '#c8b8963f', 1.35);
+}
+
+// Тени рисуются на земле до сортировки стен, предметов и персонажей.
+function castShadows(ctx, nodes, minute, darkness, treeCuts) {
+  if (darkness > 0.96) return;
+  const azimuth = (((minute % 1440) - 720) * Math.PI) / 880;
+  const dx = Math.sin(azimuth) * 0.92,
+    dy = 0.16 + Math.abs(dx) * 0.16;
+  ctx.save();
+  ctx.fillStyle = 'rgba(33,38,35,' + (1 - darkness) * 0.2 + ')';
+  ctx.beginPath();
+  for (const { x, y, type, item } of nodes) {
+    let height, width;
+    if (type === 'wall') {
+      if (!item.back) continue;
+      const ox = item.axis === 'x' ? 0.5 : 0,
+        oy = 0.5 - ox;
+      const a = point(x - ox, y - oy),
+        b = point(x + ox, y + oy);
+      ctx.moveTo(...a);
+      ctx.lineTo(...b);
+      ctx.lineTo(b[0] + dx * 45, b[1] + dy * 45);
+      ctx.lineTo(a[0] + dx * 45, a[1] + dy * 45);
+      ctx.closePath();
+      continue;
+    }
+    if (item.kind === 'tree') {
+      if (treeCuts.get(item) === cutsToFell) continue;
+      height = 76 * item.scale;
+      width = 14 * item.scale;
+    } else if (type === 'player' || type === 'companion' || type === 'zombie') {
+      height = 39;
+      width = 3.7;
+    } else if (item.kind === 'lamp' || item.kind === 'roadSign') {
+      height = 40;
+      width = 2.1;
+    } else continue;
+    const [px, py] = point(x, y);
+    const sx = dx * height,
+      sy = dy * height,
+      angle = Math.atan2(sy, sx);
+    const rx = Math.hypot(sx, sy) / 2 + width;
+    ctx.moveTo(px + sx / 2 + rx * Math.cos(angle), py + sy / 2 + rx * Math.sin(angle));
+    ctx.ellipse(px + sx / 2, py + sy / 2, rx, width, angle, 0, 2 * Math.PI);
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 function paintTree(ctx, prop, cuts = 0) {
@@ -748,6 +801,26 @@ function paintProp(ctx, prop, game) {
     box(ctx, x - w / 2 + dx, y - h / 2 + dy, w, h, bottom, height, color);
   oval(ctx, px + 5, py + 4, kind === 'pickup' ? 10 : 23, kind === 'pickup' ? 3 : 7, '#1b211b67');
   switch (kind) {
+    case 'serviceSign':
+      line(ctx, p(-0.56, 0, 0), p(-0.56, 0, 36), '#44483a', 2.6);
+      line(ctx, p(0.56, 0, 0), p(0.56, 0, 36), '#44483a', 2.6);
+      box(ctx, x - 0.69, y, 1.38, 0.09, 25, 14, prop.color);
+      ctx.save();
+      ctx.translate(...p(0, 0.1, 31));
+      ctx.transform(1, 0.5, 0, 1, 0, 0);
+      ctx.fillStyle = '#fbebcf';
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.fillText(
+        { supermarket: 'МАРКЕТ', hardware: 'ИНСТРУМЕНТ', police: 'ПОЛИЦИЯ', fire: 'ПОЖАРНАЯ' }[
+          prop.specialty
+        ],
+        0,
+        1,
+        39,
+      );
+      ctx.restore();
+      break;
     case 'campfire': {
       oval(ctx, px, py + 1, 13, 5, '#302b26');
       for (let index = 0; index < 7; index++) {
@@ -925,6 +998,34 @@ function paintProp(ctx, prop, game) {
       break;
     case 'crate':
     case 'cabinet':
+      if (prop.specialty) {
+        const stockColors = {
+          supermarket: ['#b16343', '#9b9b60', '#b9975a'],
+          hardware: ['#b48b47', '#647373', '#80684d'],
+          police: ['#445763', '#68716c', '#aa9978'],
+          fire: ['#b86c41', '#ceaa62', '#646c62'],
+        };
+        const colors = stockColors[prop.specialty];
+        block(1.16, 0.14, 0, 35, '#50564c', 0, -0.2);
+        for (const level of [3, 15, 28]) {
+          block(1.18, 0.48, level, 2, '#858371');
+          if (!game.opened.has(prop))
+            for (let slot = 0; slot < 5; slot++) {
+              const dx = (slot - 2) * 0.2;
+              block(
+                0.14,
+                0.21,
+                level + 2,
+                3 + ((slot + level) % 4),
+                colors[(level + slot) % 3],
+                dx,
+                0.03,
+              );
+            }
+        }
+        for (const dx of [-0.55, 0.55]) block(0.055, 0.06, 0, 35, '#747969', dx, 0.2);
+        break;
+      }
       block(
         0.64,
         0.59,
@@ -1444,6 +1545,9 @@ function createMap(canvas, raster, detailed = false) {
     for (let pixel = 0; pixel < height; pixel += grid)
       line(ctx, [0, pixel], [width, pixel], '#d8c89e13');
 
+    for (const peer of game.companions ?? []) {
+      oval(ctx, ...project(peer.player.x, peer.player.y), 4, 4, '#81c9c3');
+    }
     const player = project(game.player.x, game.player.y);
     const radius = detailed ? 6 : 5;
     if (game.order) {
@@ -1634,7 +1738,10 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
 
   function render(game, delta = 0) {
     const { player, elapsed } = game;
-    const cameraSpeed = reduced.matches || !delta ? 1 : Math.min(1, delta * 8);
+    const cameraSpeed =
+      reduced.matches || !delta || Math.hypot(player.x - camera.x, player.y - camera.y) > 12
+        ? 1
+        : Math.min(1, delta * 8);
     camera.x += (player.x - camera.x) * cameraSpeed;
     camera.y += (player.y - camera.y) * cameraSpeed;
     const [cameraX, cameraY] = point(camera.x, camera.y);
@@ -1702,8 +1809,15 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
           type: 'prop',
         });
     }
+    for (const peer of game.companions ?? []) {
+      if (!peer.vehicle && within(peer.player))
+        visibleScene.push({ x: peer.player.x, y: peer.player.y, item: peer, type: 'companion' });
+    }
     if (!game.vehicle && !game.sleep)
       visibleScene.push({ x: player.x, y: player.y, item: player, type: 'player' });
+    const minute = gameMinute(game);
+    const { period, darkness, twilight } = daylightAt(minute);
+    castShadows(ctx, visibleScene, minute, darkness, game.treeCuts);
     visibleScene.sort((a, b) => a.x + a.y - b.x - b.y);
     const [playerX, playerY] = point(player.x, player.y);
     for (const { item, type } of visibleScene) {
@@ -1711,7 +1825,11 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       else if (type === 'door') paintDoor(ctx, item, game);
       else if (type === 'player')
         paintActor(ctx, item, elapsed, game.equipment, game.crouching && !player.turned);
-      else if (type === 'zombie') paintActor(ctx, item, elapsed);
+      else if (type === 'companion') {
+        paintActor(ctx, item.player, elapsed, item.equipment);
+        const [x, y] = point(item.player.x, item.player.y);
+        label(ctx, item.login, x, y - 44);
+      } else if (type === 'zombie') paintActor(ctx, item, elapsed);
       else if (item.kind === 'tree') {
         const cuts = game.treeCuts.get(item) ?? 0;
         const [treeX, treeY] = point(item.x, item.y);
@@ -1736,8 +1854,6 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       );
     ctx.restore();
 
-    const minute = gameMinute(game);
-    const { period, darkness, twilight } = daylightAt(minute);
     if (twilight) {
       const tint = period === 'Утро' ? '213, 163, 132' : '198, 129, 78';
       ctx.fillStyle = `rgba(${tint}, ${twilight * 0.14})`;

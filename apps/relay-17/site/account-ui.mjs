@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 const encoder = new TextEncoder();
 const saveInterval = 3000;
 
-async function api(path, { method = 'GET', body, keepalive = false } = {}) {
+export async function api(path, { method = 'GET', body, keepalive = false } = {}) {
   let response;
   try {
     response = await fetch(`./api/${path}`, {
@@ -98,6 +98,7 @@ export function installAccounts({ getGame, loadGame, leaveGame, pause, formatTim
     close.disabled = false;
     if (profile.open) profile.close();
     openProfile.hidden = true;
+    byId('coop-button').hidden = true;
     leaveGame();
     switchMode('login', false);
     authStatus.textContent = message;
@@ -121,6 +122,7 @@ export function installAccounts({ getGame, loadGame, leaveGame, pause, formatTim
     if (gate.open) gate.close();
     if (profile.open) profile.close();
     openProfile.hidden = false;
+    byId('coop-button').hidden = false;
     openProfile.classList.remove('save-warning');
     openProfile.removeAttribute('title');
     paintProfile();
@@ -286,6 +288,9 @@ export function installAccounts({ getGame, loadGame, leaveGame, pause, formatTim
   });
   window.addEventListener('pagehide', saveInBackground);
   return {
+    get account() {
+      return account;
+    },
     get active() {
       return Boolean(account) && !gate.open && !profile.open && !conflict;
     },

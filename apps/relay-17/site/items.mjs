@@ -64,6 +64,7 @@ export const items = {
     gear: true,
     description: 'Защищают от порезов при перелезании через разбитые окна.',
   },
+  sticks: { label: 'Хворост', description: 'Пучок сухих веток. Быстро сгорает в костре.' },
   boards: { label: 'Доски', description: 'Закрепите молотком и гвоздями на двери или окне.' },
   axe: {
     label: 'Топор',
@@ -92,6 +93,20 @@ export const items = {
     color: '#bd9168',
     melee: { power: 2.2, range: 1.7, cost: 18, noise: 8 },
     description: 'Наносит больше урона, чем обычная бита.',
+  },
+  baton: {
+    label: 'Дубинка',
+    color: '#596269',
+    melee: { power: 1.6, range: 1.45, cost: 13, noise: 7 },
+    description: 'Табельная дубинка дежурного.',
+  },
+  firecoat: {
+    insulation: 0.57,
+    waterproof: 0.62,
+    label: 'Куртка пожарного',
+    slot: 'coat',
+    protection: 0.33,
+    color: '#aa8956',
   },
   machete: {
     label: 'Мачете',
@@ -129,9 +144,30 @@ export const items = {
   satchel: { label: 'Полевой рюкзак', slot: 'pack', capacity: 14, color: '#3d5147' },
   daypack: { label: 'Городской рюкзак', slot: 'pack', capacity: 9, color: '#644847' },
   hikingpack: { label: 'Походный рюкзак', slot: 'pack', capacity: 23, color: '#566641' },
-  scoutcoat: { label: 'Полевая куртка', slot: 'coat', protection: 0.1, color: '#9f7852' },
-  workcoat: { label: 'Рабочая куртка', slot: 'coat', protection: 0.25, color: '#53686b' },
-  raincoat: { label: 'Дождевик', slot: 'coat', protection: 0.05, color: '#a38b4c' },
+  scoutcoat: {
+    insulation: 0.21,
+    waterproof: 0.18,
+    label: 'Полевая куртка',
+    slot: 'coat',
+    protection: 0.1,
+    color: '#9f7852',
+  },
+  workcoat: {
+    insulation: 0.42,
+    waterproof: 0.25,
+    label: 'Рабочая куртка',
+    slot: 'coat',
+    protection: 0.25,
+    color: '#53686b',
+  },
+  raincoat: {
+    insulation: 0.12,
+    waterproof: 0.92,
+    label: 'Дождевик',
+    slot: 'coat',
+    protection: 0.05,
+    color: '#a38b4c',
+  },
   alarm: {
     label: 'Будильник',
     action: 'Поставить будильник',
@@ -163,7 +199,7 @@ export function itemDescription(key) {
   const item = items[key];
   if (item.capacity) return `Вместимость ${item.capacity} предметов.`;
   if (item.slot === 'coat')
-    return `Защита от укусов туловища и рук ${Math.round(item.protection * 100)}%.`;
+    return `Защита от укусов туловища и рук ${Math.round(item.protection * 100)}%. Утепление ${Math.round(item.insulation * 100)}%, защита от дождя ${Math.round(item.waterproof * 100)}%.`;
   return item.description;
 }
 

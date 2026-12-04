@@ -1,10 +1,26 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const siteNames = ['amodu', 'wave', 'purpur', 'stonehaus', 'relay-17'];
+
+function versionedAssets(output, files) {
+  const hash = createHash('sha256');
+  for (const file of files) {
+    hash.update(`${file}\0`);
+    hash.update(fs.readFileSync(path.join(output, file)));
+    hash.update('\0');
+  }
+  const prefix = `assets/${hash.digest('hex').slice(0, 16)}`;
+  fs.mkdirSync(path.join(output, prefix), { recursive: true });
+  for (const file of files) {
+    fs.copyFileSync(path.join(output, file), path.join(output, prefix, file));
+  }
+  return prefix;
+}
 
 /** Создаёт отдельную копию файлов сайта для дальнейшей поставки. */
 export function buildSite(appDirectory) {
@@ -38,10 +54,26 @@ export function buildSite(appDirectory) {
     // Страница открывается в корне, а её ресурсы поставляются в каталог /amodu/.
     const indexPath = path.join(output, 'index.html');
     const html = fs.readFileSync(indexPath, 'utf8');
+    const prefix = versionedAssets(output, ['styles.css']);
     const publicHtml = html.replace(
       /(href|src)="\.\/(styles\.css|assets\/[^"]+)"/g,
-      '$1="/amodu/$2"',
+      (_, attribute, asset) =>
+        `${attribute}="/amodu/${asset === 'styles.css' ? `${prefix}/styles.css` : asset}"`,
     );
+    fs.writeFileSync(indexPath, publicHtml);
+  }
+  if (appName === 'relay-17') {
+    // Общий адрес версии меняется даже при правке транзитивного импорта.
+    const files = fs
+      .readdirSync(output)
+      .filter((file) => file === 'styles.css' || file.endsWith('.mjs'))
+      .sort();
+    const prefix = versionedAssets(output, files);
+    const indexPath = path.join(output, 'index.html');
+    const html = fs.readFileSync(indexPath, 'utf8');
+    const publicHtml = html
+      .replace('href="./styles.css"', `href="./${prefix}/styles.css"`)
+      .replace('src="./main.mjs"', `src="./${prefix}/main.mjs"`);
     fs.writeFileSync(indexPath, publicHtml);
   }
   return output;

@@ -155,6 +155,11 @@ for (const district of districts) {
     if (lot === 1) supplies[type === 'factory' ? 'boards' : 'daypack'] = type === 'factory' ? 3 : 1;
     if (lot === 3) supplies[type === 'factory' ? 'hikingpack' : 'raincoat'] = 1;
     if (lot === 5) supplies.workcoat = 1;
+    if (type === 'farm' && lot === 0) supplies.axe = 1;
+    if (type === 'farm' && lot === 3) supplies.saw = 1;
+    if (type === 'factory' && lot === 1) supplies.nails = 2;
+    if (type === 'factory' && lot === 2) supplies.hammer = 1;
+    if (type === 'village' && lot === 5) supplies.bat = 1;
     regionalSupplies.push({
       x: x + w - 1.35,
       y: y + 2.3,

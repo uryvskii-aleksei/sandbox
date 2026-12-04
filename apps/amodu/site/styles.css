@@ -339,6 +339,22 @@ a:focus-visible {
   content: '';
 }
 
+.project-relay {
+  --project-surface: #eef1e8;
+  --project-text: #25382d;
+  --project-description: #435447;
+  --project-border: #d6dfd0;
+}
+
+.relay-link {
+  background: #365843;
+}
+
+.relay-link:hover,
+.relay-link:active {
+  background: #244332;
+}
+
 .project-purpur {
   --project-surface: #f7f2f7;
   --project-text: #9d169e;

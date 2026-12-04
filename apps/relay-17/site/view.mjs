@@ -1,6 +1,8 @@
 import {
+  cutsToFell,
   districts,
   doors,
+  furnitureNear,
   isDoorTile,
   landmarks,
   noise,
@@ -10,6 +12,7 @@ import {
   spawn,
   supplies,
   terrain,
+  treesNear,
   walls,
   openingsNear,
 } from './world.mjs';
@@ -406,14 +409,25 @@ function paintWall(ctx, wall, game) {
   line(ctx, at(0.68, 10), at(0.68, 25), '#c8b8963f', 1.35);
 }
 
-function paintTree(ctx, prop) {
+function paintTree(ctx, prop, cuts = 0) {
   const [x, y] = point(prop.x, prop.y);
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(prop.scale, prop.scale);
+  if (cuts === cutsToFell) {
+    oval(ctx, 2, 1, 10, 5, '#1e251d8e');
+    line(ctx, [0, 0], [0, -7], '#60513b', 8);
+    oval(ctx, 0, -7, 4.5, 2.7, '#bd9568');
+    oval(ctx, 0, -7, 2.4, 1.4, '#97724c');
+    ctx.restore();
+    return;
+  }
   oval(ctx, 16, -1, 36, 10, '#17231e73');
   line(ctx, [0, 2], [1, -30], '#594b36', 7);
   line(ctx, [-2, 0], [-1, -26], '#786b4b', 2);
+  for (let cut = 0; cut < cuts; cut++) {
+    line(ctx, [-3, -5 - cut * 3], [1.5, -5.7 - cut * 3], '#caa876', 1.3);
+  }
   if (prop.broadleaf) {
     for (let branch = 0; branch < 9; branch++) {
       const px = (noise(prop.x, prop.y, branch + 12) - 0.5) * 55;
@@ -752,6 +766,11 @@ function paintProp(ctx, prop, game) {
       } else if (prop.key === 'boards') {
         block(0.18, 0.54, 0, 3, color, -0.1);
         block(0.18, 0.5, 0, 3, '#866640', 0.1);
+      } else if (items[prop.key]?.melee) {
+        paintWeapon(ctx, prop.key, p(-0.14, 0.14, 2), p(0.23, -0.09, 4));
+      } else if (prop.key === 'log') {
+        line(ctx, p(-0.17, 0.1, 3), p(0.26, -0.16, 4), '#755336', 6.5);
+        oval(ctx, ...p(-0.17, 0.1, 3), 3.3, 2.5, '#c3a276');
       } else if (items[prop.key]?.slot) {
         block(0.43, 0.36, 0, items[prop.key].slot === 'pack' ? 8 : 3, color);
       } else if (prop.key === 'gloves') {
@@ -837,6 +856,21 @@ function paintProp(ctx, prop, game) {
       block(0.58, 1.05, 9, 7, '#9e9e85');
       block(0.49, 0.24, 16, 3, '#b9b29b', 0, -0.35);
       block(0.54, 0.68, 16, 2, '#777f6d', 0, 0.18);
+      if (game.sleep?.bed === prop) {
+        const head = p(0, -0.31, 23);
+        line(ctx, p(0, -0.18, 22), p(0, 0.36, 23), '#454d40', 11);
+        line(ctx, p(0, -0.18, 23), p(0, 0.03, 23), items[game.equipment.coat].color, 8);
+        oval(ctx, ...head, 5.2, 4.7, '#343a2f');
+        oval(ctx, head[0] + 1.3, head[1] + 0.8, 3.4, 2.9, '#c6a382');
+        line(ctx, p(-0.16, 0.03, 24), p(0.16, 0.03, 24), '#a7ae8b', 2);
+      }
+      break;
+    case 'chair':
+      for (const dx of [-0.14, 0.14]) {
+        for (const dy of [-0.15, 0.15]) block(0.07, 0.07, 0, 12, '#6f5640', dx, dy);
+      }
+      block(0.37, 0.38, 11, 3, '#a07a55');
+      block(0.37, 0.08, 13, 14, '#8c684a', 0, -0.15);
       break;
     case 'barrels':
       for (const [dx, dy] of [
@@ -976,6 +1010,24 @@ const actorOutline = '#272b23';
 function spriteShape(ctx, vertices, color, outline = actorOutline) {
   ctx.lineWidth = 1;
   polygon(ctx, vertices, color, outline);
+}
+
+function paintWeapon(ctx, key, grip, tip) {
+  const metal = key === 'crowbar';
+  line(ctx, grip, tip, '#392e26', 4.1);
+  line(ctx, grip, tip, metal ? '#a77a69' : '#b28e63', 2.6);
+  const head = [grip[0] + (tip[0] - grip[0]) * 0.58, grip[1] + (tip[1] - grip[1]) * 0.58];
+  if (key === 'axe') {
+    line(ctx, [tip[0] - 4, tip[1] - 2], [tip[0] + 5, tip[1] + 3], '#a09e8e', 4.4);
+  } else if (metal) {
+    line(ctx, tip, [tip[0] + 4.5, tip[1] + 1.5], '#af9180', 2.5);
+  } else {
+    line(ctx, head, tip, '#c39c6a', 4.2);
+    if (key === 'spikedBat') {
+      line(ctx, [head[0] - 2, head[1] - 3], [head[0] + 2, head[1] + 3], '#c8c5ad', 1.2);
+      line(ctx, [tip[0] - 2, tip[1] - 3], [tip[0] + 2, tip[1] + 3], '#c8c5ad', 1.2);
+    }
+  }
 }
 
 function paintActor(ctx, actor, elapsed, equipment, crouching = false) {
@@ -1213,9 +1265,10 @@ function paintActor(ctx, actor, elapsed, equipment, crouching = false) {
   line(ctx, nearElbow, nearHand, style.shade, 4.1);
   oval(ctx, ...nearHand, 2.2, 2.5, player && gloves ? '#666659' : style.skin);
   if (player && !actor.climb) {
-    const tool = [nearHand[0] + (actor.swing ? 16 : 5), nearHand[1] - (actor.swing ? 9 : 12)];
-    line(ctx, [nearHand[0] - 1.1, nearHand[1] + 2.5], tool, '#404237', 3.4);
-    line(ctx, nearHand, tool, '#bab39b', 1.6);
+    if (equipment.weapon) {
+      const tip = [nearHand[0] + (actor.swing ? 16 : 7), nearHand[1] - (actor.swing ? 9 : 15)];
+      paintWeapon(ctx, equipment.weapon, nearHand, tip);
+    }
     if (actor.swing) {
       ctx.beginPath();
       ctx.ellipse(6, -18, 27, 12, -0.24, -0.64, 1.52);
@@ -1475,10 +1528,25 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
 
   function objectAt(game, position) {
     const [px, py] = point(position.x, position.y);
-    const heights = { radio: 36, cabinet: 32, bench: 25, crate: 17 };
-    return [...supplies, ...game.pickups, ...game.vehicles, ...openingsNear(position, 3)]
+    const heights = {
+      cabinet: 32,
+      bench: 25,
+      crate: 17,
+      toolbox: 13,
+      bed: 30,
+      table: 27,
+      chair: 30,
+    };
+    return [
+      ...supplies,
+      ...game.pickups,
+      ...game.vehicles,
+      ...openingsNear(position, 3),
+      ...furnitureNear(position),
+      ...treesNear(position),
+    ]
       .filter((item) => {
-        if (game.opened.has(item)) return false;
+        if (game.opened.has(item) || game.brokenFurniture.has(item)) return false;
         const [x, y] = point(item.x, item.y);
         if (item.kind === 'pickup') {
           return Math.abs(px - x) <= 12 && py >= y - 10 && py <= y + 7;
@@ -1492,6 +1560,15 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
         if (item.kind === 'window') {
           return Math.abs(px - x) <= 16 && py >= y - (item.back ? 49 : 42) && py <= y - 7;
         }
+        if (item.kind === 'tree') {
+          return (
+            (game.treeCuts.get(item) ?? 0) < cutsToFell &&
+            Math.abs(px - x) <= 13 &&
+            py >= y - 28 &&
+            py <= y + 7
+          );
+        }
+        if (item.kind === 'bed') return Math.abs(px - x) <= 24 && py >= y - 33 && py <= y + 13;
         return Math.abs(px - x) <= 16 && py >= y - heights[item.kind] && py <= y + 8;
       })
       .sort((a, b) => b.x + b.y - a.x - a.y)[0];
@@ -1536,7 +1613,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
     for (const { x, y } of chunksIn(area)) {
       const items = scene.get(chunkIndex(x, y)) || [];
       for (const node of items) {
-        if (within(node)) visibleScene.push(node);
+        if (within(node) && !game.brokenFurniture.has(node.item)) visibleScene.push(node);
       }
     }
     for (const item of game.zombies) {
@@ -1556,7 +1633,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
           type: 'prop',
         });
     }
-    if (!game.vehicle)
+    if (!game.vehicle && !game.sleep)
       visibleScene.push({ x: player.x, y: player.y, item: player, type: 'player' });
     visibleScene.sort((a, b) => a.x + a.y - b.x - b.y);
     const [playerX, playerY] = point(player.x, player.y);
@@ -1567,13 +1644,15 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
         paintActor(ctx, item, elapsed, game.equipment, game.crouching && !player.turned);
       else if (type === 'zombie') paintActor(ctx, item, elapsed);
       else if (item.kind === 'tree') {
+        const cuts = game.treeCuts.get(item) ?? 0;
         const [treeX, treeY] = point(item.x, item.y);
         const coversPlayer =
+          cuts < cutsToFell &&
           treeY > playerY &&
           treeY - playerY < 98 * item.scale &&
           Math.abs(treeX - playerX) < 36 * item.scale;
         ctx.globalAlpha = coversPlayer ? 0.36 : 1;
-        paintTree(ctx, item);
+        paintTree(ctx, item, cuts);
         ctx.globalAlpha = 1;
       } else paintProp(ctx, item, game);
     }
@@ -1590,7 +1669,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ctx.fillRect(0, 0, width, height);
       lampGlow(ctx, anchorX, anchorY, 130, darkness * 0.11);
     }
-    if (game.equipment.flashlight && !game.vehicle) {
+    if (game.equipment.flashlight && !game.vehicle && !game.sleep) {
       const originX = anchorX + (playerX - cameraX) * zoom;
       const originY = anchorY + (playerY - cameraY - (game.crouching ? 7 : 12)) * zoom;
       const heading = (player.heading * Math.PI) / 4;

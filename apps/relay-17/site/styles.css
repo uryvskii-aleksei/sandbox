@@ -1158,6 +1158,7 @@ button.map:hover {
 
 .gear-pack,
 .gear-coat,
+.gear-tool,
 .item-boards,
 .item-antiseptic {
   background: var(--gear-color, #a78356);
@@ -1169,6 +1170,19 @@ button.map:hover {
   height: 1.12rem;
   border-radius: 0.3rem 0.3rem 0.15rem 0.15rem;
   box-shadow: inset 0 -0.27rem #272c226e;
+}
+
+.gear-tool {
+  width: 0.35rem;
+  height: 1.08rem;
+  border-radius: 0.14rem;
+  transform: rotate(32deg);
+}
+
+.item-nails,
+.item-log {
+  width: 0.75rem;
+  height: 0.64rem;
 }
 
 .gear-coat {

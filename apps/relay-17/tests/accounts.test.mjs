@@ -144,7 +144,7 @@ test('сохранение восстанавливает связи с игро
   interact(game, window, 'break');
   Object.assign(game.player, door.sides[0]);
   interact(game, door, 'door-lock');
-  game.inventory.boards = 1;
+  Object.assign(game.inventory, { boards: 1, hammer: 1, nails: 1 });
   interact(game, door, 'barricade');
   addWound(game, 'scratch');
   game.opened.add(supplies[0]);

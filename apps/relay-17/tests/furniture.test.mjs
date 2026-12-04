@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  furnitureCommands,
+  createGame,
+  gameMinute,
+  interact,
+  nearby,
+  quickInteract,
+  tick,
+} from '../site/simulation.mjs';
+import { captureGame, restoreGame } from '../site/save-game.mjs';
+import { furniture, furnitureBoards } from '../site/world.mjs';
+
+const idle = { x: 0, y: 0 };
+const bed = furniture.find((prop) => prop.kind === 'bed' && prop.x === 7.55);
+const atBed = { x: bed.x, y: bed.y + 0.93 };
+const roundtrip = (game) => restoreGame(JSON.parse(JSON.stringify(captureGame(game))));
+
+function play() {
+  const game = createGame({ random: () => 0.4 });
+  game.phase = 'playing';
+  game.zombies = [];
+  return game;
+}
+
+test('E у кровати начинает и прерывает сон с ускоренными игровыми часами', () => {
+  let game = play();
+  Object.assign(game.player, atBed, { stamina: 20 });
+  assert.equal(nearby(game), bed);
+  assert.equal(furnitureCommands(game, bed)[0].id, 'bed-sleep');
+  const minute = gameMinute(game);
+
+  quickInteract(game);
+  assert.equal(game.sleep.bed, bed);
+  for (let frame = 0; frame < 20; frame++) tick(game, 0.05, { x: 1, y: 0 });
+  assert.equal(game.player.x, atBed.x);
+  assert.equal(game.player.y, atBed.y);
+  assert.equal(gameMinute(game) - minute, 61);
+  assert.ok(game.elapsed < 2);
+  assert.ok(game.player.stamina > 40);
+
+  game = roundtrip(game);
+  assert.equal(game.sleep.bed, bed);
+  assert.equal(game.sleep.remaining, 300);
+  quickInteract(game);
+  assert.equal(game.sleep, null);
+  const wakeMinute = gameMinute(game);
+  tick(game, 0.05, idle);
+  assert.equal(gameMinute(game), wakeMinute);
+});
+
+test('сон сам завершается, а близкий заражённый мешает уснуть и будит', () => {
+  const game = play();
+  const [zombie] = createGame().zombies;
+  Object.assign(game.player, atBed);
+  Object.assign(zombie, { x: atBed.x, y: atBed.y + 1.5 });
+  game.zombies = [zombie];
+  interact(game, bed, 'bed-sleep');
+  assert.equal(game.sleep, null);
+  game.zombies = [];
+  interact(game, bed, 'bed-sleep');
+  game.zombies = [zombie];
+  tick(game, 0.05, idle);
+  assert.equal(game.sleep, null);
+  assert.equal(game.sleepMinutes, 0);
+
+  game.zombies = [];
+  interact(game, bed, 'bed-sleep');
+  for (let frame = 0; frame < 120; frame++) tick(game, 0.05, idle);
+  assert.equal(game.sleep, null);
+  assert.equal(game.sleepMinutes, 360);
+  assert.ok(game.player.food < 83 && game.player.water < 76);
+});
+
+test('разбор мебели освобождает проход и оставляет лишние доски на полу', () => {
+  let game = play();
+  Object.assign(game.player, atBed);
+  interact(game, bed, 'furniture-break');
+  assert.equal(game.brokenFurniture.size, 0);
+  Object.assign(game.inventory, { crowbar: 1, food: 9 });
+  assert.equal(game.blocked(bed.x, bed.y), true);
+  interact(game, bed, 'furniture-break');
+  assert.equal(game.blocked(bed.x, bed.y), false);
+  assert.equal(game.inventory.boards, 2);
+  assert.equal([...game.pickups].filter(({ key }) => key === 'boards').length, 1);
+  game = roundtrip(game);
+  assert.ok(game.brokenFurniture.has(bed));
+  assert.deepEqual(furnitureCommands(game, bed), []);
+  interact(game, bed, 'bed-sleep');
+  assert.equal(game.sleep, null);
+  interact(game, bed, 'furniture-break');
+  assert.equal(game.inventory.boards, 2);
+
+  for (const kind of ['table', 'chair']) {
+    const room = play();
+    const prop = furniture.find((candidate) => candidate.kind === kind && candidate.x === 9.4);
+    Object.assign(room.player, { x: prop.x - 0.75, y: prop.y });
+    room.inventory.axe = 1;
+    interact(room, prop, 'furniture-break');
+    assert.equal(room.inventory.boards, furnitureBoards[kind]);
+    assert.equal(room.blocked(prop.x, prop.y), false);
+  }
+});

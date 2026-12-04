@@ -192,12 +192,9 @@ function route(): never
         $body = jsonBody();
         respond(ownedTransaction($owner, static function () use ($id, $owner, $body): array {
             $row = cardRow($id, $owner);
-            if (!$body || array_diff(array_keys($body), ['lineColor', 'reaction'])) fail(422, 'Укажите цвет или реакцию.');
-            if (array_key_exists('lineColor', $body)) {
-                $row['line_color'] = cardLineColor($body['lineColor']);
-                query('UPDATE cards SET line_color=? WHERE id=?', [$row['line_color'], $id]);
-            }
-            if (array_key_exists('reaction', $body)) setCardReaction($id, $owner, $body['reaction']);
+            if (array_keys($body) !== ['lineColor']) fail(422, 'Укажите цвет карточки.');
+            $row['line_color'] = cardLineColor($body['lineColor']);
+            query('UPDATE cards SET line_color=? WHERE id=?', [$row['line_color'], $id]);
             return cardOutput($row, $owner);
         }));
     }

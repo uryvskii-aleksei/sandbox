@@ -77,15 +77,6 @@ CREATE TABLE IF NOT EXISTS card_documents (
   FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS card_reactions (
-  card_id INT UNSIGNED NOT NULL,
-  user_id INT UNSIGNED NOT NULL,
-  reaction ENUM('like','dislike') NOT NULL,
-  PRIMARY KEY (card_id, user_id),
-  FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE IF NOT EXISTS board_marks (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   project_id INT UNSIGNED NOT NULL,

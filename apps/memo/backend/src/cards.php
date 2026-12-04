@@ -33,12 +33,7 @@ function cardRow(int $id, int $owner, bool $includeDeleted = false): array
 
 function cardOutput(array $row, ?int $viewer = null): array
 {
-    $details = query("SELECT d.*, r.likes, r.dislikes, r.mine FROM
-        (SELECT COUNT(CASE WHEN reaction='like' THEN 1 END) AS likes,
-                COUNT(CASE WHEN reaction='dislike' THEN 1 END) AS dislikes,
-                MAX(CASE WHEN user_id=? THEN reaction END) AS mine
-         FROM card_reactions WHERE card_id=?) r
-        LEFT JOIN card_details d ON d.card_id=?", [$viewer, $row['id'], $row['id']])->fetch();
+    $details = query('SELECT * FROM card_details WHERE card_id=?', [$row['id']])->fetch();
     $document = query('SELECT document FROM card_documents WHERE card_id=?', [$row['id']])->fetchColumn();
     $parent = $row['parent_id'];
     if ($parent !== null && !query('SELECT c.id FROM cards c JOIN projects p ON p.id=c.project_id LEFT JOIN card_details d ON d.card_id=c.id LEFT JOIN project_details pd ON pd.project_id=c.project_id WHERE c.id=? AND d.deleted_at IS NULL AND pd.deleted_at IS NULL'
@@ -52,25 +47,14 @@ function cardOutput(array $row, ?int $viewer = null): array
         'size' => ['width' => (int) $row['width'], 'height' => (int) $row['height']],
         'autoHeight' => (bool) $row['auto_height'],
         'lineColor' => $row['line_color'],
-        'reactions' => ['like' => (int) $details['likes'], 'dislike' => (int) $details['dislikes'], 'mine' => $details['mine']],
         ...($document === false ? [] : ['document' => json_decode($document, true, 64, JSON_THROW_ON_ERROR)]),
         'version' => (int) $row['version']];
 }
 
 function cardLineColor(mixed $value): string
 {
-    if (!is_string($value) || !preg_match('/^#[a-f0-9]{6}$/iD', $value)) fail(422, 'Выберите цвет верхней линии.');
+    if (!is_string($value) || !preg_match('/^#[a-f0-9]{6}$/iD', $value)) fail(422, 'Выберите цвет карточки.');
     return strtolower($value);
-}
-
-function setCardReaction(int $id, int $user, mixed $reaction): void
-{
-    if ($reaction === null) {
-        query('DELETE FROM card_reactions WHERE card_id=? AND user_id=?', [$id, $user]);
-        return;
-    }
-    if (!in_array($reaction, ['like', 'dislike'], true)) fail(422, 'Неизвестная реакция.');
-    query('INSERT INTO card_reactions(card_id,user_id,reaction) VALUES(?,?,?) ON DUPLICATE KEY UPDATE reaction=VALUES(reaction)', [$id, $user, $reaction]);
 }
 
 function validateParent(?int $parent, int $projectId, ?int $cardId): void

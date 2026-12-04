@@ -2,7 +2,6 @@ import { isPublicId } from './routes';
 import type { EntityRef } from './routes';
 import type {
   Card,
-  CardAppearanceUpdate,
   CardLink,
   BoardCursor,
   BoardMark,
@@ -111,14 +110,6 @@ export const isCard = (value: unknown): value is Card =>
   (value.autoHeight === undefined || typeof value.autoHeight === 'boolean') &&
   (value.lineColor === undefined ||
     (typeof value.lineColor === 'string' && /^#[0-9a-f]{6}$/i.test(value.lineColor))) &&
-  (value.reactions === undefined ||
-    (record(value.reactions) &&
-      [value.reactions.like, value.reactions.dislike].every(
-        (count) => number(count) && Number.isSafeInteger(count) && count >= 0,
-      ) &&
-      (value.reactions.mine === null ||
-        value.reactions.mine === 'like' ||
-        value.reactions.mine === 'dislike'))) &&
   (value.document === undefined || isDocument(value.document)) &&
   (value.pinned === undefined || typeof value.pinned === 'boolean') &&
   ['deletedAt', 'updatedAt', 'openedAt'].every(
@@ -349,8 +340,11 @@ export const api = {
   }) => request('/capture', isCard, { method: 'POST', body: JSON.stringify(body) }),
   visit: (id: number, signal?: AbortSignal) =>
     request(`/cards/${id}/visit`, isCard, { method: 'POST', body: '{}', signal }),
-  setCardAppearance: (id: number, patch: CardAppearanceUpdate) =>
-    request(`/cards/${id}/appearance`, isCard, { method: 'PATCH', body: JSON.stringify(patch) }),
+  setCardAppearance: (id: number, appearance: { lineColor: string }) =>
+    request(`/cards/${id}/appearance`, isCard, {
+      method: 'PATCH',
+      body: JSON.stringify(appearance),
+    }),
   copyCard: (
     id: number,
     body: {

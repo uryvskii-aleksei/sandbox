@@ -11,7 +11,7 @@ import { MarkLayer, useCanvasMarks } from './CanvasMarks';
 import type { StartShapeDrag } from './CanvasMarks';
 import { nearbyControls } from './canvasControls';
 import { CardTitleEditor, CardTitleFit } from './CardTitleEditor';
-import { CardAppearanceDialog } from './CardAppearanceDialog';
+import { CardColorDialog } from './CardColorDialog';
 import {
   linkEdge,
   linkPort,
@@ -20,7 +20,7 @@ import {
   routeConnection,
 } from './connectionRoutes';
 import { LinkControl } from './LinkControl';
-import { Icon, IconButton } from './ui';
+import { IconButton } from './ui';
 import { defaultLineColor } from './types';
 import {
   activeLinks,
@@ -73,7 +73,7 @@ interface Props {
   createRecord: (at: Card['coordinates']) => void;
   open: (card: Card, editing?: boolean) => void;
   rename: (id: number, name: string) => Promise<Card>;
-  appearanceSaved: (card: Card) => void;
+  colorSaved: (card: Card) => void;
   moveSelection: (cards: Card[], marks: number[], move: BoardMove) => Promise<BoardMark[]>;
   remove: (card: Card) => Promise<void>;
   removeSelection: (selection: BoardSelection, requestId: string) => Promise<void>;
@@ -240,7 +240,7 @@ export function Board({
   createRecord,
   open,
   rename,
-  appearanceSaved,
+  colorSaved,
   moveSelection,
   remove,
   removeSelection,
@@ -264,7 +264,7 @@ export function Board({
   const [groupOffset, setGroupOffset] = useState<Card['coordinates'] | null>(null);
   const [group, setGroup] = useState<BoardSelection>(emptySelection);
   const [trash, setTrash] = useState<TrashRequest | null>(null);
-  const [appearanceCard, setAppearanceCard] = useState<Card | null>(null);
+  const [colorCard, setColorCard] = useState<Card | null>(null);
   const [trashError, setTrashError] = useState('');
   const [trashHovered, setTrashHovered] = useState(false);
   const [source, setSource] = useState<number | null>(null);
@@ -719,7 +719,7 @@ export function Board({
               },
             ]
           : []),
-        { label: 'Цвет и реакции', icon: 'palette', action: () => setAppearanceCard(card) },
+        { label: 'Цвет карточки', icon: 'palette', action: () => setColorCard(card) },
         { label: 'Копировать', icon: 'copy', action: () => copy({ cardId: card.id }) },
         {
           label: 'Удалить',
@@ -1426,11 +1426,7 @@ export function Board({
         }
       }}
       onClickCapture={(event) => {
-        if (
-          appearanceCard ||
-          (event.target instanceof Element && event.target.closest('.card-appearance-trigger'))
-        )
-          return;
+        if (colorCard) return;
         const press = canvasPress.current;
         canvasPress.current = null;
         if (linkMode) {
@@ -1744,8 +1740,6 @@ export function Board({
           const images = recordImages(card);
           const grouped = highlightedGroup.cards.includes(card.id);
           const cardSize = size(card);
-          const hasReactions = Boolean(card.reactions?.like || card.reactions?.dislike);
-          const titleSize = hasReactions ? { ...cardSize, height: cardSize.height - 22 } : cardSize;
           const style = {
             left: point(card).x,
             top: point(card).y,
@@ -1759,7 +1753,6 @@ export function Board({
               data-card-id={card.id}
               data-link-source={(linkMode && source === card.id) || undefined}
               data-has-images={images.length > 0 || undefined}
-              data-has-reactions={hasReactions || undefined}
               data-actions-dismissed={dismissedCardActions === card.id || undefined}
               className={`mind-card ${local ? '' : 'reference-card'} ${connected ? (validTarget(source ?? card.id, card.id) ? 'valid-target' : 'invalid-target') : ''} ${grouped ? 'grouped-card' : selection === card.id ? 'focused-card' : neighbors.has(card.id) ? 'related-card' : ''} ${temporary[card.id] ? 'dragging-card' : ''}`}
               style={style}
@@ -1791,14 +1784,14 @@ export function Board({
               {titleEdit?.id === card.id ? (
                 <CardTitleEditor
                   card={card}
-                  size={titleSize}
+                  size={cardSize}
                   initialText={titleEdit.initialText}
                   selectText={titleEdit.selectText}
                   save={(name) => saveTitle(card.id, name)}
                   close={() => setTitleEdit((edit) => (edit?.id === card.id ? null : edit))}
                 />
               ) : (
-                <CardTitleFit text={card.name} size={titleSize}>
+                <CardTitleFit text={card.name} size={cardSize}>
                   <button
                     className="card-title"
                     disabled={busy}
@@ -1833,27 +1826,6 @@ export function Board({
                     <span className="card-title-text">{card.name}</span>
                   </button>
                 </CardTitleFit>
-              )}
-              {hasReactions && card.reactions && (
-                <div className="card-reaction-counts">
-                  {(['like', 'dislike'] as const).map((kind) => {
-                    const count = card.reactions?.[kind];
-                    if (!count) return null;
-                    const label = kind === 'like' ? 'Лайки' : 'Дизлайки';
-                    return (
-                      <span
-                        key={kind}
-                        role="img"
-                        aria-label={`${label}: ${count}`}
-                        title={`${label}: ${count}`}
-                        data-mine={card.reactions?.mine === kind || undefined}
-                      >
-                        <Icon name={kind} size={15} />
-                        {count}
-                      </span>
-                    );
-                  })}
-                </div>
               )}
               {local &&
                 !tool &&
@@ -1943,19 +1915,6 @@ export function Board({
                     }}
                   />
                 </div>
-                {!tool && source === null && (
-                  <div className="card-actions-appearance">
-                    <IconButton
-                      className="card-appearance-trigger"
-                      icon="palette"
-                      iconSize={18}
-                      label={`Цвет и реакции: ${card.name}`}
-                      aria-haspopup="dialog"
-                      disabled={busy}
-                      onClick={() => setAppearanceCard(card)}
-                    />
-                  </div>
-                )}
               </div>
             </article>
           );
@@ -2020,13 +1979,13 @@ export function Board({
           confirm={() => void confirmTrash()}
         />
       )}
-      {appearanceCard && (
-        <CardAppearanceDialog
-          card={appearanceCard}
-          dismiss={() => setAppearanceCard(null)}
-          save={async (patch) => {
-            const saved = await api.setCardAppearance(appearanceCard.id, patch);
-            if (onThisBoard(saved)) appearanceSaved(saved);
+      {colorCard && (
+        <CardColorDialog
+          card={colorCard}
+          dismiss={() => setColorCard(null)}
+          save={async (color) => {
+            const saved = await api.setCardAppearance(colorCard.id, { lineColor: color });
+            if (onThisBoard(saved)) colorSaved(saved);
             else setExternal((items) => items.map((item) => (item.id === saved.id ? saved : item)));
           }}
         />

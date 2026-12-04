@@ -27,8 +27,6 @@ export type IconName =
   | 'copy'
   | 'paste'
   | 'palette'
-  | 'like'
-  | 'dislike'
   | 'plus';
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 'name'> {
@@ -67,8 +65,6 @@ const paths: Record<IconName, string> = {
   paste: 'M8 5H5v16h14V5h-3M8 3h8v5H8ZM9 12h6M9 16h6',
   palette:
     'M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.4 2 2 0 0 1 1.5-3.4h2a3 3 0 0 0 3-3A9 9 0 0 0 12 3ZM7 11h.01M10 7.5h.01M15 7.5h.01M18 11h.01',
-  like: 'M3 10h4v11H3zM7 11l5-8c2 0 3 1 2 4l-1 3h6a2 2 0 0 1 2 2.5l-2 7a2 2 0 0 1-2 1.5h-6l-4-2',
-  dislike: 'M3 3h4v11H3zM7 13l5 8c2 0 3-1 2-4l-1-3h6a2 2 0 0 0 2-2.5l-2-7A2 2 0 0 0 17 3h-6L7 5',
   plus: 'M12 5v14M5 12h14',
 };
 

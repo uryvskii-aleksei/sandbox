@@ -866,40 +866,6 @@ button {
   top: 100%;
   transform: translate(-50%, -50%);
 }
-.card-actions > .card-actions-appearance {
-  left: auto;
-  right: 8px;
-  top: 0;
-  transform: translateY(-75%);
-}
-.mind-card[data-has-reactions] {
-  padding-bottom: 33px;
-}
-.card-reaction-counts {
-  position: absolute;
-  inset: auto 0 8px;
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  pointer-events: none;
-}
-.card-reaction-counts span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid #c7d3e5;
-  border-radius: 10px;
-  padding: 1px 6px;
-  color: #43536b;
-  background: white;
-  font-size: 14px;
-  line-height: 17px;
-  font-variant-numeric: tabular-nums;
-}
-.card-reaction-counts [data-mine] {
-  color: var(--accent);
-  background: #e9f0ff;
-}
 .link-output {
   cursor: crosshair;
 }
@@ -2669,19 +2635,18 @@ select {
   gap: 8px;
   margin-top: 20px;
 }
-.card-appearance-dialog fieldset {
+.card-color-dialog fieldset {
   min-width: 0;
   margin: 18px 0 0;
   padding: 0;
   border: 0;
 }
-.card-appearance-dialog legend {
+.card-color-dialog legend {
   margin-bottom: 8px;
   padding: 0;
   font-weight: 600;
 }
 .card-palette,
-.card-reaction-options,
 .card-custom-color {
   display: flex;
   flex-wrap: wrap;
@@ -2707,10 +2672,6 @@ select {
   height: 28px;
   padding: 1px;
   cursor: pointer;
-}
-.card-reaction-options [aria-pressed='true'] {
-  background: var(--accent);
-  color: white;
 }
 .board-marquee {
   position: absolute;

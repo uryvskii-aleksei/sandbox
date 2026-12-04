@@ -137,20 +137,8 @@ export function createGuestWorkspace() {
         size: current.autoHeight ? card.size : current.size,
       });
     },
-    setCardAppearance: async (id, { lineColor, reaction }) => {
-      const card = cardAt(id);
-      const updated = {
-        ...card,
-        lineColor: lineColor ?? card.lineColor,
-        reactions:
-          reaction === undefined
-            ? card.reactions
-            : {
-                like: Number(reaction === 'like'),
-                dislike: Number(reaction === 'dislike'),
-                mine: reaction,
-              },
-      };
+    setCardAppearance: async (id, { lineColor }) => {
+      const updated = { ...cardAt(id), lineColor };
       cards.set(id, updated);
       return structuredClone(updated);
     },
@@ -166,7 +154,6 @@ export function createGuestWorkspace() {
     copyCard: async (id, body) => {
       const duplicate: Card = {
         ...structuredClone(cardAt(id)),
-        reactions: undefined,
         id: ++sequence,
         version: 1,
         parent: null,
@@ -260,7 +247,6 @@ export function createGuestWorkspace() {
           size: cardDimensions(card),
           autoHeight,
           lineColor: card.lineColor,
-          reaction: card.reactions?.mine,
           document,
         };
       }),

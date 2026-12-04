@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { defaultLineColor } from './types';
-import type { Card, CardAppearanceUpdate, CardReaction } from './types';
+import type { Card } from './types';
 import { Button, Modal } from './ui';
 
 const palette = [
@@ -12,30 +12,25 @@ const palette = [
   ['Фиолетовый', '#8251a5'],
 ] as const;
 
-export function CardAppearanceDialog({
+export function CardColorDialog({
   card,
   save,
   dismiss,
 }: {
   card: Card;
-  save: (patch: CardAppearanceUpdate) => Promise<void>;
+  save: (lineColor: string) => Promise<void>;
   dismiss: () => void;
 }) {
   const titleId = useId();
   const initialColor = card.lineColor ?? defaultLineColor;
-  const initialReaction = card.reactions?.mine ?? null;
   const [color, setColor] = useState(initialColor);
-  const [reaction, setReaction] = useState<CardReaction | null>(initialReaction);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const submit = async () => {
     setSaving(true);
     setError('');
     try {
-      await save({
-        ...(color !== initialColor && { lineColor: color }),
-        ...(reaction !== initialReaction && { reaction }),
-      });
+      await save(color);
       dismiss();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Не удалось сохранить изменения.');
@@ -44,12 +39,12 @@ export function CardAppearanceDialog({
   };
   return (
     <Modal
-      className="confirm-dialog card-appearance-dialog"
+      className="confirm-dialog card-color-dialog"
       aria-labelledby={titleId}
       locked={saving}
       dismiss={dismiss}
     >
-      <h2 id={titleId}>Цвет и реакции</h2>
+      <h2 id={titleId}>Цвет карточки</h2>
       <p>{card.name}</p>
       <fieldset disabled={saving}>
         <legend>Цвет верхней линии</legend>
@@ -74,21 +69,6 @@ export function CardAppearanceDialog({
           Свой цвет
         </label>
       </fieldset>
-      <fieldset disabled={saving}>
-        <legend>Моя реакция</legend>
-        <div className="card-reaction-options">
-          {(['like', 'dislike'] as const).map((kind) => (
-            <Button
-              key={kind}
-              icon={kind}
-              aria-pressed={reaction === kind}
-              onClick={() => setReaction(reaction === kind ? null : kind)}
-            >
-              {kind === 'like' ? 'Лайк' : 'Дизлайк'}
-            </Button>
-          ))}
-        </div>
-      </fieldset>
       {error && (
         <p className="alert" role="alert">
           {error}
@@ -100,7 +80,7 @@ export function CardAppearanceDialog({
         </Button>
         <Button
           variant="primary"
-          disabled={saving || (color === initialColor && reaction === initialReaction)}
+          disabled={saving || color === initialColor}
           onClick={() => void submit()}
         >
           Сохранить

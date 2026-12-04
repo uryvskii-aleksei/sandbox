@@ -1429,9 +1429,9 @@ export function App() {
               createRecord={createRecord}
               open={(card, edit) => openId(card.id, edit)}
               rename={renameCard}
-              appearanceSaved={({ id, lineColor, reactions }) =>
+              colorSaved={({ id, lineColor }) =>
                 setCards((items) =>
-                  items.map((item) => (item.id === id ? { ...item, lineColor, reactions } : item)),
+                  items.map((item) => (item.id === id ? { ...item, lineColor } : item)),
                 )
               }
               moveSelection={moveSelection}

@@ -1,4 +1,9 @@
 AddType text/javascript .mjs
 
+Options -Indexes
+DirectorySlash Off
 RewriteEngine On
+RewriteOptions AllowNoSlash
+RewriteCond %{REQUEST_URI} ^/quarantine$
+RewriteRule ^ https://amodu.ru/quarantine/ [R=308,L]
 RewriteRule ^api/(session|login|register|logout|save|room)$ api.php [END]

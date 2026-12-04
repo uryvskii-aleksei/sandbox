@@ -1,7 +1,10 @@
 AddType text/javascript .mjs
+Options -Indexes
+DirectorySlash Off
 RewriteEngine On
+RewriteOptions AllowNoSlash
 RewriteRule ^api/(session|login|register|logout|save|room)$ /quarantine/api.php [END]
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^assets/ - [END]
-RewriteRule ^(?:index\.html)?$ /quarantine/ [R=308,L]
-RewriteRule ^(.*)$ /quarantine/$1 [R=308,L]
+RewriteRule ^(?:index\.html)?$ https://amodu.ru/quarantine/ [R=308,L]
+RewriteRule ^(.*)$ https://amodu.ru/quarantine/$1 [R=308,L]

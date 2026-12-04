@@ -1,9 +1,13 @@
 import {
   newShift,
   craftItem,
+  containerContents,
+  containerPortions,
+  transferItem,
   deathCauses,
   dropItem,
   furnitureCommands,
+  bedrollCommands,
   gameMinute,
   huntCommand,
   interact,
@@ -27,10 +31,19 @@ import { daylightAt } from './daylight.mjs';
 import { installAccounts } from './account-ui.mjs';
 import { createGameAudio } from './audio.mjs';
 import { carCommands } from './vehicles.mjs';
-import { bagCapacity, bagUsed, itemAction, itemCommands, itemDescription } from './items.mjs';
+import {
+  bagCapacity,
+  bagUsed,
+  bindItem,
+  defaultHotbar,
+  itemAction,
+  itemCommands,
+  itemDescription,
+} from './items.mjs';
+import { conditionLabel, nextExpiry, shelfLife } from './food.mjs';
 import { doorCommands, isOpening } from './openings.mjs';
 import { createHealthCard } from './health-card.mjs';
-import { isFurniture, size } from './world.mjs';
+import { districts, landmarks, isFurniture, size } from './world.mjs';
 import { windowCommands } from './windows.mjs';
 import { fireCommands, groundCommands, rainAt } from './camp.mjs';
 
@@ -69,8 +82,13 @@ const carControls = {
   left: 'Руль влево',
   right: 'Руль вправо',
 };
-const slots = [...document.querySelectorAll('[data-item]')];
-const counts = Object.fromEntries(Object.keys(items).map((key) => [key, byId(`count-${key}`)]));
+const slots = defaultHotbar.map((_, index) => {
+  const button = byId('quick-slot').content.firstElementChild.cloneNode(true);
+  button.querySelector('kbd').textContent = index + 1;
+  button.setAttribute('aria-keyshortcuts', String(index + 1));
+  byId('quick-slots').append(button);
+  return button;
+});
 const meters = ['health', 'stamina', 'food', 'water'].map((key) => ({
   key,
   meter: byId(key),
@@ -95,7 +113,7 @@ const keyboard = {
   KeyD: 'right',
   ArrowRight: 'right',
 };
-const itemKeys = { Digit1: 'water', Digit2: 'food', Digit3: 'med' };
+const slotNumber = (code) => Number(/^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1]) || 0;
 const quickKeys = { KeyE: 'E', KeyF: 'F' };
 const touch = matchMedia('(pointer: coarse), (max-width: 690px)');
 const timeText = (minute) =>
@@ -119,7 +137,39 @@ let lastHud = 0;
 let panel = '';
 let painted = false;
 let mapSelection = null;
-let controlHeld = false;
+let travelMode = 'walk';
+let pendingModifier = null;
+function setTravelMode(mode) {
+  travelMode = mode;
+  touchSprint.setAttribute('aria-pressed', String(mode === 'run'));
+  setText(byId('travel-mode'), mode === 'run' ? 'Бег' : mode === 'sneak' ? 'Скрытность' : '');
+}
+let mousePosition = null;
+let openContainer = null;
+let seenSearch = 0;
+let lastBagView = '';
+function checkSearch() {
+  if (game.searchSerial === seenSearch) return;
+  seenSearch = game.searchSerial;
+  if (
+    !game.searchTarget ||
+    !accounts?.active ||
+    game.phase !== 'playing' ||
+    dialog.open ||
+    healthCard.open ||
+    atlas.open
+  )
+    return;
+  openContainer = game.searchTarget;
+  closeMapMenu();
+  clearInput();
+  renderBag();
+  setText(bagFeedback, 'Перетащите предмет или нажмите стрелку, чтобы переложить одну штуку.');
+  if (!bag.open) {
+    bag.showModal();
+    byId('close-bag').focus();
+  }
+}
 
 function setText(node, value) {
   if (node.textContent !== String(value)) node.textContent = value;
@@ -154,7 +204,16 @@ function syncHud() {
   const { period } = daylightAt(minute);
   setText(
     byId('day-period'),
-    [period, rainAt(minute) && 'Дождь', player.warmth < 25 && 'Холод'].filter(Boolean).join(' · '),
+    [
+      period,
+      game.sleep && (game.cooperative && !game.fastSleep ? 'Сон' : 'Ускоренный сон'),
+      player.foodPoisoned && 'Отравление',
+      rainAt(minute) && 'Дождь',
+      player.warmth < 25 && 'Холод',
+      player.fatigue >= 65 && 'Усталость',
+    ]
+      .filter(Boolean)
+      .join(' · '),
   );
   scene.classList.toggle('placing-furniture', Boolean(game.movingFurniture));
   for (const { key, meter, value } of meters) {
@@ -162,15 +221,25 @@ function syncHud() {
     if (meter.value !== current) meter.value = current;
     setText(value, current);
   }
-  for (const slot of slots) {
-    const key = slot.dataset.item;
-    const count = inventory[key];
-    setText(counts[key], count);
-    slot.classList.toggle('empty', count === 0);
-    slot.disabled = !count || phase !== 'playing' || Boolean(game.sleep);
-    const label = `${itemAction(game, key) || items[key].label}. В запасе ${count}`;
-    if (slot.getAttribute('aria-label') !== label) slot.setAttribute('aria-label', label);
+  for (const [index, slot] of slots.entries()) {
+    const key = player.hotbar[index];
+    slot.hidden = !key;
+    if (!key) continue;
+    if (slot.dataset.item !== key) {
+      slot.dataset.item = key;
+      setItemIcon(slot.querySelector('.item-icon'), key);
+      setText(slot.querySelector('.item-name'), items[key].label);
+    }
+    setText(slot.querySelector('.count'), inventory[key]);
+    slot.classList.toggle('empty', !inventory[key]);
+    slot.disabled = !inventory[key] || phase !== 'playing' || Boolean(game.sleep);
+    const label = `${index + 1} · ${itemAction(game, key) || items[key].label} · В запасе ${inventory[key]}`;
+    if (slot.title !== label) {
+      slot.title = label;
+      slot.setAttribute('aria-label', label);
+    }
   }
+  byId('infection-alert').hidden = !player.infection || phase !== 'playing';
   const healthLabel = player.infection
     ? 'Карточка персонажа. Заражение'
     : player.wounds.length
@@ -193,6 +262,7 @@ function syncHud() {
       car: 'машиной',
       tree: 'деревом',
       bed: 'кроватью',
+      bedroll: 'спальником',
       campfire: 'костром',
     }[target.kind];
     const condition = target.kind === 'car' ? ` Прочность кузова ${target.durability}%.` : '';
@@ -216,7 +286,9 @@ function syncHud() {
     byId('touch-search'),
     game.sleep
       ? 'Проснуться'
-      : isOpening(target) || isFurniture(target) || ['tree', 'campfire'].includes(target?.kind)
+      : isOpening(target) ||
+          isFurniture(target) ||
+          ['tree', 'campfire', 'bedroll'].includes(target?.kind)
         ? target.name
         : target?.kind === 'car'
           ? 'Машина'
@@ -233,17 +305,18 @@ function syncHud() {
   startButton.hidden = phase !== 'ready';
   setText(byId('survival-time'), elapsedText(game.elapsed));
   syncLog();
+  checkSearch();
 }
 
 function clearInput() {
+  mousePosition = null;
   keys.clear();
   pointers.clear();
-  controlHeld = false;
+  pendingModifier = null;
   if (game.crouching) {
     game.crouching = false;
     painted = false;
   }
-  touchSprint.setAttribute('aria-pressed', 'false');
 }
 
 function start() {
@@ -257,6 +330,7 @@ function start() {
 function restart() {
   if (dialog.open) dialog.close();
   clearInput();
+  setTravelMode('walk');
   game = newShift();
   painted = false;
   syncHud();
@@ -331,11 +405,9 @@ function movement() {
   return {
     x: Number(active.has('right')) - Number(active.has('left')),
     y: Number(active.has('down')) - Number(active.has('up')),
-    crouch: controlHeld,
-    sprint:
-      keys.has('ShiftLeft') ||
-      keys.has('ShiftRight') ||
-      touchSprint.getAttribute('aria-pressed') === 'true',
+    crouch: travelMode === 'sneak',
+    look: mousePosition ? view.lookHeading(game.player, mousePosition) : null,
+    sprint: travelMode === 'run',
   };
 }
 
@@ -391,13 +463,15 @@ function showMapMenu(origin, clientX, clientY, position, target) {
   const treeAction = target?.kind === 'tree' ? treeCommand(game, target) : null;
   const propCommands = isFurniture(target)
     ? furnitureCommands(game, target)
-    : treeAction
-      ? [branchCommand(game, target), treeAction]
-      : target?.kind === 'campfire'
-        ? fireCommands(game, target)
-        : target?.kind === 'rabbit'
-          ? [huntCommand(game)]
-          : [];
+    : target?.kind === 'bedroll'
+      ? bedrollCommands(game, target)
+      : treeAction
+        ? [branchCommand(game, target), treeAction]
+        : target?.kind === 'campfire'
+          ? fireCommands(game, target)
+          : target?.kind === 'rabbit'
+            ? [huntCommand(game)]
+            : [];
   const commands =
     target?.kind === 'door'
       ? doorCommands(game, target)
@@ -437,17 +511,124 @@ function showItemMenu(origin, key, clientX, clientY) {
   mapSelection = { origin, key };
   for (const button of mapActions) button.hidden = true;
   setText(byId('map-menu-title'), items[key].label);
-  setMenuCommands(commands);
+  const condition = foodLabel(key);
+  if (condition) setText(byId('map-menu-title'), items[key].label + ' · ' + condition);
+  setMenuCommands([...commands, { id: 'item-bind', label: 'Назначить на клавишу…' }]);
   placeMenu(bag.open ? bag : document.body, clientX, clientY);
 }
 
+function setItemIcon(icon, key) {
+  icon.className = `item-icon item-${key}`;
+  if (items[key].slot) {
+    icon.classList.add(`gear-${items[key].slot}`);
+    icon.style.setProperty('--gear-color', items[key].color);
+  }
+  if (items[key].color && !items[key].slot) {
+    icon.classList.add('gear-tool');
+    icon.style.setProperty('--gear-color', items[key].color);
+  }
+}
+function foodLabel(key, expires) {
+  return shelfLife(key)
+    ? conditionLabel(key, expires ?? nextExpiry(game, key), gameMinute(game))
+    : '';
+}
+function transfer(key, direction) {
+  if (!openContainer || (coop?.active && !coop.ready)) return;
+  const moved = transferItem(game, openContainer, key, direction);
+  setText(
+    bagFeedback,
+    moved
+      ? `${items[key].label} · ${direction === 'take' ? 'в рюкзак' : 'в контейнер'}`
+      : direction === 'take' && bagUsed(game) >= bagCapacity(game)
+        ? 'Рюкзак заполнен. Переложите вещь в контейнер, чтобы освободить место.'
+        : 'Предмет уже перемещён или контейнер слишком далеко.',
+  );
+  if (moved) {
+    accounts.changed();
+    renderBag();
+    syncHud();
+  }
+}
 function renderBag() {
+  const stock = openContainer ? containerContents(game, openContainer) : null;
+  const conditionFor = (key) => foodLabel(key, containerPortions(game, openContainer, key)[0]);
+  const snapshot = JSON.stringify([
+    game.inventory,
+    game.equipment,
+    game.player.hotbar,
+    game.player.foodDates,
+    Object.keys(game.inventory)
+      .filter((k) => game.inventory[k] && shelfLife(k))
+      .map((k) => foodLabel(k)),
+    stock &&
+      Object.keys(stock)
+        .filter((k) => shelfLife(k))
+        .map(conditionFor),
+    openContainer?.x,
+    openContainer?.y,
+    stock,
+    openContainer && game.containerDates.get(openContainer),
+  ]);
+  if (lastBagView === snapshot) return;
+  lastBagView = snapshot;
+  const previous = document.activeElement?.dataset;
+  bag.classList.toggle('searching', Boolean(openContainer));
+  byId('container-pane').hidden = !openContainer;
+  if (openContainer) {
+    const distanceTo = (place) => Math.hypot(place.x - openContainer.x, place.y - openContainer.y);
+    const closest = (places) => places.reduce((a, b) => (distanceTo(a) < distanceTo(b) ? a : b));
+    const district = closest(districts);
+    const landmark = closest(landmarks);
+    const location = [landmark.label];
+    if (distanceTo(district) < distanceTo(landmark)) location[0] = district.label;
+    else if (openContainer.specialty) location.push(district.label);
+    setText(byId('container-name'), openContainer.name);
+    setText(
+      byId('container-location'),
+      `${location.join(' · ')} · ${Math.floor(openContainer.x)}, ${Math.floor(openContainer.y)}`,
+    );
+    const nodes = Object.entries(stock)
+      .filter(([, n]) => n)
+      .map(([key, count]) => {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.take = key;
+        button.draggable = true;
+        const icon = document.createElement('span');
+        setItemIcon(icon, key);
+        icon.setAttribute('aria-hidden', 'true');
+        const name = document.createElement('span');
+        name.textContent = items[key].label;
+        const detail = document.createElement('span');
+        detail.className = 'bag-item-count';
+        detail.textContent = '×' + count + (shelfLife(key) ? ' · ' + conditionFor(key) : '');
+        button.title = 'Взять в рюкзак · ' + items[key].label;
+        button.setAttribute('aria-label', button.title + ' · ' + detail.textContent);
+        const arrow = document.createElement('span');
+        arrow.className = 'transfer-arrow';
+        arrow.textContent = '←';
+        arrow.setAttribute('aria-hidden', 'true');
+        button.append(arrow, icon, name, detail);
+        li.append(button);
+        return li;
+      });
+    if (!nodes.length) {
+      const empty = document.createElement('li');
+      empty.className = 'bag-empty';
+      empty.textContent = 'Контейнер пуст';
+      nodes.push(empty);
+    }
+    byId('container-items').replaceChildren(...nodes);
+  }
   const { pack, coat, weapon } = game.equipment;
+  const ammo = items[weapon]?.ranged?.ammo;
   setText(
     byId('bag-equipment'),
     `${items[pack].label} · ${bagUsed(game)} / ${bagCapacity(game)} мест
 Надето · ${items[coat].label}
-В руках · ${weapon ? items[weapon].label : 'Ничего'}`,
+В руках · ${weapon ? items[weapon].label : 'Ничего'}${ammo ? ' · ' + items[ammo].label + ' ×' + game.inventory[ammo] : ''}`,
   );
   const nodes = [];
   for (const [key, count] of Object.entries(game.inventory)) {
@@ -457,15 +638,7 @@ function renderBag() {
     button.type = 'button';
     button.dataset.bagItem = key;
     const icon = document.createElement('span');
-    icon.className = `item-icon item-${key}`;
-    if (items[key].slot) {
-      icon.classList.add(`gear-${items[key].slot}`);
-      icon.style.setProperty('--gear-color', items[key].color);
-    }
-    if (items[key].color && !items[key].slot) {
-      icon.classList.add('gear-tool');
-      icon.style.setProperty('--gear-color', items[key].color);
-    }
+    setItemIcon(icon, key);
     icon.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span');
     label.textContent = items[key].label;
@@ -476,8 +649,24 @@ function renderBag() {
       : game.equipment[key] || weapon === key
         ? `×${count} · В использовании`
         : `×${count}`;
+    const slot = game.player.hotbar.indexOf(key);
+    detail.textContent = [detail.textContent, foodLabel(key), slot >= 0 && `[${slot + 1}]`]
+      .filter(Boolean)
+      .join(' · ');
     button.append(icon, label, detail);
     row.append(button);
+    if (openContainer) {
+      button.draggable = true;
+      row.className = 'transfer-row';
+      const store = document.createElement('button');
+      store.type = 'button';
+      store.className = 'transfer-arrow';
+      store.dataset.store = key;
+      store.textContent = '→';
+      store.title = 'Переложить в контейнер · ' + items[key].label;
+      store.setAttribute('aria-label', store.title);
+      row.append(store);
+    }
     nodes.push(row);
   }
   if (!nodes.length) {
@@ -487,15 +676,42 @@ function renderBag() {
     nodes.push(empty);
   }
   bagItems.replaceChildren(...nodes);
+  if (previous)
+    for (const attr of ['take', 'store', 'bagItem'])
+      if (previous[attr]) {
+        const selector = { take: 'data-take', store: 'data-store', bagItem: 'data-bag-item' }[attr];
+        (
+          bag.querySelector(`[${selector}="${previous[attr]}"]`) ||
+          bag.querySelector(`[${selector}]`) ||
+          byId('close-bag')
+        ).focus({ preventScroll: true });
+        break;
+      }
 }
 
 function runItemAction(key, action) {
   if (coop?.active && !coop.ready) return;
   if (!game.inventory[key]) return;
+  if (action.startsWith('bind-')) {
+    const number = Number(action.slice(5));
+    bindItem(game, key, number);
+    accounts.changed();
+    syncHud();
+    if (bag.open) {
+      renderBag();
+      setText(
+        bagFeedback,
+        number ? `${items[key].label} · клавиша ${number}` : 'Назначение снято.',
+      );
+      bagItems.querySelector(`[data-bag-item="${key}"]`)?.focus();
+    }
+    return;
+  }
   if (action === 'item-inspect') {
-    if (bag.open) setText(bagFeedback, itemDescription(key));
+    const description = [itemDescription(key), foodLabel(key)].filter(Boolean).join(' ');
+    if (bag.open) setText(bagFeedback, description);
     else {
-      report(game, itemDescription(key));
+      report(game, description);
       syncHud();
     }
     return;
@@ -520,6 +736,7 @@ function installBagControls() {
     if (dialog.open || atlas.open || bag.open) return;
     closeMapMenu();
     clearInput();
+    openContainer = null;
     renderBag();
     setText(bagFeedback, 'Выберите предмет, чтобы открыть меню действий.');
     bag.showModal();
@@ -528,7 +745,11 @@ function installBagControls() {
 
   byId('open-bag').addEventListener('click', opened);
   byId('close-bag').addEventListener('click', () => bag.close());
-  bag.addEventListener('close', () => closeMapMenu());
+  bag.addEventListener('close', () => {
+    closeMapMenu();
+    openContainer = null;
+    lastBagView = '';
+  });
 
   function openFromButton(event) {
     const origin = event.target.closest('[data-item], [data-bag-item]');
@@ -552,6 +773,48 @@ function installBagControls() {
     target.addEventListener('keydown', openFromButton);
   }
   bagItems.addEventListener('click', openFromButton);
+  bag.addEventListener('click', (event) => {
+    const node = event.target.closest('[data-take],[data-store]');
+    if (node)
+      transfer(node.dataset.take || node.dataset.store, node.dataset.take ? 'take' : 'store');
+  });
+  let dragged = null;
+  bag.addEventListener('dragstart', (event) => {
+    const row = event.target.closest('[data-bag-item],[data-take]');
+    if (!openContainer || !row) return;
+    dragged = {
+      key: row.dataset.bagItem || row.dataset.take,
+      fromPack: Boolean(row.dataset.bagItem),
+    };
+    event.dataTransfer.setData('text/plain', dragged.key);
+    event.dataTransfer.effectAllowed = 'move';
+  });
+  for (const [id, pack] of [
+    ['pack-pane', true],
+    ['container-pane', false],
+  ]) {
+    const pane = byId(id);
+    pane.addEventListener('dragover', (event) => {
+      if (dragged && dragged.fromPack !== pack) {
+        event.preventDefault();
+        pane.classList.add('drop-ready');
+      }
+    });
+    pane.addEventListener('dragleave', (event) => {
+      if (!pane.contains(event.relatedTarget)) pane.classList.remove('drop-ready');
+    });
+    pane.addEventListener('drop', (event) => {
+      if (!dragged || dragged.fromPack === pack) return;
+      event.preventDefault();
+      transfer(dragged.key, pack ? 'take' : 'store');
+      dragged = null;
+      pane.classList.remove('drop-ready');
+    });
+  }
+  bag.addEventListener('dragend', () => {
+    dragged = null;
+    bag.querySelectorAll('.drop-ready').forEach((p) => p.classList.remove('drop-ready'));
+  });
   return opened;
 }
 
@@ -610,7 +873,12 @@ function installMapControls(view) {
     pressAction((state) => travel(state, target || position, { target, sprint: event.detail > 1 }));
   });
 
+  scene.addEventListener('pointerleave', () => {
+    mousePosition = null;
+    scene.classList.remove('object-under-pointer');
+  });
   scene.addEventListener('pointermove', (event) => {
+    mousePosition = event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : null;
     const position = view.worldAt(event.clientX, event.clientY);
     scene.classList.toggle('object-under-pointer', Boolean(view.objectAt(game, position)));
   });
@@ -642,6 +910,18 @@ function installMapControls(view) {
     const action = event.target.closest('[data-map-action]')?.dataset.mapAction;
     if (!action || !mapSelection) return;
     const { target, position, key } = mapSelection;
+    if (key && action === 'item-bind') {
+      const rect = mapMenu.getBoundingClientRect();
+      const choices = game.player.hotbar.map((bound, i) => ({
+        id: 'bind-' + (i + 1),
+        label: i + 1 + ' · ' + (bound ? items[bound].label : 'Свободно'),
+      }));
+      if (game.player.hotbar.includes(key))
+        choices.push({ id: 'bind-0', label: 'Снять назначение' });
+      setMenuCommands(choices);
+      placeMenu(bag.open ? bag : document.body, rect.left, rect.top);
+      return;
+    }
     if (key) {
       closeMapMenu(true);
       runItemAction(key, action);
@@ -656,12 +936,20 @@ function installMapControls(view) {
       if (game.sendCommand) game.sendCommand({ name: 'cancel' });
       game.movingFurniture = null;
       syncHud();
-    } else if (['collect-river', 'collect-rain', 'fire-build'].includes(action)) {
+    } else if (['collect-river', 'collect-rain', 'fire-build', 'bedroll-lay'].includes(action)) {
       const spot = { ...position, kind: action === 'collect-river' ? 'river' : 'ground' };
       pressAction((state) => travel(state, spot, { action, target: spot }));
     } else if (action === 'hit') pressAction(swing);
     else if (action === 'inspect-ground') {
-      report(game, itemDescription(target.key));
+      report(
+        game,
+        [
+          itemDescription(target.key),
+          foodLabel(target.key, target.expires ?? startMinute + shelfLife(target.key)),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
       syncHud();
     } else if (action === 'interact' || action === 'pick-up')
       pressAction((state) => travel(state, target, { target }));
@@ -713,7 +1001,10 @@ function setup(view) {
     for (const modal of [dialog, atlas, bag, healthCard]) {
       if (modal.open) modal.close();
     }
+    setTravelMode('walk');
     game = next;
+    seenSearch = game.searchSerial;
+    openContainer = null;
     lastFrame = 0;
     lastHud = 0;
     painted = false;
@@ -743,7 +1034,7 @@ function setup(view) {
       accounts.active &&
       !dialog.open &&
       !atlas.open &&
-      !bag.open &&
+      (!bag.open || (coop?.active && openContainer)) &&
       !healthCard.open &&
       !byId('coop-dialog').open &&
       !mapSelection &&
@@ -763,7 +1054,12 @@ function setup(view) {
       painted = false;
       syncHud();
       if (bag.open) renderBag();
-      if (lost) showPanel('lost');
+      if (healthCard.open) showHealth.render();
+      if (lost) {
+        if (bag.open) bag.close();
+        if (healthCard.open) healthCard.close();
+        showPanel('lost');
+      }
     },
   });
   const showHealth = createHealthCard(
@@ -779,9 +1075,10 @@ function setup(view) {
     if (dialog.open || atlas.open || bag.open || healthCard.open) return;
     closeMapMenu(true);
     clearInput();
-    showHealth();
+    showHealth.open();
   }
   healthButton.addEventListener('click', openHealth);
+  byId('infection-alert').addEventListener('click', openHealth);
   document.addEventListener('pointerup', audio.unlock);
   document.addEventListener('keydown', audio.unlock);
   for (const slider of document.querySelectorAll('[data-audio-level]')) {
@@ -830,7 +1127,8 @@ function setup(view) {
       isFurniture(target) ||
       target?.kind === 'car' ||
       target?.kind === 'tree' ||
-      target?.kind === 'campfire'
+      target?.kind === 'campfire' ||
+      target?.kind === 'bedroll'
     ) {
       const { left, top } = event.currentTarget.getBoundingClientRect();
       showMapMenu(scene, left, top, target, target);
@@ -845,18 +1143,20 @@ function setup(view) {
   byId('touch-hit').addEventListener('click', () => pressAction(swing));
   touchSprint.addEventListener('click', () => {
     start();
-    touchSprint.setAttribute(
-      'aria-pressed',
-      String(touchSprint.getAttribute('aria-pressed') !== 'true'),
-    );
+    setTravelMode(travelMode === 'run' ? 'walk' : 'run');
   });
-  for (const slot of slots) {
-    slot.addEventListener('click', () => {
-      const key = slot.dataset.item;
+  function activateSlot(slot) {
+    const key = slot.dataset.item;
+    if (!key || slot.hidden || slot.disabled) return;
+    if (itemAction(game, key)) {
       scene.focus({ preventScroll: true });
       pressAction((state) => useItem(state, key));
-    });
+    } else {
+      const rect = slot.getBoundingClientRect();
+      showItemMenu(slot, key, rect.left, rect.top);
+    }
   }
+  for (const slot of slots) slot.addEventListener('click', () => activateSlot(slot));
   for (const button of directionButtons) {
     const direction = button.dataset.direction;
     button.addEventListener('pointerdown', (event) => {
@@ -889,6 +1189,7 @@ function setup(view) {
 
   document.addEventListener('keydown', (event) => {
     const { code } = event;
+    if (pendingModifier !== code) pendingModifier = null;
     const control = code === 'ControlLeft' || code === 'ControlRight';
     const shift = code === 'ShiftLeft' || code === 'ShiftRight';
     const direction = keyboard[code];
@@ -900,7 +1201,7 @@ function setup(view) {
       event.defaultPrevented ||
       event.altKey ||
       event.metaKey ||
-      (event.ctrlKey && !control && !shift && !direction)
+      (event.ctrlKey && !control && !shift)
     )
       return;
     if (code === 'KeyH' && !event.repeat) {
@@ -921,14 +1222,16 @@ function setup(view) {
       return;
     }
     if (atlas.open) return;
-    controlHeld = event.ctrlKey;
+    if (control || shift) {
+      if (!event.repeat && !(control && event.shiftKey) && !(shift && event.ctrlKey))
+        pendingModifier = code;
+      return;
+    }
     if (direction) {
       event.preventDefault();
       start();
       keys.add(code);
       game.order = null;
-    } else if (shift) {
-      keys.add(code);
     } else if (event.key === 'Escape' && !event.repeat) {
       event.preventDefault();
       if (game.movingFurniture) {
@@ -936,17 +1239,21 @@ function setup(view) {
         game.movingFurniture = null;
         syncHud();
       } else showPanel('pause');
-    } else if (!event.repeat && (quickKeys[code] || itemKeys[code] || code === 'Space')) {
+    } else if (!event.repeat && (quickKeys[code] || slotNumber(code) || code === 'Space')) {
       if (code === 'Space' && event.target.closest('button')) return;
       event.preventDefault();
       if (code === 'Space') pressAction(swing);
       else if (quickKeys[code]) pressAction((state) => quickInteract(state, quickKeys[code]));
-      else pressAction((state) => useItem(state, itemKeys[code]));
+      else activateSlot(slots[slotNumber(code) - 1]);
     }
   });
   document.addEventListener('keyup', (event) => {
     keys.delete(event.code);
-    controlHeld = event.ctrlKey && controlHeld;
+    if (pendingModifier === event.code) {
+      const mode = event.code.startsWith('Control') ? 'sneak' : 'run';
+      setTravelMode(travelMode === mode ? 'walk' : mode);
+      pendingModifier = null;
+    }
   });
   window.addEventListener('blur', clearInput);
   document.addEventListener('visibilitychange', () => {
@@ -971,11 +1278,13 @@ function setup(view) {
       }
       painted = false;
       if (game.phase === 'lost') {
+        if (bag.open) bag.close();
         syncHud();
         showPanel('lost');
         void accounts.save();
       } else if (now - lastHud > 110) {
         syncHud();
+        if (bag.open && openContainer) renderBag();
         lastHud = now;
       }
     }

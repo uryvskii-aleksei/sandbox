@@ -1,7 +1,8 @@
-import { createGame, deathCauses, maxSleepMinutes } from './simulation.mjs';
+import { createGame, deathCauses, gameMinute, maxSleepMinutes } from './simulation.mjs';
+import { shelfLife } from './food.mjs';
 import { items, pickup } from './items.mjs';
 import { bracePosition, furnitureAt, originalFurniture } from './furniture.mjs';
-import { campFuelSeconds, cookedItems, cookSeconds, maxCampfires } from './camp.mjs';
+import { campFuelSeconds, cookedItems, cookSeconds, makeBedroll, maxCampfires } from './camp.mjs';
 import {
   cutsToFell,
   doors,
@@ -119,6 +120,13 @@ function unpackClimb(climb) {
   return { ...climb, window: restoreKey(panes, climb.window) };
 }
 
+export function savedBed(game, key) {
+  const original = furnitureTargets.get(key);
+  if (original?.kind === 'bed' && !game.brokenFurniture.has(original))
+    return furnitureAt(game, original);
+  return game.bedrolls.find((b) => keyFor(b) === key);
+}
+
 export function captureSurvivor(game) {
   const carIndex = game.vehicle ? game.vehicles.indexOf(game.vehicle) : -1;
   return {
@@ -149,10 +157,13 @@ export function captureGame(game) {
     nextArrival: game.nextArrival,
     retiredKills: game.retiredKills,
     sleepMinutes: game.sleepMinutes,
-    pickups: [...game.pickups].map(({ x, y, key }) => [x, y, key]),
+    pickups: [...game.pickups].map(({ x, y, key, expires }) =>
+      expires === undefined ? [x, y, key] : [x, y, key, expires],
+    ),
     alarms: game.alarms,
     sounds: game.sounds,
     opened: [...game.opened].map(keyFor),
+    containerDates: [...game.containerDates].map(([item, dates]) => [keyFor(item), dates]),
     containerItems: [...game.containerItems].map(([item, left]) => [keyFor(item), left]),
     windows: [...game.windows].map(([item, pane]) => [keyFor(item), pane]),
     curtains: [...game.curtains].map(keyFor),
@@ -167,6 +178,7 @@ export function captureGame(game) {
       keyFor(prop),
       hits,
     ]),
+    bedrolls: game.bedrolls.map(({ x, y }) => [x, y]),
     campfires: game.campfires.map(({ x, y, until, job }) => [x, y, until, job]),
     wildlife: game.wildlife.map(({ x, y, returnAt }) => [x, y, returnAt]),
     vehicles: game.vehicles.map((car, index) => [vehicleKeys[index], pack(car, vehicleFields)]),
@@ -192,7 +204,7 @@ export function restoreGame(save) {
     items[save.equipment.pack]?.slot === 'pack' && items[save.equipment.coat]?.slot === 'coat',
   );
 
-  for (const value of [save.player.wetness, save.player.warmth])
+  for (const value of [save.player.wetness, save.player.warmth, save.player.fatigue])
     requireSave(value === undefined || (Number.isFinite(value) && value >= 0 && value <= 100));
   const game = createGame();
   game.phase = phase;
@@ -232,10 +244,33 @@ export function restoreGame(save) {
     climb: unpackClimb(save.player.climb),
     wounds,
   };
+  const hotbar = game.player.hotbar;
+  requireSave(
+    Array.isArray(hotbar) &&
+      hotbar.length === 9 &&
+      hotbar.every((k) => k === null || (typeof k === 'string' && Object.hasOwn(items, k))) &&
+      new Set(hotbar.filter(Boolean)).size === hotbar.filter(Boolean).length,
+  );
+  game.player.hotbar = [...hotbar];
   for (const key of Object.keys(items)) {
     const amount = save.inventory[key];
     requireSave(amount === undefined || (Number.isSafeInteger(amount) && amount >= 0));
     game.inventory[key] = amount ?? 0;
+  }
+  if (save.player.freshSince === undefined) game.player.freshSince = gameMinute(game);
+  requireSave(
+    Number.isFinite(game.player.freshSince) &&
+      typeof game.player.foodPoisoned === 'boolean' &&
+      plain(game.player.foodDates) &&
+      !Array.isArray(game.player.foodDates),
+  );
+  for (const [key, dates] of Object.entries(game.player.foodDates)) {
+    requireSave(
+      shelfLife(key) > 0 &&
+        Array.isArray(dates) &&
+        dates.length <= game.inventory[key] &&
+        dates.every((d, i) => Number.isFinite(d) && (!i || d >= dates[i - 1])),
+    );
   }
   game.equipment = {
     pack: save.equipment.pack,
@@ -254,9 +289,15 @@ export function restoreGame(save) {
   );
 
   game.pickups = new Set(
-    rows(save.pickups, 2500).map(([x, y, key]) => {
-      requireSave(worldPoint({ x, y }) && Object.hasOwn(items, key));
-      return pickup(key, x, y);
+    rows(save.pickups, 2500).map(([x, y, key, expires]) => {
+      requireSave(
+        worldPoint({ x, y }) &&
+          Object.hasOwn(items, key) &&
+          (expires === undefined || (shelfLife(key) > 0 && Number.isFinite(expires))),
+      );
+      const p = pickup(key, x, y);
+      if (expires !== undefined) p.expires = expires;
+      return p;
     }),
   );
   game.alarms = rows(save.alarms, 500);
@@ -265,6 +306,25 @@ export function restoreGame(save) {
   const restoreMap = (entries, index) =>
     new Map(rows(entries, index.size).map(([key, value]) => [restoreKey(index, key), value]));
   game.containerItems = restoreMap(save.containerItems, loot);
+  for (const stock of game.containerItems.values())
+    requireSave(
+      plain(stock) &&
+        !Array.isArray(stock) &&
+        Object.entries(stock).every(
+          ([k, n]) => Object.hasOwn(items, k) && Number.isSafeInteger(n) && n >= 0 && n <= 65536,
+        ),
+    );
+  game.containerDates = restoreMap(save.containerDates ?? [], loot);
+  for (const [container, dates] of game.containerDates) {
+    requireSave(plain(dates) && !Array.isArray(dates));
+    for (const [key, portions] of Object.entries(dates))
+      requireSave(
+        shelfLife(key) > 0 &&
+          Array.isArray(portions) &&
+          portions.length === game.containerItems.get(container)?.[key] &&
+          portions.every((d, i) => Number.isFinite(d) && (!i || d >= portions[i - 1])),
+      );
+  }
   game.windows = restoreMap(save.windows, panes);
   game.doors = restoreMap(save.doors, doorways);
   game.barricades = restoreMap(save.barricades, openings);
@@ -324,6 +384,7 @@ export function restoreGame(save) {
       job === null ||
         (plain(job) &&
           Object.hasOwn(cookedItems, job.key) &&
+          (job.expires === undefined || Number.isFinite(job.expires)) &&
           Number.isFinite(job.readyAt) &&
           job.readyAt > game.elapsed &&
           job.readyAt <= game.elapsed + cookSeconds),
@@ -354,21 +415,26 @@ export function restoreGame(save) {
     Object.assign(restoreKey(cars, key), car);
   }
   game.vehicle = save.vehicle === null ? null : restoreKey(cars, save.vehicle);
+  game.bedrolls = rows(save.bedrolls ?? [], 2500).map((row) => {
+    requireSave(Array.isArray(row) && row.length === 2);
+    const bed = makeBedroll(...row);
+    requireSave(worldPoint(bed));
+    return bed;
+  });
   if (save.sleep != null) {
     requireSave(Array.isArray(save.sleep) && save.sleep.length === 2);
     const [key, remaining] = save.sleep;
-    const bed = restoreKey(furnitureTargets, key);
+    const bed = savedBed(game, key);
     requireSave(
       phase === 'playing' &&
-        bed.kind === 'bed' &&
-        !game.brokenFurniture.has(bed) &&
+        bed &&
         !game.vehicle &&
         !game.player.climb &&
         Number.isFinite(remaining) &&
         remaining > 0 &&
         remaining <= maxSleepMinutes,
     );
-    game.sleep = { bed: furnitureAt(game, bed), remaining };
+    game.sleep = { bed, remaining };
   }
 
   game.hordes = rows(save.hordes, 64);

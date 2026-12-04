@@ -6,6 +6,7 @@ export const items = {
     description: 'Восстанавливает 38 единиц воды.',
   },
   food: {
+    shelfDays: 24,
     label: 'Консервы',
     action: 'Съесть консервы',
     effects: { food: 36 },
@@ -22,16 +23,29 @@ export const items = {
     description: 'Её можно вскипятить на костре.',
   },
   rawMeat: {
+    shelfDays: 1,
     label: 'Сырое мясо',
     color: '#b17969',
     description: 'Пожарьте мясо на костре.',
   },
   cookedMeat: {
+    shelfDays: 2,
     label: 'Жареное мясо',
     color: '#b48759',
     action: 'Съесть жареное мясо',
     effects: { food: 49 },
     description: 'Восстанавливает 49 единиц сытости.',
+  },
+  bedroll: {
+    label: 'Спальник',
+    action: 'Разложить спальник',
+    color: '#89976e',
+    description: 'Разложите на свободной земле или через меню костра. Нажмите E, чтобы лечь.',
+  },
+  rags: {
+    label: 'Тряпки',
+    color: '#bbab90',
+    description: 'Из двух тряпок можно сделать один бинт.',
   },
   lighter: {
     label: 'Зажигалка',
@@ -45,7 +59,38 @@ export const items = {
     medical: true,
     description: 'Останавливает кровотечение и восстанавливает до 39 единиц здоровья.',
   },
+  apple: {
+    label: 'Яблоко',
+    action: 'Съесть яблоко',
+    shelfDays: 3,
+    effects: { food: 14, water: 8 },
+    color: '#ac785e',
+    description: 'Утоляет небольшой голод и жажду.',
+  },
+  oatBar: {
+    label: 'Овсяный батончик',
+    action: 'Съесть овсяный батончик',
+    shelfDays: 8,
+    effects: { food: 25, stamina: 12 },
+    color: '#c8a16e',
+    description: 'Сытный батончик с овсяными хлопьями.',
+  },
+  berryBar: {
+    label: 'Ягодный батончик',
+    action: 'Съесть ягодный батончик',
+    shelfDays: 5,
+    effects: { food: 18, water: 5, stamina: 22 },
+    color: '#ac7481',
+    description: 'Фруктовый батончик немного восполняет запас воды.',
+  },
+  charcoal: {
+    label: 'Таблетки от отравления',
+    action: 'Лечить пищевое отравление',
+    color: '#b9b5a2',
+    description: 'Снимают пищевое отравление.',
+  },
   bar: {
+    shelfDays: 12,
     label: 'Энергобатончик',
     action: 'Съесть батончик',
     effects: { food: 16, stamina: 34 },
@@ -74,6 +119,7 @@ export const items = {
   },
   hammer: {
     label: 'Молоток',
+    melee: { range: 1.25, power: 1.4, cost: 12, noise: 7 },
     color: '#b88e64',
     description: 'Нужен для баррикад и улучшения биты.',
   },
@@ -117,15 +163,53 @@ export const items = {
   huntingBow: {
     label: 'Охотничий лук',
     color: '#b58a57',
-    ranged: { range: 6.5, cost: 10, power: 2.4 },
+    ranged: { range: 6.5, cost: 10, power: 2.4, ammo: 'arrows', cooldown: 0.55 },
     description: 'Тратит стрелу за выстрел. Пробел стреляет по ближайшему видимому зомби.',
   },
+  pistol: {
+    label: 'Пистолет',
+    color: '#8b9899',
+    ranged: { ammo: 'pistolAmmo', range: 8, cost: 4, power: 2.4, cooldown: 0.4, noise: 16 },
+    description: 'Одиночный выстрел. Нужны пистолетные патроны.',
+  },
+  shotgun: {
+    label: 'Ружьё',
+    color: '#967c60',
+    ranged: { ammo: 'shells', range: 5, cost: 9, power: 4.8, cooldown: 0.95, noise: 22 },
+    description: 'Сильный выстрел на короткой дистанции. Нужны патроны для ружья.',
+  },
+  rifle: {
+    label: 'Автомат',
+    color: '#7e896d',
+    ranged: {
+      ammo: 'rifleAmmo',
+      range: 10,
+      cost: 7,
+      power: 1.7,
+      burst: 3,
+      cooldown: 0.7,
+      noise: 24,
+    },
+    description: 'За одно нажатие стреляет очередью до трёх патронов.',
+  },
+  pistolAmmo: {
+    label: 'Пистолетные патроны',
+    color: '#bfac79',
+    description: 'Боезапас пистолета.',
+  },
+  shells: { label: 'Патроны для ружья', color: '#ab725b', description: 'Боезапас ружья.' },
+  rifleAmmo: { label: 'Патроны для автомата', color: '#ac9a63', description: 'Боезапас автомата.' },
   arrows: {
     label: 'Стрелы',
     color: '#a59a6d',
     description: 'Боеприпасы для охотничьего лука.',
   },
-  saw: { label: 'Пила', color: '#a5a28b', description: 'Превращает бревно в три доски.' },
+  saw: {
+    label: 'Пила',
+    melee: { range: 1.35, power: 1.25, cost: 15, noise: 6 },
+    color: '#a5a28b',
+    description: 'Превращает бревно в три доски.',
+  },
   log: {
     label: 'Бревно',
     color: '#926b48',
@@ -175,7 +259,13 @@ export const items = {
   },
 };
 
+const tearCoat = { label: 'Разорвать на тряпки ×3', result: 'rags', count: 3 };
 export const recipes = {
+  scoutcoat: tearCoat,
+  workcoat: tearCoat,
+  raincoat: tearCoat,
+  firecoat: tearCoat,
+  rags: { label: 'Сделать бинт из 2 тряпок', required: 2, result: 'med', count: 1 },
   bat: {
     label: 'Усилить биту гвоздями',
     tool: 'hammer',
@@ -218,9 +308,16 @@ export function craftBlock(game, key) {
   const recipe = recipes[key];
   if (!recipe || !game.inventory[key]) return 'Нет материала';
   if (game.vehicle) return 'Сначала выйдите из машины';
-  if (!game.inventory[recipe.tool] || (recipe.extra && !game.inventory[recipe.extra]))
+  if (game.inventory[key] < (recipe.required ?? 1)) return 'Нужны две тряпки';
+  if (
+    (recipe.tool && !game.inventory[recipe.tool]) ||
+    (recipe.extra && !game.inventory[recipe.extra])
+  )
     return recipe.extra ? 'Нужны молоток и гвозди' : 'Нужна пила';
-  if (bagUsed(game) - 1 - Number(Boolean(recipe.extra)) + recipe.count > bagCapacity(game))
+  if (
+    bagUsed(game) - (recipe.required ?? 1) - Number(Boolean(recipe.extra)) + recipe.count >
+    bagCapacity(game)
+  )
     return 'Нужно место в рюкзаке';
   return '';
 }
@@ -233,7 +330,9 @@ export function itemCommands(game, key) {
     commands.push({
       id: 'item-use',
       label: action,
-      disabled: Boolean(game.vehicle && (items[key].melee || items[key].ranged)),
+      disabled: Boolean(
+        game.vehicle && (items[key].melee || items[key].ranged || key === 'bedroll'),
+      ),
     });
   if (recipes[key]) {
     const reason = craftBlock(game, key);
@@ -250,4 +349,21 @@ export function itemCommands(game, key) {
 
 export function pickup(key, x, y) {
   return { kind: 'pickup', key, x, y, name: items[key].label };
+}
+
+export const defaultHotbar = ['water', 'food', 'med', null, null, null, null, null, null];
+export function bindItem(game, key, number) {
+  if (
+    !Object.hasOwn(items, key) ||
+    !game.inventory[key] ||
+    !Number.isInteger(number) ||
+    number < 0 ||
+    number > 9
+  )
+    return;
+  if (game.sendCommand) return game.sendCommand({ name: 'bind', key, slot: number });
+  const slots = game.player.hotbar;
+  const old = slots.indexOf(key);
+  if (old >= 0) slots[old] = number ? slots[number - 1] : null;
+  if (number) slots[number - 1] = key;
 }

@@ -877,9 +877,13 @@ function paintProp(ctx, prop, game) {
       ctx.textAlign = 'center';
       ctx.font = 'bold 8px sans-serif';
       ctx.fillText(
-        { supermarket: 'МАРКЕТ', hardware: 'ИНСТРУМЕНТ', police: 'ПОЛИЦИЯ', fire: 'ПОЖАРНАЯ' }[
-          prop.specialty
-        ],
+        {
+          supermarket: 'МАРКЕТ',
+          hardware: 'ИНСТРУМЕНТ',
+          gunshop: 'ОРУЖИЕ',
+          police: 'ПОЛИЦИЯ',
+          fire: 'ПОЖАРНАЯ',
+        }[prop.specialty],
         0,
         1,
         39,
@@ -942,6 +946,13 @@ function paintProp(ctx, prop, game) {
         oval(ctx, ...p(0, 0, 3), 7, 4.6, '#393d30');
         oval(ctx, ...p(0, 0, 5), 5.2, 3.6, color);
         line(ctx, p(0, 0, 5), p(0.03, -0.08, 5), '#ebd2a7', 1);
+      } else if (prop.key === 'bedroll') {
+        line(ctx, p(-0.2, 0, 4), p(0.18, 0, 4), '#788463', 7);
+        oval(ctx, ...p(0.18, 0, 4), 3.6, 3.5, '#566246');
+        for (const dx of [-0.11, 0.1]) line(ctx, p(dx, -0.045, 7), p(dx, 0.08, 1), '#554d3e', 2);
+      } else if (prop.key === 'rags') {
+        block(0.33, 0.24, 0, 2, '#b6a685');
+        block(0.27, 0.22, 2, 1, '#c7baa1', 0.04, 0.03);
       } else if (prop.key === 'boards') {
         block(0.18, 0.54, 0, 3, color, -0.1);
         block(0.18, 0.5, 0, 3, '#866640', 0.1);
@@ -1030,15 +1041,28 @@ function paintProp(ctx, prop, game) {
         line(ctx, p(-0.27, 0.39, z + 4), p(0.16, 0.39, z + 4), z === 23 ? '#95734f' : '#788070', 4);
       }
       break;
+    case 'bedroll': {
+      block(0.57, 1.12, 0, 3, '#354239');
+      block(0.51, 1.02, 3, 3, '#687251');
+      block(0.46, 0.23, 5, 3, '#a5a78b', 0, -0.34);
+      const sleeper =
+        game.sleep?.bed === prop || game.companions?.some((peer) => peer.sleep?.bed === prop);
+      if (sleeper) oval(ctx, ...p(0, -0.33, 9), 4.6, 3.4, '#c4a687');
+      for (const dy of [-0.13, 0.08, 0.29])
+        line(ctx, p(-0.21, dy, 6.3), p(0.21, dy, 6.3), '#959974', 1.25);
+      break;
+    }
     case 'bed':
       block(0.65, 1.14, 0, 9, '#625745');
       block(0.58, 1.05, 9, 7, '#9e9e85');
       block(0.49, 0.24, 16, 3, '#b9b29b', 0, -0.35);
       block(0.54, 0.68, 16, 2, '#777f6d', 0, 0.18);
-      if (game.sleep?.bed === prop) {
+      const sleeper =
+        game.sleep?.bed === prop ? game : game.companions?.find((peer) => peer.sleep?.bed === prop);
+      if (sleeper) {
         const head = p(0, -0.31, 23);
         line(ctx, p(0, -0.18, 22), p(0, 0.36, 23), '#454d40', 11);
-        line(ctx, p(0, -0.18, 23), p(0, 0.03, 23), items[game.equipment.coat].color, 8);
+        line(ctx, p(0, -0.18, 23), p(0, 0.03, 23), items[sleeper.equipment.coat].color, 8);
         oval(ctx, ...head, 5.2, 4.7, '#343a2f');
         oval(ctx, head[0] + 1.3, head[1] + 0.8, 3.4, 2.9, '#c6a382');
         line(ctx, p(-0.16, 0.03, 24), p(0.16, 0.03, 24), '#a7ae8b', 2);
@@ -1067,6 +1091,7 @@ function paintProp(ctx, prop, game) {
         const stockColors = {
           supermarket: ['#b16343', '#9b9b60', '#b9975a'],
           hardware: ['#b48b47', '#647373', '#80684d'],
+          gunshop: ['#626e63', '#83664a', '#af995f'],
           police: ['#445763', '#68716c', '#aa9978'],
           fire: ['#b86c41', '#ceaa62', '#646c62'],
         };
@@ -1220,6 +1245,13 @@ function spriteShape(ctx, vertices, color, outline = actorOutline) {
 }
 
 function paintWeapon(ctx, key, grip, tip) {
+  if (items[key]?.ranged?.noise) {
+    const length = key === 'pistol' ? 0.58 : 1.15;
+    const end = [grip[0] + (tip[0] - grip[0]) * length, grip[1] + (tip[1] - grip[1]) * length];
+    line(ctx, grip, end, key === 'shotgun' ? '#88745b' : '#6d7772', key === 'pistol' ? 3 : 3.8);
+    line(ctx, grip, [grip[0] - 1, grip[1] + 3], '#433c33', 2.6);
+    return;
+  }
   if (key === 'huntingBow') {
     const middle = [(grip[0] + tip[0]) / 2 - 3, (grip[1] + tip[1]) / 2 - 2];
     const end = [grip[0] * 2 - tip[0], grip[1] * 2 - tip[1]];
@@ -1239,6 +1271,10 @@ function paintWeapon(ctx, key, grip, tip) {
   const head = [grip[0] + (tip[0] - grip[0]) * 0.58, grip[1] + (tip[1] - grip[1]) * 0.58];
   if (key === 'axe') {
     line(ctx, [tip[0] - 4, tip[1] - 2], [tip[0] + 5, tip[1] + 3], '#a09e8e', 4.4);
+  } else if (key === 'hammer') {
+    line(ctx, [tip[0] - 3, tip[1] - 1], [tip[0] + 3, tip[1] + 1], '#a5aba1', 3.8);
+  } else if (key === 'saw') {
+    line(ctx, head, tip, '#a5ada3', 4.2);
   } else if (metal) {
     line(ctx, tip, [tip[0] + 4.5, tip[1] + 1.5], '#af9180', 2.5);
   } else {
@@ -1749,6 +1785,14 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
     return unproject(x, y);
   }
 
+  function lookHeading(player, mouse) {
+    const target = worldAt(mouse.x, mouse.y + zoom * 27);
+    const dx = target.x - player.x,
+      dy = target.y - player.y;
+    if (Math.hypot(dx, dy) < 0.22) return player.heading;
+    return (Math.round((Math.atan2(dx + dy, dx - dy) * 4) / Math.PI) + 8) % 8;
+  }
+
   function objectAt(game, position) {
     const [px, py] = point(position.x, position.y);
     const heights = {
@@ -1769,11 +1813,12 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ...openingsNear(position, 3),
       ...roomFurniture(game, position),
       ...game.campfires,
+      ...game.bedrolls,
       ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
       ...treesNear(position),
     ]
       .filter((item) => {
-        if (game.opened.has(item) || game.brokenFurniture.has(item)) return false;
+        if (game.brokenFurniture.has(item)) return false;
         const [x, y] = point(item.x, item.y);
         if (item.kind === 'pickup') {
           return Math.abs(px - x) <= 12 && py >= y - 10 && py <= y + 7;
@@ -1795,6 +1840,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
             py <= y + 7
           );
         }
+        if (item.kind === 'bedroll') return Math.abs(px - x) <= 27 && py >= y - 15 && py <= y + 14;
         if (item.kind === 'bed') return Math.abs(px - x) <= 24 && py >= y - 33 && py <= y + 13;
         return Math.abs(px - x) <= 16 && py >= y - heights[item.kind] && py <= y + 8;
       })
@@ -1861,6 +1907,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ...game.pickups,
       ...game.movedFurniture.values(),
       ...game.campfires,
+      ...game.bedrolls,
       ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
     ]) {
       if (within(item)) visibleScene.push({ x: item.x, y: item.y, item, type: 'prop' });
@@ -1875,7 +1922,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
         });
     }
     for (const peer of game.companions ?? []) {
-      if (!peer.vehicle && within(peer.player))
+      if (!peer.vehicle && !peer.sleep && within(peer.player))
         visibleScene.push({ x: peer.player.x, y: peer.player.y, item: peer, type: 'companion' });
     }
     if (!game.vehicle && !game.sleep)
@@ -2022,5 +2069,5 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
     mini.render(game);
   }
 
-  return { resize, render, worldAt, objectAt, atlas };
+  return { resize, render, worldAt, objectAt, lookHeading, atlas };
 }

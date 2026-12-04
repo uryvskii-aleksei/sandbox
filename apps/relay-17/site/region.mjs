@@ -97,7 +97,7 @@ const specialties = {
     label: 'Супермаркет',
     stock: 'Продуктовый стеллаж',
     color: '#689568',
-    items: { food: 4, water: 3, bar: 2, bottle: 2 },
+    items: { apple: 3, oatBar: 2, berryBar: 2, food: 4, water: 3, bar: 2, bottle: 2 },
   },
   hardware: {
     label: 'Строительный магазин',
@@ -109,7 +109,23 @@ const specialties = {
     label: 'Полицейский участок',
     stock: 'Дежурная часть',
     color: '#668ca2',
-    items: { flashlight: 2, workcoat: 1, hikingpack: 1, medkit: 1, baton: 1 },
+    items: {
+      pistol: 1,
+      pistolAmmo: 6,
+      rifle: 1,
+      rifleAmmo: 5,
+      flashlight: 2,
+      workcoat: 1,
+      hikingpack: 1,
+      medkit: 1,
+      baton: 1,
+    },
+  },
+  gunshop: {
+    label: 'Оружейный магазин',
+    stock: 'Оружейный прилавок',
+    color: '#958259',
+    items: { shotgun: 1, shells: 5, pistol: 1, pistolAmmo: 5, rifle: 1, rifleAmmo: 6 },
   },
   fire: {
     label: 'Пожарная станция',
@@ -121,8 +137,8 @@ const specialties = {
 const services = {
   Берёзовка: { 6: 'supermarket', 7: 'police' },
   Стрелка: { 4: 'hardware', 5: 'fire' },
-  Каменка: { 1: 'hardware', 4: 'fire' },
-  Речицы: { 1: 'supermarket', 5: 'police' },
+  Каменка: { 6: 'gunshop', 1: 'hardware', 4: 'fire' },
+  Речицы: { 6: 'gunshop', 1: 'supermarket', 5: 'police' },
 };
 
 const villageLots = [
@@ -203,6 +219,7 @@ for (const district of districts) {
     if (lot === 4 && type === 'village') {
       supplies.medkit = 1;
       supplies.antiseptic = 1;
+      supplies.charcoal = 2;
     }
     if (lot === 1) supplies[type === 'factory' ? 'boards' : 'daypack'] = type === 'factory' ? 3 : 1;
     if (lot === 3) supplies[type === 'factory' ? 'hikingpack' : 'raincoat'] = 1;
@@ -276,6 +293,8 @@ for (const [index, { x, y, cabin }] of stops.entries()) {
     { water: 1, med: 1 },
     { food: 1, bar: 1 },
   ][index % 4];
+  if (index % 3 === 0) items.bedroll = 1;
+  items[index % 2 ? 'berryBar' : 'oatBar'] = 1;
   regionalSupplies.push({
     x: x + (cabin ? 0.65 : 2.7),
     y: cabin ? lotY + 2.35 : y - 3.3,

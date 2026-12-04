@@ -69,6 +69,16 @@ export function waterStands(point, blocked) {
   return stands;
 }
 
+export const makeBedroll = (x, y) => ({ kind: 'bedroll', name: 'Спальник', x, y });
+
+export function canLayBedroll(game, spot) {
+  return (
+    !game.blocked(spot.x, spot.y, 0.43) &&
+    game.campfires.every((f) => distance(f, spot) >= 0.8) &&
+    game.bedrolls.every((b) => distance(b, spot) >= 1)
+  );
+}
+
 export function fireCommands(game, fire) {
   const lit = fireLit(fire, game.elapsed);
   const fuel = fuelItem(game.inventory);
@@ -93,6 +103,8 @@ export function fireCommands(game, fire) {
     for (const [key, label] of Object.entries(cookLabels))
       commands.push({ id: key, label, disabled: !game.inventory[key] });
   }
+  if (game.inventory.bedroll)
+    commands.push({ id: 'bedroll-by-fire', label: 'Разложить спальник у костра' });
   commands.push({ id: 'fire-out', label: 'Потушить костёр' });
   return commands;
 }
@@ -102,6 +114,8 @@ export function groundCommands(game, point, minute) {
   const bottle = game.inventory.bottle;
   const shoreOptions = waterStands(point, game.blocked);
   const commands = [];
+  if (game.inventory.bedroll && canLayBedroll(game, point))
+    commands.push({ id: 'bedroll-lay', label: 'Разложить спальник здесь' });
   if (shoreOptions.length)
     commands.push({
       id: 'collect-river',
@@ -131,6 +145,7 @@ export function canBuildFire(game, target) {
     !game.blocked(target.x, target.y, 0.34) &&
     distance(game.player, target) >= 0.36 &&
     canApproach(game.player, target, game.blocked) &&
+    !game.bedrolls.some((b) => distance(b, target) < 0.8) &&
     !game.campfires.some((fire) => distance(fire, target) < 0.8)
   );
 }

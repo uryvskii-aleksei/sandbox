@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blocked, supplies } from '../site/world.mjs';
-import { createGame, interact, nearby, tick, useItem } from '../site/simulation.mjs';
+import { createGame, interact, transferItem, nearby, tick, useItem } from '../site/simulation.mjs';
 import { daylightAt } from '../site/daylight.mjs';
 
 const step = 0.02;
@@ -41,6 +41,9 @@ test('можно обыскать мастерскую и продолжать �
 
   assert.equal(nearby(game), supplies[1]);
   interact(game);
+  assert.equal(game.searchTarget, supplies[1]);
+  transferItem(game, supplies[1], 'boards', 'take');
+  transferItem(game, supplies[1], 'boards', 'take');
   assert.equal(game.inventory.boards, 2);
 
   walk(game, [

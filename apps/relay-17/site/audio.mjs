@@ -26,6 +26,10 @@ const samples = {
     0.17,
     (t) => (0.46 * Math.sin(t * tau * (91 - t * 175)) + noise() * 0.24) * Math.exp(-t * 30),
   ],
+  gunshot: [
+    0.32,
+    (t) => (noise() * 0.76 + Math.sin(t * tau * (95 - 70 * t)) * 0.48) * Math.exp(-t * 24),
+  ],
   bow: [
     0.26,
     (t) =>

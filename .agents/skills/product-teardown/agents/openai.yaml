@@ -1,0 +1,13 @@
+interface:
+  display_name: "Product Teardown"
+  short_description: "external product patterns; ADOPT/ADAPT/AVOID"
+  default_prompt: "Use $product-teardown for evidence-backed product, UX, architecture, and implementation pattern analysis."
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+policy:
+  products:
+  - "chatgpt"
+  - "codex"
+  - "api"
+  - "atlas"
+  allow_implicit_invocation: true

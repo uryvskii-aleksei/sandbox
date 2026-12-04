@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#4140bc" />
+    <title>Sift — состав продуктов</title>
+    <link rel="icon" href="./mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">К содержимому</a>
+    <header class="mast">
+      <div class="wrap bar">
+        <a class="brand" href="#overview" aria-label="Sift, обзор"
+          ><img src="./mark.svg" width="36" height="36" alt="" />sift</a
+        >
+        <nav aria-label="Навигация">
+          <a href="#overview" data-page="overview">Обзор</a
+          ><a href="#products" data-page="products">Продукты</a
+          ><a href="#components" data-page="components">Компоненты</a
+          ><a href="#risks" data-page="risks">Уязвимости</a
+          ><a href="#licenses" data-page="licenses">Лицензии</a
+          ><a href="#snippets" data-page="snippets">Фрагменты C/C++</a
+          ><a href="#sources" data-page="sources">Источники</a
+          ><a href="#history" data-page="history">Журнал</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main" class="wrap" tabindex="-1">
+      <section id="overview" hidden>
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="kicker"><span class="rule"></span> Анализ зависимостей</p>
+            <h1>Состав<br />продуктов<span class="period">.</span></h1>
+            <p class="intro">Компоненты, лицензии и известные уязвимости в коде ваших продуктов.</p>
+            <div class="actions">
+              <button class="primary" data-scan>
+                <span aria-hidden="true">＋</span> Новое сканирование
+              </button>
+              <a class="hero-link" href="#report/example"
+                >Пример отчёта <span aria-hidden="true">↗</span></a
+              >
+            </div>
+          </div>
+          <div class="drawing" aria-hidden="true">
+            <svg viewBox="0 0 480 300" focusable="false" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse">
+                  <circle cx="3" cy="3" r="1.25" fill="#d7dbff" />
+                </pattern>
+                <pattern id="mesh" width="16" height="16" patternUnits="userSpaceOnUse">
+                  <path d="M0 0H16V16" fill="none" stroke="#e3d8ff" stroke-width="1.2" />
+                </pattern>
+                <pattern id="fine" width="9" height="9" patternUnits="userSpaceOnUse">
+                  <path d="M0 0H9V9" fill="none" stroke="#ffd2a6" stroke-width=".9" />
+                </pattern>
+              </defs>
+              <g fill="none" stroke="#b7b7f0" stroke-dasharray="3 6" opacity=".65">
+                <path d="M46 100v95m213-177v100m145-22v97M193 166v102" />
+              </g>
+              <g transform="matrix(1,-.40,.73,.33,48,193)">
+                <rect width="214" height="197" fill="#4d4aa7" stroke="#d4c9ff" stroke-width="2" />
+                <rect width="214" height="197" fill="url(#dots)" />
+              </g>
+              <g transform="matrix(1,-.40,.73,.33,48,151)">
+                <rect width="214" height="197" fill="#8b77d0" stroke="#e6c8ff" stroke-width="2" />
+                <rect width="214" height="197" fill="url(#mesh)" />
+              </g>
+              <g transform="matrix(1,-.40,.73,.33,48,100)">
+                <rect width="214" height="197" fill="#bf8db8" stroke="#ffd0a5" stroke-width="3" />
+                <rect width="214" height="197" fill="url(#fine)" />
+                <g fill="#ffd0a5">
+                  <rect x="43" y="37" width="25" height="26" />
+                  <rect x="128" y="93" width="16" height="17" />
+                  <rect x="72" y="150" width="11" height="11" />
+                </g>
+              </g>
+              <g fill="none" stroke="#c0b9ff" stroke-width="1">
+                <path
+                  d="M15 23h13m-6-6v12m397 215h13m-6-6v12M65 247l123 50 213-86"
+                  stroke-dasharray="2 4"
+                />
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="metrics" aria-label="Показатели последних сканирований">
+          <div><span>Продукты</span><strong id="products-count">—</strong></div>
+          <div><span>Сканирования</span><strong id="scans-count">—</strong></div>
+          <div><span>Отчёты с уязвимостями</span><strong id="risks-count">—</strong></div>
+        </div>
+      </section>
+      <section id="journal" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="overline" id="journal-label">История</p>
+            <h2 id="journal-title">Последние сканирования</h2>
+          </div>
+          <a id="all-reports" class="text-link" href="#history">Весь журнал →</a
+          ><button class="solid" data-scan id="journal-scan" hidden>＋ Новое сканирование</button>
+        </div>
+        <div id="history-filter" hidden>
+          <label for="history-query">Поиск по продукту или версии</label
+          ><input id="history-query" type="search" />
+        </div>
+        <div id="reports"></div>
+      </section>
+      <section id="workspace" hidden>
+        <div class="section-heading">
+          <h1 id="workspace-title"></h1>
+          <button class="solid" data-scan>＋ Сканировать</button>
+        </div>
+        <div id="workspace-tools">
+          <label for="workspace-query">Поиск по разделу</label
+          ><input type="search" id="workspace-query" />
+        </div>
+        <div id="workspace-list"></div>
+      </section>
+      <section id="report" hidden>
+        <a href="#history" class="back">← Журнал сканирований</a>
+        <div id="report-heading"></div>
+        <div class="tabs" aria-label="Разделы отчёта">
+          <button id="show-components" aria-pressed="true">Компоненты</button
+          ><button id="show-snippets" aria-pressed="false">Фрагменты C/C++</button
+          ><button id="show-policy" aria-pressed="false">Лицензии</button
+          ><button id="show-risks" aria-pressed="false">Уязвимости</button>
+        </div>
+        <div id="filters">
+          <label for="query">Поиск по составу</label
+          ><input
+            type="search"
+            id="query"
+            placeholder="Название, версия, лицензия или путь"
+          /><label for="eco">Экосистема</label
+          ><select id="eco">
+            <option value="">Все экосистемы</option>
+            <option>npm</option>
+            <option>NuGet</option>
+            <option>PyPI</option>
+            <option>Packagist</option>
+            <option>Go</option>
+            <option>C/C++</option>
+          </select>
+        </div>
+        <div id="report-body"></div>
+      </section>
+      <p id="msg" class="message" role="status"></p>
+    </main>
+
+    <dialog id="scan-dialog" aria-labelledby="scan-title">
+      <form id="scan-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="overline">Новый отчёт</p>
+            <h2 id="scan-title">Сканирование</h2>
+          </div>
+          <button type="button" class="close" aria-label="Закрыть">×</button>
+        </div>
+        <div class="form-grid">
+          <label
+            >Продукт<input
+              name="product"
+              maxlength="140"
+              required
+              autofocus
+              placeholder="Название проекта" /></label
+          ><label
+            >Версия продукта<input
+              name="release"
+              maxlength="140"
+              required
+              placeholder="Например, 1.0.0"
+          /></label>
+        </div>
+        <div class="form-grid">
+          <label
+            >Репозиторий<input
+              name="repository"
+              maxlength="240"
+              placeholder="Название, по желанию" /></label
+          ><label
+            >Ревизия<input name="revision" maxlength="240" placeholder="Коммит или тег"
+          /></label>
+        </div>
+        <fieldset>
+          <legend>Исходные файлы</legend>
+          <p>
+            Выберите папку проекта. В анализ попадут манифесты и lock-файлы npm, Yarn, NuGet,
+            Composer, pip и Go.
+          </p>
+          <div class="file-actions">
+            <button type="button" class="secondary" id="folder-btn">Выбрать папку</button
+            ><button type="button" class="text-link" id="files-btn">Выбрать файлы</button>
+          </div>
+          <input type="file" id="folder" webkitdirectory multiple hidden /><input
+            type="file"
+            id="files"
+            multiple
+            hidden
+          />
+          <output id="selected" aria-live="polite">Файлы ещё не выбраны</output>
+        </fieldset>
+        <label class="check"
+          ><input type="checkbox" name="includeCpp" /><span
+            ><strong>Искать фрагменты C/C++</strong
+            ><small
+              >Выбранные файлы C/C++ будут переданы в Sift для сопоставления. В отчёте сохраняются
+              пути, строки и ссылки на эталоны. До 4 МиБ и 150 файлов.</small
+            ></span
+          ></label
+        >
+        <label
+          >Запрещённые лицензии<input
+            name="denied"
+            maxlength="1000"
+            placeholder="SPDX ID через запятую, например AGPL-3.0-only"
+        /></label>
+        <label class="check"
+          ><input type="checkbox" name="online" /><span
+            ><strong>Запросить данные реестров</strong
+            ><small
+              >Имена и точные версии пакетов отправятся в OSV и реестры пакетов. В автономном режиме
+              доступен сохранённый кэш.</small
+            ></span
+          ></label
+        >
+        <p class="message" id="form-message" role="status"></p>
+        <button class="solid submit" type="submit">
+          Начать сканирование <span aria-hidden="true">→</span>
+        </button>
+      </form>
+    </dialog>
+    <dialog id="detail" aria-labelledby="detail-title">
+      <div class="dialog-heading">
+        <p class="overline">Карточка компонента</p>
+        <button type="button" class="close" aria-label="Закрыть">×</button>
+      </div>
+      <div id="detail-body"></div>
+    </dialog>
+  </body>
+</html>

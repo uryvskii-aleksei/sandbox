@@ -3,7 +3,6 @@ import {
   cutsToFell,
   directions,
   furnitureBoards,
-  furnitureNear,
   isFurniture,
   looseItems,
   noise,
@@ -40,6 +39,29 @@ import { advanceHordes, followHorde, makeHordes } from './hordes.mjs';
 
 import { bagCapacity, bagUsed, craftBlock, items, pickup, recipes } from './items.mjs';
 import { addWound, advanceWounds, canTreat, treatWound, woundEffects } from './wounds.mjs';
+import {
+  braceDoor,
+  bracePosition,
+  furnitureBlocks,
+  furnitureMoveError,
+  originalFurniture,
+  roomFurniture,
+} from './furniture.mjs';
+import {
+  campFuelSeconds,
+  canBuildFire,
+  cookedItems,
+  cookSeconds,
+  fireCommands,
+  fireLit,
+  fuelItem,
+  makeWildlife,
+  maxCampfires,
+  outdoor,
+  rabbitSpots,
+  rainAt,
+  waterStands,
+} from './camp.mjs';
 
 export { items } from './items.mjs';
 
@@ -59,13 +81,18 @@ export const deathCauses = {
 
 export function createGame({ random = Math.random } = {}) {
   const vehicles = makeVehicles();
-  const removedFurniture = (prop) => game.brokenFurniture.has(prop);
-  const obstacle = worldCollision(vehicles, (x, y, radius) =>
-    terrainBlocks(x, y, radius, undefined, removedFurniture),
-  );
-  const transparent = (window, x, y) => windowIsTransparent(game, window, x, y);
-  const sightObstacle = worldCollision(vehicles, (x, y, radius) =>
-    terrainBlocks(x, y, radius, transparent, removedFurniture),
+  const obstacle = (transparent, ignore) => (x, y, radius) =>
+    terrainBlocks(
+      x,
+      y,
+      radius,
+      transparent,
+      (prop) => prop === ignore || game.brokenFurniture.has(prop) || game.movedFurniture.has(prop),
+    ) || furnitureBlocks(game, x, y, radius, ignore);
+  const movementObstacle = worldCollision(vehicles, obstacle(undefined));
+  const sightObstacle = worldCollision(
+    vehicles,
+    obstacle((window, x, y) => windowIsTransparent(game, window, x, y)),
   );
   const game = {
     random,
@@ -112,11 +139,21 @@ export function createGame({ random = Math.random } = {}) {
     barricades: new Map(),
     treeCuts: new Map(),
     brokenFurniture: new Set(),
+    movedFurniture: new Map(),
+    doorBraces: new Map(),
+    movingFurniture: null,
+    campfires: [],
+    wildlife: makeWildlife(),
     hordes: makeHordes(random),
     vehicles,
     vehicle: null,
-    blocked: (x, y, radius = 0.2, except) =>
-      obstacle(x, y, radius, except) || Boolean(doorBlocks(game, x, y, radius)),
+    blocked: (x, y, radius = 0.2, except, ignore) =>
+      (ignore ? worldCollision(vehicles, obstacle(undefined, ignore)) : movementObstacle)(
+        x,
+        y,
+        radius,
+        except,
+      ) || Boolean(doorBlocks(game, x, y, radius)),
     sightBlocked: (x, y, radius, except) =>
       sightObstacle(x, y, radius, except) || Boolean(doorBlocks(game, x, y, radius)),
     sounds: [],
@@ -174,6 +211,165 @@ function shatter(game, position) {
   soundAt(game, position, 12, 5, 'glass');
 }
 
+function interactGround(game, target, action) {
+  const { player, inventory } = game;
+  if (action === 'collect-river' || action === 'collect-rain') {
+    const available =
+      action === 'collect-river'
+        ? waterStands(target, game.blocked).some((stand) => distance(player, stand) <= 0.65)
+        : rainAt(gameMinute(game)) &&
+          outdoor(player) &&
+          outdoor(target) &&
+          canApproach(player, target, game.blocked);
+    if (!available || !inventory.bottle) {
+      report(game, 'Нужны пустая бутылка и доступ к воде.');
+      return;
+    }
+    inventory.bottle--;
+    inventory.untreatedWater++;
+    report(game, 'Бутылка наполнена. Воду можно вскипятить у костра.', 'good');
+    return;
+  }
+  if (action !== 'fire-build') return;
+  const fuel = fuelItem(inventory);
+  if (
+    !inventory.lighter ||
+    !fuel ||
+    !canBuildFire(game, target) ||
+    game.campfires.length >= maxCampfires
+  ) {
+    report(game, 'Для костра нужны свободное место под открытым небом, зажигалка и дрова.');
+    return;
+  }
+  inventory[fuel]--;
+  game.campfires.push({
+    kind: 'campfire',
+    name: 'Костёр',
+    x: target.x,
+    y: target.y,
+    until: game.elapsed + campFuelSeconds,
+    job: null,
+  });
+  report(game, 'Костёр разгорелся.', 'good');
+}
+
+function finishFireJob(game, fire, cooked) {
+  const { key } = fire.job;
+  leavePickup(game, cooked ? cookedItems[key] : key, fire);
+  fire.job = null;
+  if (cooked && distance(game.player, fire) < 8)
+    report(
+      game,
+      key === 'rawMeat'
+        ? 'Мясо готово. Заберите его у костра.'
+        : 'Вода вскипела. Заберите бутылку у костра.',
+      'good',
+    );
+}
+
+function interactFire(game, fire, action) {
+  if (!fireCommands(game, fire).some(({ id, disabled }) => id === action && !disabled)) return;
+  if (action === 'fire-light' || action === 'fire-fuel') {
+    game.inventory[fuelItem(game.inventory)]--;
+    fire.until = Math.max(fire.until, game.elapsed) + campFuelSeconds;
+    report(game, action === 'fire-light' ? 'Костёр разгорелся.' : 'Дрова подложены.');
+  } else if (action === 'fire-out') {
+    fire.until = game.elapsed;
+    if (fire.job) finishFireJob(game, fire, false);
+    report(game, 'Костёр потушен.');
+  } else {
+    game.inventory[action]--;
+    fire.job = { key: action, readyAt: game.elapsed + cookSeconds };
+    report(game, action === 'rawMeat' ? 'Мясо жарится.' : 'Вода греется.');
+  }
+}
+
+export function huntCommand(game) {
+  const equipped = game.equipment.weapon === 'huntingBow';
+  return {
+    id: 'hunt',
+    label: equipped
+      ? game.inventory.arrows
+        ? 'Охотиться'
+        : 'Охотиться · нужны стрелы'
+      : 'Охотиться · возьмите лук в руки',
+    disabled: !equipped || !game.inventory.arrows,
+  };
+}
+
+function shootBow(game, animal) {
+  const { player, inventory, elapsed } = game;
+  const bow = items.huntingBow.ranged;
+  if (
+    game.phase !== 'playing' ||
+    game.equipment.weapon !== 'huntingBow' ||
+    game.vehicle ||
+    game.sleep ||
+    player.climb ||
+    player.swing > 0 ||
+    player.stamina < bow.cost
+  )
+    return;
+  if (!inventory.arrows) {
+    report(game, 'Нет стрел.');
+    return;
+  }
+  const canHit = (target) =>
+    distance(player, target) <= bow.range && visible(player, target, 0, game.blocked);
+  const target = animal
+    ? game.wildlife.includes(animal) && !animal.returnAt && canHit(animal)
+      ? animal
+      : null
+    : game.zombies
+        .filter((enemy) => enemy.health && canHit(enemy))
+        .sort((a, b) => distance(player, a) - distance(player, b))[0];
+  if (!target) {
+    report(game, 'Цель слишком далеко или за препятствием.');
+    return;
+  }
+  player.stamina -= bow.cost;
+  player.swing = 0.55;
+  inventory.arrows--;
+  turnActor(player, target.x - player.x, target.y - player.y);
+  game.shot = {
+    from: { x: player.x, y: player.y },
+    to: { x: target.x, y: target.y },
+    until: elapsed + 0.18,
+  };
+  soundAt(game, target, 4, 1.2, 'bow');
+  if (animal) {
+    target.returnAt = elapsed + 105;
+    leavePickup(game, 'rawMeat', target);
+    report(game, 'Кролик добыт. Мясо осталось на земле.', 'good');
+  } else {
+    target.health = Math.max(0, target.health - bow.power * woundEffects(player).hitPower);
+    target.recoil = 0.38;
+    target.alerted = true;
+    if (!target.health) report(game, 'Заражённый повержен.', 'good');
+  }
+}
+
+function advanceWildlife(game, delta) {
+  const { player, elapsed } = game;
+  for (const rabbit of game.wildlife) {
+    if (rabbit.returnAt > elapsed) continue;
+    if (rabbit.returnAt) {
+      const [x, y] = rabbitSpots[rabbit.index];
+      if (distance(player, { x, y }) < 7 || game.blocked(x, y, 0.1)) continue;
+      Object.assign(rabbit, { x, y, returnAt: 0 });
+    }
+    const reach = distance(player, rabbit);
+    if (reach < 0.12 || reach > (game.crouching ? 1.6 : 4.2)) continue;
+    const speed = (2.9 * delta) / reach;
+    move(
+      rabbit,
+      (rabbit.x - player.x) * speed,
+      (rabbit.y - player.y) * speed,
+      (x, y) => !outdoor({ x, y }) || game.blocked(x, y, 0.1),
+    );
+  }
+}
+
 export function gameMinute(game) {
   return startMinute + Math.floor(game.elapsed * 1.12 + game.sleepMinutes);
 }
@@ -201,10 +397,11 @@ export function nearby(game) {
     ),
   );
   reachable.push(
-    ...furnitureNear(player).filter(
+    ...game.campfires.filter((fire) => canApproach(player, fire, blocked)),
+    ...roomFurniture(game, player).filter(
       (prop) =>
         prop.kind === 'bed' &&
-        !game.brokenFurniture.has(prop) &&
+        !braceDoor(game, originalFurniture(prop)) &&
         canApproach(player, prop, blocked),
     ),
   );
@@ -220,15 +417,19 @@ const bedSleep = { id: 'bed-sleep', label: 'Спать' };
 const bedWake = { id: 'bed-wake', label: 'Проснуться' };
 
 export function furnitureCommands(game, prop) {
-  if (game.brokenFurniture.has(prop)) return [];
+  const original = originalFurniture(prop);
+  if (game.brokenFurniture.has(original)) return [];
   if (game.sleep) return game.sleep.bed === prop ? [bedWake] : [];
+  const brace = braceDoor(game, original);
+  const transfer = { id: 'furniture-move', label: brace ? 'Отодвинуть мебель' : 'Передвинуть' };
+  if (brace) return [transfer];
   const tool = game.inventory.axe || game.inventory.crowbar;
   const dismantle = {
     id: 'furniture-break',
     label: tool ? 'Разобрать на доски' : 'Разобрать · нужен топор или лом',
     disabled: !tool,
   };
-  return prop.kind === 'bed' ? [bedSleep, dismantle] : [dismantle];
+  return prop.kind === 'bed' ? [bedSleep, transfer, dismantle] : [transfer, dismantle];
 }
 
 export function treeCommand(game, tree) {
@@ -269,6 +470,7 @@ export function quickCommand(game, target, key = 'E') {
   }
   if (target?.kind === 'door') {
     const { mode, locked } = doorState(game, target);
+    if (game.doorBraces.has(target)) return { label: 'Дверь подпёрта мебелью' };
     if (barricadeHits(game, target)) return { label: 'Дверь заколочена' };
     if (mode === 'broken') return { label: 'Дверь выбита' };
     if (mode === 'open') return { id: 'door-close', label: 'Закрыть дверь' };
@@ -276,6 +478,10 @@ export function quickCommand(game, target, key = 'E') {
   }
   if (target?.kind === 'tree') return treeCommand(game, target);
   if (target?.kind === 'bed') return game.sleep ? bedWake : bedSleep;
+  if (target?.kind === 'campfire') {
+    if (!fireLit(target, game.elapsed)) return fireCommands(game, target)[0];
+    return { label: target.job ? 'На костре готовится еда или вода' : 'Костёр · действия по ПКМ' };
+  }
   if (target?.kind === 'car') {
     if (game.vehicle === target) {
       if (!target.durability) return { label: 'Двигатель сломан' };
@@ -310,6 +516,14 @@ export function interact(game, target = nearby(game), action) {
     if (target === game.sleep.bed && action === 'bed-wake') wake(game, 'Вы проснулись.');
     return;
   }
+  if (target?.kind === 'rabbit') {
+    if (action === 'hunt') shootBow(game, target);
+    return;
+  }
+  if (target?.kind === 'ground' || target?.kind === 'river') {
+    interactGround(game, target, action);
+    return;
+  }
   if (target?.kind === 'car') {
     if (game.vehicle === target || canUseCar(game.player, target, game.blocked))
       interactCar(game, target, action);
@@ -337,6 +551,11 @@ export function interact(game, target = nearby(game), action) {
     interactFurniture(game, target, action);
     return;
   }
+  if (target.kind === 'campfire') {
+    if (game.campfires.includes(target)) interactFire(game, target, action);
+    return;
+  }
+  if (!target.items && target.kind !== 'pickup') return;
   if (target.kind === 'pickup') {
     if (bagUsed(game) >= bagCapacity(game)) {
       report(game, 'Рюкзак заполнен.');
@@ -522,6 +741,11 @@ function advanceSleep(game, delta, previousHealth) {
 function interactFurniture(game, prop, action) {
   if (!furnitureCommands(game, prop).some((command) => command.id === action && !command.disabled))
     return;
+  if (action === 'furniture-move') {
+    game.movingFurniture = originalFurniture(prop);
+    report(game, 'Мебель выбрана. Укажите место на полу или закрытую дверь.');
+    return;
+  }
   if (action === 'bed-sleep') {
     if (sleepThreat(game)) {
       report(game, 'Заражённые слишком близко. Спать опасно.', 'danger');
@@ -536,7 +760,10 @@ function interactFurniture(game, prop, action) {
   }
   if (game.inventory.crowbar) soundAt(game, prop, 6, 1.5, 'wood');
   else if (!startAxeSwing(game, prop)) return;
-  game.brokenFurniture.add(prop);
+  const original = originalFurniture(prop);
+  game.movedFurniture.delete(original);
+  game.brokenFurniture.add(original);
+  if (game.movingFurniture === original) game.movingFurniture = null;
   game.flow = null;
   const count = furnitureBoards[prop.kind];
   const carried = Math.min(count, Math.max(0, bagCapacity(game) - bagUsed(game)));
@@ -547,6 +774,27 @@ function interactFurniture(game, prop, action) {
     `Мебель разобрана. Доски ×${count}.${carried < count ? ' Часть досок осталась на полу.' : ''}`,
     'good',
   );
+}
+
+export function placeFurniture(game, point, target) {
+  const prop = game.movingFurniture;
+  if (game.phase !== 'playing' || !prop || game.vehicle || game.player.climb || game.sleep) return;
+  const door = target?.kind === 'door' ? target : null;
+  const destination = door ? bracePosition(door, prop) : point;
+  const error = furnitureMoveError(game, prop, destination, door);
+  if (error) {
+    report(game, error);
+    return;
+  }
+  const previous = braceDoor(game, prop);
+  if (previous) game.doorBraces.delete(previous);
+  game.movedFurniture.set(prop, { ...prop, ...destination, origin: prop });
+  if (door) game.doorBraces.set(door, { prop, hits: furnitureBoards[prop.kind] * 3 });
+  game.movingFurniture = null;
+  game.order = null;
+  game.flow = null;
+  soundAt(game, destination, 5, 1.5, 'wood');
+  report(game, door ? 'Дверь подпёрта мебелью.' : 'Мебель передвинута.', 'good');
 }
 
 function chopTree(game, tree) {
@@ -626,6 +874,10 @@ function doorwayClear(game, door) {
 
 function interactDoor(game, door, action = 'door-open') {
   const state = doorState(game, door);
+  if (game.doorBraces.has(door)) {
+    report(game, 'Дверь подпёрта. Отодвиньте мебель изнутри.');
+    return;
+  }
   if (action === 'door-chop' || action === 'door-pry') {
     if (!doorCommands(game, door).some((command) => command.id === action && !command.disabled))
       return;
@@ -723,7 +975,7 @@ function interactCar(game, car, action = 'car-open') {
       }
       car.running = true;
       car.nextNoise = game.elapsed + 1;
-      soundAt(game, car, 12, 2.5);
+      soundAt(game, car, 12, 2.5, 'engine');
       report(
         game,
         'Двигатель завёлся. W или ↑ — газ, S или ↓ — тормоз и задний ход, A/D или ←/→ — руль.',
@@ -792,10 +1044,26 @@ export function travel(game, destination, { sprint = false, target = null, actio
     return;
   }
   game.order = null;
-  const route =
-    isOpening(target) || target?.kind === 'car'
-      ? approachRoute(game, target)
-      : routeTo(game.player, destination, Boolean(target), game.blocked);
+  if (target?.kind === 'rabbit') {
+    interact(game, target, action);
+    return;
+  }
+  let route = null;
+  if (target?.kind === 'river') {
+    const stands = waterStands(target, game.blocked).sort(
+      (a, b) => distance(game.player, a) - distance(game.player, b),
+    );
+    for (const stand of stands) {
+      if (distance(game.player, stand) <= 0.65) {
+        route = [];
+        break;
+      }
+      route = routeTo(game.player, stand, false, game.blocked);
+      if (route && distance(route.at(-1) ?? game.player, stand) < 0.08) break;
+      route = null;
+    }
+  } else if (isOpening(target) || target?.kind === 'car') route = approachRoute(game, target);
+  else route = routeTo(game.player, destination, Boolean(target), game.blocked);
   if (!route) {
     report(game, 'Сюда не пройти.');
     return;
@@ -810,8 +1078,8 @@ export function travel(game, destination, { sprint = false, target = null, actio
 export function useItem(game, key) {
   if (game.phase !== 'playing' || !game.inventory[key] || game.player.climb || game.sleep) return;
   const { player, equipment, inventory } = game;
-  const { label, effects, gear, medical, slot, capacity, melee } = items[key];
-  if (melee) {
+  const { label, effects, gear, medical, slot, capacity, melee, ranged } = items[key];
+  if (melee || ranged) {
     if (game.vehicle) return;
     equipment.weapon = equipment.weapon === key ? null : key;
     report(game, equipment.weapon ? `В руках · ${label}.` : 'Оружие убрано.');
@@ -870,6 +1138,7 @@ export function useItem(game, key) {
     return;
   }
   inventory[key]--;
+  if (key === 'water') inventory.bottle++;
   for (const [stat, amount] of restore) player[stat] = limit(player[stat] + amount);
   if (medical && player.bleeding) {
     player.bleeding = 0;
@@ -905,12 +1174,11 @@ export function applyTreatment(game, wound, key) {
   }
 }
 
-function leavePickup(game, key) {
-  const { player } = game;
-  const x = player.x + 0.34;
-  const y = player.y - 0.12;
+function leavePickup(game, key, position = game.player) {
+  const x = position.x + 0.34;
+  const y = position.y - 0.12;
   const blocked = game.blocked(x, y);
-  const dropped = pickup(key, blocked ? player.x : x, blocked ? player.y : y);
+  const dropped = pickup(key, blocked ? position.x : x, blocked ? position.y : y);
   game.pickups.add(dropped);
   return dropped;
 }
@@ -948,6 +1216,10 @@ function move(actor, dx, dy, blocked) {
 
 export function swing(game) {
   const { player } = game;
+  if (items[game.equipment.weapon]?.ranged) {
+    shootBow(game);
+    return;
+  }
   const {
     cost = 14,
     power = 1,
@@ -965,7 +1237,7 @@ export function swing(game) {
     return;
   player.stamina -= cost;
   player.swing = 0.42;
-  soundAt(game, player, loudness, 1.25);
+  soundAt(game, player, loudness, 1.25, 'swing');
   const hitPower = woundEffects(player).hitPower * power;
   let closest = Infinity;
   for (const zombie of game.zombies) {
@@ -1045,12 +1317,17 @@ function chooseBreach(game, zombie, goal) {
     const reach = distance(zombie, stand);
     if (reach > 2.5 || distance(goal, far) > 6 || openingSide(goal, opening) === side) continue;
     if (opening === game.player.climb?.window || !visible(zombie, stand, 0, game.blocked)) continue;
-    if (!visible(far, goal, 0, game.blocked)) continue;
+    const brace = game.doorBraces.get(opening);
+    const obstacle = brace
+      ? (x, y, radius) => game.blocked(x, y, radius, undefined, brace.prop)
+      : game.blocked;
+    if (!visible(far, goal, 0, obstacle)) continue;
     const state = opening.kind === 'door' ? doorState(game, opening) : windowState(game, opening);
     const score =
       reach +
       distance(far, goal) * 0.45 +
       barricadeHits(game, opening) * 0.25 +
+      (brace?.hits ?? 0) * 0.25 +
       (state.mode === 'closed' ? 0.8 : 0);
     if (!best || score < best.score) best = { opening, stand, far, score, state };
   }
@@ -1060,6 +1337,24 @@ function chooseBreach(game, zombie, goal) {
 function breachOpening(game, opening, state) {
   soundAt(game, opening, 8.5, 1.4, 'wood', true);
   const local = distance(game.player, opening) < 12;
+  const brace = game.doorBraces.get(opening);
+  if (brace) {
+    brace.hits--;
+    if (!brace.hits) {
+      game.doorBraces.delete(opening);
+      game.movedFurniture.delete(brace.prop);
+      game.brokenFurniture.add(brace.prop);
+      game.flow = null;
+      if (game.movingFurniture === brace.prop) game.movingFurniture = null;
+    }
+    if (local)
+      report(
+        game,
+        brace.hits ? 'Заражённые давят на подпёртую дверь.' : 'Мебель за дверью сломалась.',
+        'danger',
+      );
+    return;
+  }
   const hits = barricadeHits(game, opening);
   if (hits) {
     const remaining = weakenBarricade(game, opening, 1);
@@ -1249,6 +1544,11 @@ export function tick(game, delta, input) {
   const { runPace, walkPace } = woundEffects(player);
   const pace = running ? 4.25 * runPace : (crouching ? 1.5 : 2.65) * walkPace;
   game.elapsed += delta;
+  for (const fire of game.campfires) {
+    if (!fire.job) continue;
+    if (fire.job.readyAt <= Math.min(game.elapsed, fire.until)) finishFireJob(game, fire, true);
+    else if (!fireLit(fire, game.elapsed)) finishFireJob(game, fire, false);
+  }
   player.moving = false;
   player.hit = Math.max(0, player.hit - delta);
   player.swing = Math.max(0, player.swing - delta);
@@ -1280,6 +1580,7 @@ export function tick(game, delta, input) {
     advanceOrder(game, pace * delta);
   }
   game.crouching = crouching && !player.climb && !game.vehicle && !game.sleep;
+  advanceWildlife(game, delta);
   if (!player.climb) {
     player.stamina = limit(player.stamina + delta * (running ? -23 : inMotion ? 8 : 14));
   }
@@ -1314,7 +1615,7 @@ export function tick(game, delta, input) {
   for (const car of game.vehicles) {
     if (!car.running || car.nextNoise > game.elapsed || distance(player, car) > 24) continue;
     car.nextNoise = game.elapsed + 0.95;
-    soundAt(game, car, car.moving ? 12 : 9.5, 1.25);
+    soundAt(game, car, car.moving ? 12 : 9.5, 1.25, 'engine');
   }
   for (const [window, pane] of game.windows) {
     if (!pane.rattleAt || pane.rattleAt > game.elapsed) continue;

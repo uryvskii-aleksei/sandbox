@@ -97,6 +97,27 @@ export const supplies = [
   { x: 20.65, y: 22.3, kind: 'crate', name: 'Ящик в комнате охраны', items: { bat: 1 } },
   { x: 34.2, y: 7.05, kind: 'toolbox', name: 'Инструменты АЗС', items: { crowbar: 1, nails: 2 } },
   ...regionalSupplies,
+  {
+    x: 13.7,
+    y: 13.2,
+    kind: 'toolbox',
+    name: 'Походный набор',
+    items: { lighter: 1, bottle: 1, boards: 1 },
+  },
+  {
+    x: 24.9,
+    y: 13.35,
+    kind: 'crate',
+    name: 'Ящик егеря',
+    items: { huntingBow: 1, arrows: 5 },
+  },
+  {
+    x: 35.25,
+    y: 28.35,
+    kind: 'toolbox',
+    name: 'Снаряжение лесника',
+    items: { machete: 1, arrows: 3 },
+  },
 ];
 
 export const looseItems = [

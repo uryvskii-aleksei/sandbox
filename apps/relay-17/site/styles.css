@@ -636,6 +636,26 @@ dialog::backdrop {
   flex-wrap: wrap;
   gap: 0.55rem;
 }
+.audio-settings {
+  margin: 0 0 1.1rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--dim-line);
+}
+.audio-settings legend {
+  padding: 0 0.35rem;
+  color: var(--muted);
+}
+.audio-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 2rem;
+}
+.audio-settings input {
+  width: 60%;
+  accent-color: var(--accent);
+}
 .secondary {
   min-height: 2.55rem;
   padding: 0.5rem 0.9rem;
@@ -934,6 +954,10 @@ button.map:hover {
 
 #scene.object-under-pointer {
   cursor: pointer;
+}
+
+#scene.placing-furniture {
+  cursor: crosshair;
 }
 
 .atlas-legend .atlas-touch-hint,

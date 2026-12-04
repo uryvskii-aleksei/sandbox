@@ -5,9 +5,11 @@ import {
   dropItem,
   furnitureCommands,
   gameMinute,
+  huntCommand,
   interact,
   items,
   nearby,
+  placeFurniture,
   quickCommand,
   quickInteract,
   report,
@@ -28,6 +30,7 @@ import { doorCommands, isOpening } from './openings.mjs';
 import { createHealthCard } from './health-card.mjs';
 import { isFurniture, size } from './world.mjs';
 import { windowCommands } from './windows.mjs';
+import { fireCommands, groundCommands, rainAt } from './camp.mjs';
 
 const byId = (id) => document.getElementById(id);
 const scene = byId('scene');
@@ -145,7 +148,9 @@ function syncHud() {
   setText(byId('day'), `День ${String(Math.floor(minute / 1440) + 1).padStart(2, '0')}`);
   byId('clock').dateTime = timeText(minute);
   setText(byId('clock'), timeText(minute));
-  setText(byId('day-period'), daylightAt(minute).period);
+  const { period } = daylightAt(minute);
+  setText(byId('day-period'), rainAt(minute) ? `${period} · Дождь` : period);
+  scene.classList.toggle('placing-furniture', Boolean(game.movingFurniture));
   for (const { key, meter, value } of meters) {
     const current = Math.round(player[key]);
     if (meter.value !== current) meter.value = current;
@@ -182,6 +187,7 @@ function syncHud() {
       car: 'машиной',
       tree: 'деревом',
       bed: 'кроватью',
+      campfire: 'костром',
     }[target.kind];
     const condition = target.kind === 'car' ? ` Прочность кузова ${target.durability}%.` : '';
     const secondary = alternate ? ` F — ${alternate.label}.` : '';
@@ -204,7 +210,7 @@ function syncHud() {
     byId('touch-search'),
     game.sleep
       ? 'Проснуться'
-      : isOpening(target) || isFurniture(target) || target?.kind === 'tree'
+      : isOpening(target) || isFurniture(target) || ['tree', 'campfire'].includes(target?.kind)
         ? target.name
         : target?.kind === 'car'
           ? 'Машина'
@@ -293,6 +299,7 @@ function showPanel(kind) {
     setText(byId('result-cause'), deathCauses[game.deathCause] ?? 'Неизвестна');
   }
   byId('control-list').hidden = kind !== 'help';
+  byId('audio-settings').hidden = kind !== 'pause' && kind !== 'resume';
   byId('restart').hidden = kind !== 'pause';
   byId('overlay-account').hidden = kind === 'help';
   dialog.showModal();
@@ -365,16 +372,21 @@ function showMapMenu(origin, clientX, clientY, position, target) {
   const onMap =
     position.x >= 0 && position.x < size.width && position.y >= 0 && position.y < size.height;
   const [walk, run, search, hit] = mapActions;
+  const placing = !overAtlas && game.movingFurniture && !game.vehicle && !game.sleep;
   walk.disabled = !onMap || Boolean(game.vehicle || game.sleep);
   run.disabled = walk.disabled;
-  walk.hidden = Boolean(game.vehicle || game.sleep);
+  walk.hidden = Boolean(game.vehicle || game.sleep || placing);
   run.hidden = walk.hidden;
   const treeAction = target?.kind === 'tree' ? treeCommand(game, target) : null;
   const propCommands = isFurniture(target)
     ? furnitureCommands(game, target)
     : treeAction
       ? [treeAction]
-      : [];
+      : target?.kind === 'campfire'
+        ? fireCommands(game, target)
+        : target?.kind === 'rabbit'
+          ? [huntCommand(game)]
+          : [];
   const commands =
     target?.kind === 'door'
       ? doorCommands(game, target)
@@ -388,9 +400,21 @@ function showMapMenu(origin, clientX, clientY, position, target) {
                 { id: 'inspect-ground', label: 'Осмотреть предмет' },
               ]
             : propCommands;
-  search.hidden = !target || target.kind === 'tree' || commands.length > 0;
-  setMenuCommands(commands);
-  hit.hidden = overAtlas || Boolean(game.vehicle || game.sleep);
+  search.hidden = !target || Boolean(placing) || commands.length > 0;
+  if (placing) {
+    setMenuCommands([
+      {
+        id: 'place-furniture',
+        label: target?.kind === 'door' ? 'Подпереть дверь' : 'Поставить мебель',
+      },
+      { id: 'cancel-furniture', label: 'Отменить перенос' },
+    ]);
+  } else {
+    setMenuCommands(
+      !overAtlas && !target ? groundCommands(game, position, gameMinute(game)) : commands,
+    );
+  }
+  hit.hidden = overAtlas || Boolean(game.vehicle || game.sleep || placing);
   setText(byId('map-menu-title'), target?.name || 'Место на карте');
   placeMenu(overAtlas ? atlas : document.body, clientX, clientY);
 }
@@ -567,6 +591,10 @@ function installMapControls(view) {
       return;
     }
     scene.focus({ preventScroll: true });
+    if (game.movingFurniture) {
+      pressAction((state) => placeFurniture(state, position, target));
+      return;
+    }
     pressAction((state) => travel(state, target || position, { target, sprint: event.detail > 1 }));
   });
 
@@ -610,7 +638,15 @@ function installMapControls(view) {
     closeMapMenu();
     if (atlas.open) atlas.close();
     scene.focus({ preventScroll: true });
-    if (action === 'hit') pressAction(swing);
+    if (action === 'place-furniture')
+      pressAction((state) => placeFurniture(state, position, target));
+    else if (action === 'cancel-furniture') {
+      game.movingFurniture = null;
+      syncHud();
+    } else if (['collect-river', 'collect-rain', 'fire-build'].includes(action)) {
+      const spot = { ...position, kind: action === 'collect-river' ? 'river' : 'ground' };
+      pressAction((state) => travel(state, spot, { action, target: spot }));
+    } else if (action === 'hit') pressAction(swing);
     else if (action === 'inspect-ground') {
       report(game, itemDescription(target.key));
       syncHud();
@@ -703,6 +739,12 @@ function setup(view) {
   healthButton.addEventListener('click', openHealth);
   document.addEventListener('pointerup', audio.unlock);
   document.addEventListener('keydown', audio.unlock);
+  for (const slider of document.querySelectorAll('[data-audio-level]')) {
+    const key = slider.dataset.audioLevel;
+    slider.value = audio.levels[key];
+    slider.addEventListener('input', () => audio.setLevel(key, slider.valueAsNumber));
+  }
+  window.addEventListener('pagehide', audio.stop);
   startButton.addEventListener('click', start);
   byId('help').addEventListener('click', () => showPanel('help'));
   byId('pause').addEventListener('click', () => showPanel('pause'));
@@ -737,7 +779,8 @@ function setup(view) {
       isOpening(target) ||
       isFurniture(target) ||
       target?.kind === 'car' ||
-      target?.kind === 'tree'
+      target?.kind === 'tree' ||
+      target?.kind === 'campfire'
     ) {
       const { left, top } = event.currentTarget.getBoundingClientRect();
       showMapMenu(scene, left, top, target, target);
@@ -835,7 +878,10 @@ function setup(view) {
       keys.add(code);
     } else if (event.key === 'Escape' && !event.repeat) {
       event.preventDefault();
-      showPanel('pause');
+      if (game.movingFurniture) {
+        game.movingFurniture = null;
+        syncHud();
+      } else showPanel('pause');
     } else if (!event.repeat && (quickKeys[code] || itemKeys[code] || code === 'Space')) {
       if (code === 'Space' && event.target.closest('button')) return;
       event.preventDefault();
@@ -852,6 +898,7 @@ function setup(view) {
   document.addEventListener('visibilitychange', () => {
     clearInput();
     lastFrame = 0;
+    if (document.hidden) audio.stop();
   });
   new ResizeObserver(() => {
     view.resize();
@@ -861,7 +908,7 @@ function setup(view) {
   function frame(now) {
     const delta = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0;
     lastFrame = now;
-    if (
+    const playing =
       accounts.active &&
       !dialog.open &&
       !atlas.open &&
@@ -869,8 +916,8 @@ function setup(view) {
       !healthCard.open &&
       !mapSelection &&
       !document.hidden &&
-      game.phase === 'playing'
-    ) {
+      game.phase === 'playing';
+    if (playing) {
       tick(game, delta, movement());
       accounts.changed();
       painted = false;
@@ -883,7 +930,8 @@ function setup(view) {
         lastHud = now;
       }
     }
-    audio.play(game.sounds);
+    if (playing && game.phase === 'playing') audio.play(game, gameMinute(game));
+    else audio.stop();
     if (!painted) {
       view.render(game, delta);
       painted = true;

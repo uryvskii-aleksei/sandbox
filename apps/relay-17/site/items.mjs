@@ -11,6 +11,33 @@ export const items = {
     effects: { food: 36 },
     description: 'Восстанавливают 36 единиц сытости.',
   },
+  bottle: {
+    label: 'Пустая бутылка',
+    color: '#809f9a',
+    description: 'Наполните её у реки или соберите дождевую воду под открытым небом.',
+  },
+  untreatedWater: {
+    label: 'Некипячёная вода',
+    color: '#7d9779',
+    description: 'Её можно вскипятить на костре.',
+  },
+  rawMeat: {
+    label: 'Сырое мясо',
+    color: '#b17969',
+    description: 'Пожарьте мясо на костре.',
+  },
+  cookedMeat: {
+    label: 'Жареное мясо',
+    color: '#b48759',
+    action: 'Съесть жареное мясо',
+    effects: { food: 49 },
+    description: 'Восстанавливает 49 единиц сытости.',
+  },
+  lighter: {
+    label: 'Зажигалка',
+    color: '#ba7056',
+    description: 'Разжигает костёр на открытом воздухе. Для топлива нужны доски или бревно.',
+  },
   med: {
     label: 'Бинт',
     action: 'Использовать бинт',
@@ -66,6 +93,23 @@ export const items = {
     melee: { power: 2.2, range: 1.7, cost: 18, noise: 8 },
     description: 'Наносит больше урона, чем обычная бита.',
   },
+  machete: {
+    label: 'Мачете',
+    color: '#9fa38d',
+    melee: { power: 2.1, range: 1.55, cost: 18, noise: 7 },
+    description: 'Оружие ближнего боя.',
+  },
+  huntingBow: {
+    label: 'Охотничий лук',
+    color: '#b58a57',
+    ranged: { range: 6.5, cost: 10, power: 2.4 },
+    description: 'Тратит стрелу за выстрел. Пробел стреляет по ближайшему видимому зомби.',
+  },
+  arrows: {
+    label: 'Стрелы',
+    color: '#a59a6d',
+    description: 'Боеприпасы для охотничьего лука.',
+  },
   saw: { label: 'Пила', color: '#a5a28b', description: 'Превращает бревно в три доски.' },
   log: {
     label: 'Бревно',
@@ -104,6 +148,7 @@ export const recipes = {
     count: 1,
   },
   log: { label: 'Распилить бревно', tool: 'saw', result: 'boards', count: 3 },
+  boards: { label: 'Сделать стрелы', tool: 'saw', result: 'arrows', count: 2 },
 };
 
 export function bagUsed(game) {
@@ -123,7 +168,8 @@ export function itemDescription(key) {
 }
 
 export function itemAction(game, key) {
-  if (items[key]?.melee) return game.equipment.weapon === key ? 'Убрать из рук' : 'Взять в руки';
+  if (items[key]?.melee || items[key]?.ranged)
+    return game.equipment.weapon === key ? 'Убрать из рук' : 'Взять в руки';
   if (items[key]?.slot) return items[key].slot === 'pack' ? 'Сменить рюкзак' : 'Надеть';
 
   if (key === 'flashlight')
@@ -151,7 +197,7 @@ export function itemCommands(game, key) {
     commands.push({
       id: 'item-use',
       label: action,
-      disabled: Boolean(game.vehicle && items[key].melee),
+      disabled: Boolean(game.vehicle && (items[key].melee || items[key].ranged)),
     });
   if (recipes[key]) {
     const reason = craftBlock(game, key);

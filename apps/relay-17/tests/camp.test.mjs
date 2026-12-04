@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { groundCommands, rainAt, waterStands } from '../site/camp.mjs';
+import { captureGame, restoreGame } from '../site/save-game.mjs';
+import {
+  createGame,
+  gameMinute,
+  interact,
+  swing,
+  tick,
+  travel,
+  useItem,
+} from '../site/simulation.mjs';
+
+const idle = { x: 0, y: 0 };
+const roundtrip = (game) => restoreGame(JSON.parse(JSON.stringify(captureGame(game))));
+function play() {
+  const game = createGame({ random: () => 0.4 });
+  game.phase = 'playing';
+  game.zombies = [];
+  return game;
+}
+
+function advance(game, seconds) {
+  for (let frame = 0; frame < Math.ceil(seconds / 0.05); frame++) tick(game, 0.05, idle);
+}
+
+test('охота расходует стрелу, а добыча сохраняется и жарится на костре', () => {
+  let game = play();
+  const rabbit = game.wildlife[0];
+  Object.assign(game.player, { x: rabbit.x + 0.8, y: rabbit.y });
+  Object.assign(game.inventory, { huntingBow: 1, arrows: 2, lighter: 1, boards: 1 });
+  useItem(game, 'huntingBow');
+  interact(game, rabbit, 'hunt');
+  assert.equal(game.inventory.arrows, 1);
+  assert.ok(rabbit.returnAt > game.elapsed);
+  interact(game, rabbit, 'hunt');
+  assert.equal([...game.pickups].filter((item) => item.key === 'rawMeat').length, 1);
+  game = roundtrip(game);
+  assert.equal(game.equipment.weapon, 'huntingBow');
+  assert.ok(game.wildlife[0].returnAt > game.elapsed);
+  const meat = [...game.pickups].find((item) => item.key === 'rawMeat');
+  interact(game, meat);
+  assert.equal(game.inventory.rawMeat, 1);
+  interact(game, { ...game.player, x: game.player.x + 0.65, kind: 'ground' }, 'fire-build');
+  const [fire] = game.campfires;
+  assert.ok(fire);
+  interact(game, fire, 'rawMeat');
+  assert.equal(game.inventory.rawMeat, 0);
+  advance(game, 2);
+  game = roundtrip(game);
+  advance(game, 4.1);
+  const meal = [...game.pickups].find((item) => item.key === 'cookedMeat');
+  assert.ok(meal);
+  interact(game, meal);
+  useItem(game, 'cookedMeat');
+  assert.equal(game.inventory.cookedMeat, 0);
+  assert.equal(game.player.food, 100);
+});
+
+test('бутылку заполняют у берега или под дождём, кипятят и используют повторно', () => {
+  const game = play();
+  const river = { x: 19.5, y: 37.5, kind: 'river' };
+  const [shore] = waterStands(river, game.blocked);
+  Object.assign(game.player, shore);
+  assert.equal(groundCommands(game, river, gameMinute(game))[0].disabled, true);
+  game.inventory.bottle = 1;
+  travel(game, river, { target: river, action: 'collect-river' });
+  assert.equal(game.inventory.bottle, 0);
+  assert.equal(game.inventory.untreatedWater, 1);
+
+  game.elapsed = 30;
+  const ground = { x: 14.85, y: 14.5, kind: 'ground' };
+  Object.assign(game.player, { x: 14.2, y: 14.5, water: 30 });
+  assert.equal(rainAt(gameMinute(game)), true);
+  Object.assign(game.inventory, { lighter: 1, boards: 1, water: 0 });
+  interact(game, ground, 'fire-build');
+  const [fire] = game.campfires;
+  interact(game, fire, 'untreatedWater');
+  advance(game, 6.1);
+  const drink = [...game.pickups].find((item) => item.key === 'water');
+  assert.ok(drink);
+  interact(game, drink);
+  useItem(game, 'water');
+  assert.equal(game.inventory.bottle, 1);
+  assert.equal(game.inventory.untreatedWater, 0);
+  interact(game, ground, 'collect-rain');
+  assert.equal(game.inventory.bottle, 0);
+  assert.equal(game.inventory.untreatedWater, 1);
+});
+
+test('дождевую воду нельзя собрать в помещении, а лук не стреляет сквозь стены', () => {
+  const game = play();
+  game.elapsed = 30;
+  game.inventory.bottle = 1;
+  const indoor = { x: 8.5, y: 6.85, kind: 'ground' };
+  Object.assign(game.player, indoor);
+  interact(game, indoor, 'collect-rain');
+  assert.equal(game.inventory.bottle, 1);
+
+  const [zombie] = createGame().zombies;
+  Object.assign(zombie, { x: 8.5, y: 3.5 });
+  game.zombies = [zombie];
+  Object.assign(game.inventory, { huntingBow: 1, arrows: 1 });
+  useItem(game, 'huntingBow');
+  swing(game);
+  assert.equal(game.inventory.arrows, 1);
+  assert.equal(zombie.health, 2);
+  Object.assign(zombie, { x: 8.5, y: 5.5 });
+  swing(game);
+  assert.equal(game.inventory.arrows, 0);
+  assert.equal(zombie.health, 0);
+});

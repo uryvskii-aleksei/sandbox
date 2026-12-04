@@ -2,7 +2,6 @@ import {
   cutsToFell,
   districts,
   doors,
-  furnitureNear,
   isDoorTile,
   landmarks,
   noise,
@@ -24,6 +23,8 @@ import { items } from './items.mjs';
 import { carHeading, carPoint } from './vehicles.mjs';
 import { woundEffects } from './wounds.mjs';
 import { roadsideStops } from './region.mjs';
+import { fireLit, outdoor, rainAt } from './camp.mjs';
+import { originalFurniture, roomFurniture } from './furniture.mjs';
 
 const tileX = 32;
 const tileY = 17;
@@ -741,10 +742,50 @@ function paintProp(ctx, prop, game) {
   }
   const p = (dx, dy, z) => point(x + dx, y + dy, z);
   const [px, py] = p(0, 0);
+  if (game.movingFurniture && originalFurniture(prop) === game.movingFurniture)
+    oval(ctx, px, py + 2, 32, 9, '#d6bb7075');
   const block = (w, h, bottom, height, color, dx = 0, dy = 0) =>
     box(ctx, x - w / 2 + dx, y - h / 2 + dy, w, h, bottom, height, color);
   oval(ctx, px + 5, py + 4, kind === 'pickup' ? 10 : 23, kind === 'pickup' ? 3 : 7, '#1b211b67');
   switch (kind) {
+    case 'campfire': {
+      oval(ctx, px, py + 1, 13, 5, '#302b26');
+      for (let index = 0; index < 7; index++) {
+        const angle = index * ((Math.PI * 2) / 7);
+        const stone = p(Math.cos(angle) * 0.29, Math.sin(angle) * 0.29, 1.1);
+        oval(ctx, ...stone, 3, 2, index % 2 ? '#8c897b' : '#68675b');
+      }
+      line(ctx, p(-0.2, 0.05, 2), p(0.16, -0.04, 3), '#79634b', 3);
+      line(ctx, p(0.05, 0.2, 2), p(-0.03, -0.16, 4), '#624736', 3);
+      if (!fireLit(prop, game.elapsed)) break;
+      const flicker = Math.sin(game.elapsed * 12) * 2;
+      polygon(
+        ctx,
+        [
+          p(0.11, 0.08, 3),
+          p(-0.17, 0, 5),
+          p(-0.14, 0, 11),
+          p(-0.04, 0, 8),
+          p(0.06, 0, 17 + flicker),
+          p(0.17, 0, 10),
+        ],
+        '#da783e',
+      );
+      polygon(
+        ctx,
+        [p(0.03, 0.05, 4), p(-0.07, 0, 8), p(0.08, 0, 13 + flicker), p(0.13, 0, 6)],
+        '#f6c473',
+      );
+      break;
+    }
+    case 'rabbit':
+      oval(ctx, px - 1, py - 3, 6, 3.7, '#ab9b7c');
+      oval(ctx, px + 4, py - 5, 3.3, 3, '#bfad8e');
+      oval(ctx, px - 6, py - 4, 2.2, 2, '#d1c6ae');
+      line(ctx, [px + 3, py - 7], [px + 1, py - 13], '#a8987d', 2);
+      line(ctx, [px + 4, py - 7], [px + 5, py - 12], '#c5b399', 1.5);
+      oval(ctx, px + 5, py - 5.6, 0.7, 0.7, '#2b2821');
+      break;
     case 'pickup': {
       const colors = {
         flashlight: '#8e9470',
@@ -1013,6 +1054,19 @@ function spriteShape(ctx, vertices, color, outline = actorOutline) {
 }
 
 function paintWeapon(ctx, key, grip, tip) {
+  if (key === 'huntingBow') {
+    const middle = [(grip[0] + tip[0]) / 2 - 3, (grip[1] + tip[1]) / 2 - 2];
+    const end = [grip[0] * 2 - tip[0], grip[1] * 2 - tip[1]];
+    line(ctx, end, tip, '#cfc4a8', 0.65);
+    line(ctx, end, middle, '#9e805b', 2);
+    line(ctx, middle, tip, '#be9b67', 2);
+    return;
+  }
+  if (key === 'machete') {
+    line(ctx, grip, tip, '#47473c', 3.6);
+    line(ctx, [(grip[0] + tip[0]) / 2, (grip[1] + tip[1]) / 2], tip, '#b9bbae', 2.4);
+    return;
+  }
   const metal = key === 'crowbar';
   line(ctx, grip, tip, '#392e26', 4.1);
   line(ctx, grip, tip, metal ? '#a77a69' : '#b28e63', 2.6);
@@ -1536,13 +1590,17 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       bed: 30,
       table: 27,
       chair: 30,
+      campfire: 19,
+      rabbit: 14,
     };
     return [
       ...supplies,
       ...game.pickups,
       ...game.vehicles,
       ...openingsNear(position, 3),
-      ...furnitureNear(position),
+      ...roomFurniture(game, position),
+      ...game.campfires,
+      ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
       ...treesNear(position),
     ]
       .filter((item) => {
@@ -1613,7 +1671,12 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
     for (const { x, y } of chunksIn(area)) {
       const items = scene.get(chunkIndex(x, y)) || [];
       for (const node of items) {
-        if (within(node) && !game.brokenFurniture.has(node.item)) visibleScene.push(node);
+        if (
+          within(node) &&
+          !game.brokenFurniture.has(node.item) &&
+          !game.movedFurniture.has(node.item)
+        )
+          visibleScene.push(node);
       }
     }
     for (const item of game.zombies) {
@@ -1621,7 +1684,13 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       if (item.health) visibleScene.push({ x: item.x, y: item.y, item, type: 'zombie' });
       else paintActor(ctx, item, elapsed);
     }
-    for (const item of [...game.vehicles, ...game.pickups]) {
+    for (const item of [
+      ...game.vehicles,
+      ...game.pickups,
+      ...game.movedFurniture.values(),
+      ...game.campfires,
+      ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
+    ]) {
       if (within(item)) visibleScene.push({ x: item.x, y: item.y, item, type: 'prop' });
     }
     for (const alarm of game.alarms) {
@@ -1656,9 +1725,19 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
         ctx.globalAlpha = 1;
       } else paintProp(ctx, item, game);
     }
+    const shot = game.shot;
+    if (shot?.until > elapsed)
+      line(
+        ctx,
+        point(shot.from.x, shot.from.y, 16),
+        point(shot.to.x, shot.to.y, 8),
+        '#e5d7a9ae',
+        1.1,
+      );
     ctx.restore();
 
-    const { period, darkness, twilight } = daylightAt(gameMinute(game));
+    const minute = gameMinute(game);
+    const { period, darkness, twilight } = daylightAt(minute);
     if (twilight) {
       const tint = period === 'Утро' ? '213, 163, 132' : '198, 129, 78';
       ctx.fillStyle = `rgba(${tint}, ${twilight * 0.14})`;
@@ -1668,6 +1747,32 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ctx.fillStyle = `rgba(19, 26, 47, ${darkness * 0.48})`;
       ctx.fillRect(0, 0, width, height);
       lampGlow(ctx, anchorX, anchorY, 130, darkness * 0.11);
+      for (const fire of game.campfires) {
+        if (!fireLit(fire, elapsed) || !within(fire)) continue;
+        const [x, y] = point(fire.x, fire.y, 5);
+        lampGlow(
+          ctx,
+          anchorX + (x - cameraX) * zoom,
+          anchorY + (y - cameraY) * zoom,
+          86 * zoom,
+          darkness * 0.54,
+        );
+      }
+    }
+    if (rainAt(minute) && outdoor(player)) {
+      ctx.fillStyle = '#51687826';
+      ctx.fillRect(0, 0, width, height);
+      ctx.beginPath();
+      for (let index = 0; index < 95; index++) {
+        const falling = reduced.matches ? 0 : elapsed * (370 + (index % 4) * 39);
+        const x = (index * 193 + falling * 0.23) % width;
+        const y = (index * 113 + falling) % height;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 3, y + 11);
+      }
+      ctx.strokeStyle = '#b3c9c553';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
     }
     if (game.equipment.flashlight && !game.vehicle && !game.sleep) {
       const originX = anchorX + (playerX - cameraX) * zoom;

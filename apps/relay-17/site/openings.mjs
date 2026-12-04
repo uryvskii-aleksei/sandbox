@@ -49,6 +49,8 @@ export function barricadeCommands(game, opening) {
 }
 
 export function doorCommands(game, door) {
+  const brace = game.doorBraces.get(door);
+  if (brace) return [{ id: 'braced-door', label: 'Дверь подпёрта мебелью', disabled: true }];
   const state = doorState(game, door);
   const inside = openingSide(game.player, door) === 0;
   const boards = barricadeCommands(game, door);
@@ -80,6 +82,8 @@ export function doorBlocks(game, x, y, radius) {
   return (
     door &&
     Math.abs(y - door.y) < 0.1 + radius &&
-    (doorState(game, door).mode === 'closed' || barricadeHits(game, door))
+    (doorState(game, door).mode === 'closed' ||
+      barricadeHits(game, door) ||
+      game.doorBraces.has(door))
   );
 }

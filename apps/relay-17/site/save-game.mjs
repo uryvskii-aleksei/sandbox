@@ -1,9 +1,12 @@
 import { createGame, deathCauses, maxSleepMinutes } from './simulation.mjs';
 import { items, pickup } from './items.mjs';
+import { bracePosition, furnitureAt, originalFurniture } from './furniture.mjs';
+import { campFuelSeconds, cookedItems, cookSeconds, maxCampfires } from './camp.mjs';
 import {
   cutsToFell,
   doors,
   furniture,
+  furnitureBoards,
   parkedCars,
   size,
   supplies,
@@ -123,7 +126,7 @@ export function captureGame(game) {
     phase: game.phase,
     elapsed: game.elapsed,
     sleepMinutes: game.sleepMinutes,
-    sleep: game.sleep ? [keyFor(game.sleep.bed), game.sleep.remaining] : null,
+    sleep: game.sleep ? [keyFor(originalFurniture(game.sleep.bed)), game.sleep.remaining] : null,
     deathCause: game.deathCause,
     player: {
       ...game.player,
@@ -147,6 +150,14 @@ export function captureGame(game) {
     barricades: [...game.barricades].map(([item, hits]) => [keyFor(item), hits]),
     treeCuts: [...game.treeCuts].map(([tree, cuts]) => [keyFor(tree), cuts]),
     brokenFurniture: [...game.brokenFurniture].map(keyFor),
+    movedFurniture: [...game.movedFurniture].map(([prop, { x, y }]) => [keyFor(prop), x, y]),
+    doorBraces: [...game.doorBraces].map(([door, { prop, hits }]) => [
+      keyFor(door),
+      keyFor(prop),
+      hits,
+    ]),
+    campfires: game.campfires.map(({ x, y, until, job }) => [x, y, until, job]),
+    wildlife: game.wildlife.map(({ x, y, returnAt }) => [x, y, returnAt]),
     vehicles: game.vehicles.map((car, index) => [vehicleKeys[index], pack(car, vehicleFields)]),
     vehicle: carIndex < 0 ? null : vehicleKeys[carIndex],
     hordes: game.hordes,
@@ -219,7 +230,7 @@ export function restoreGame(save) {
     weapon === null ||
       (typeof weapon === 'string' &&
         Object.hasOwn(items, weapon) &&
-        items[weapon].melee &&
+        (items[weapon].melee || items[weapon].ranged) &&
         game.inventory[weapon]),
   );
 
@@ -247,6 +258,71 @@ export function restoreGame(save) {
       restoreKey(furnitureTargets, key),
     ),
   );
+  for (const row of rows(save.movedFurniture ?? [], furnitureTargets.size)) {
+    requireSave(Array.isArray(row) && row.length === 3);
+    const [key, x, y] = row;
+    const prop = restoreKey(furnitureTargets, key);
+    requireSave(
+      worldPoint({ x, y }) && !game.brokenFurniture.has(prop) && !game.movedFurniture.has(prop),
+    );
+    game.movedFurniture.set(prop, { ...prop, x, y, origin: prop });
+  }
+  const bracing = new Set();
+  for (const row of rows(save.doorBraces ?? [], doorways.size)) {
+    requireSave(Array.isArray(row) && row.length === 3);
+    const [key, furnitureKey, hits] = row;
+    const door = restoreKey(doorways, key);
+    const prop = restoreKey(furnitureTargets, furnitureKey);
+    const position = game.movedFurniture.get(prop);
+    const expected = bracePosition(door, prop);
+    requireSave(
+      !game.doorBraces.has(door) &&
+        !bracing.has(prop) &&
+        position &&
+        position.x === expected.x &&
+        position.y === expected.y &&
+        game.doors.get(door)?.mode === 'closed' &&
+        Number.isInteger(hits) &&
+        hits > 0 &&
+        hits <= furnitureBoards[prop.kind] * 3,
+    );
+    game.doorBraces.set(door, { prop, hits });
+    bracing.add(prop);
+  }
+  game.campfires = rows(save.campfires ?? [], maxCampfires).map((row) => {
+    requireSave(Array.isArray(row) && row.length === 4);
+    const [x, y, until, job] = row;
+    requireSave(
+      worldPoint({ x, y }) &&
+        Number.isFinite(until) &&
+        until >= 0 &&
+        until <= game.elapsed + campFuelSeconds * 2,
+    );
+    requireSave(
+      job === null ||
+        (plain(job) &&
+          Object.hasOwn(cookedItems, job.key) &&
+          Number.isFinite(job.readyAt) &&
+          job.readyAt > game.elapsed &&
+          job.readyAt <= game.elapsed + cookSeconds),
+    );
+    return { kind: 'campfire', name: 'Костёр', x, y, until, job };
+  });
+  if (save.wildlife !== undefined) {
+    const wildlife = rows(save.wildlife, game.wildlife.length);
+    requireSave(wildlife.length === game.wildlife.length);
+    for (const [index, row] of wildlife.entries()) {
+      requireSave(Array.isArray(row) && row.length === 3);
+      const [x, y, returnAt] = row;
+      requireSave(
+        worldPoint({ x, y }) &&
+          Number.isFinite(returnAt) &&
+          returnAt >= 0 &&
+          returnAt <= game.elapsed + 105,
+      );
+      Object.assign(game.wildlife[index], { x, y, returnAt });
+    }
+  }
   game.curtains = new Set(rows(save.curtains, panes.size).map((key) => restoreKey(panes, key)));
 
   const cars = new Map(game.vehicles.map((car, index) => [vehicleKeys[index], car]));
@@ -270,7 +346,7 @@ export function restoreGame(save) {
         remaining > 0 &&
         remaining <= maxSleepMinutes,
     );
-    game.sleep = { bed, remaining };
+    game.sleep = { bed: furnitureAt(game, bed), remaining };
   }
 
   game.hordes = rows(save.hordes, 64);

@@ -6,11 +6,13 @@ import {
   gameMinute,
   interact,
   nearby,
+  placeFurniture,
   quickInteract,
   tick,
 } from '../site/simulation.mjs';
 import { captureGame, restoreGame } from '../site/save-game.mjs';
-import { furniture, furnitureBoards } from '../site/world.mjs';
+import { doors, furniture, furnitureBoards } from '../site/world.mjs';
+import { doorState } from '../site/openings.mjs';
 
 const idle = { x: 0, y: 0 };
 const bed = furniture.find((prop) => prop.kind === 'bed' && prop.x === 7.55);
@@ -101,4 +103,51 @@ test('разбор мебели освобождает проход и оста�
     assert.equal(room.inventory.boards, furnitureBoards[kind]);
     assert.equal(room.blocked(prop.x, prop.y), false);
   }
+});
+
+const chair = furniture.find((prop) => prop.kind === 'chair' && prop.x === 9.4);
+const house = doors.find((door) => door.x === 8.5 && door.y < 9);
+const besideChair = { x: 8.6, y: 7.05 };
+
+test('стул перемещается по полу, сохраняется и не проходит сквозь стену', () => {
+  let game = play();
+  Object.assign(game.player, besideChair);
+  interact(game, chair, 'furniture-move');
+  placeFurniture(game, { x: 10.95, y: 7.05 });
+  assert.equal(game.movingFurniture, chair);
+  assert.equal(game.movedFurniture.size, 0);
+  placeFurniture(game, { x: 8.7, y: 7.75 });
+  assert.equal(game.movingFurniture, null);
+  game = roundtrip(game);
+  const relocated = game.movedFurniture.get(chair);
+  assert.deepEqual([relocated.x, relocated.y], [8.7, 7.75]);
+  assert.equal(game.blocked(chair.x, chair.y), false);
+  assert.equal(game.blocked(relocated.x, relocated.y), true);
+});
+
+test('заражённый проламывает сохранённый упор, затем закрытую дверь', () => {
+  let game = play();
+  Object.assign(game.player, house.sides[0]);
+  interact(game, house, 'door-close');
+  Object.assign(game.player, besideChair);
+  interact(game, chair, 'furniture-move');
+  placeFurniture(game, house, house);
+  assert.equal(game.doorBraces.get(house)?.hits, 3);
+  game = roundtrip(game);
+  Object.assign(game.player, house.sides[1]);
+  quickInteract(game);
+  assert.equal(doorState(game, house).mode, 'closed');
+
+  const [zombie] = createGame().zombies;
+  Object.assign(game.player, { x: 8.5, y: 6.85 });
+  Object.assign(zombie, house.sides[1], { lastSeen: { ...game.player }, alerted: true });
+  game.zombies = [zombie];
+  tick(game, 0.05, idle);
+  assert.equal(game.doorBraces.get(house)?.hits, 2);
+  for (let frame = 0; frame < 80; frame++) tick(game, 0.05, idle);
+  assert.equal(game.doorBraces.has(house), false);
+  assert.equal(game.brokenFurniture.has(chair), true);
+  assert.equal(doorState(game, house).mode, 'closed');
+  for (let frame = 0; frame < 120; frame++) tick(game, 0.05, idle);
+  assert.equal(doorState(game, house).mode, 'broken');
 });

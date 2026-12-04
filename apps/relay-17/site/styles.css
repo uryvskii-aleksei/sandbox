@@ -936,6 +936,10 @@ button.map:hover {
   cursor: pointer;
 }
 
+#scene.placing-furniture {
+  cursor: crosshair;
+}
+
 .atlas-legend .atlas-touch-hint,
 .atlas-legend .atlas-scroll-hint {
   display: none;

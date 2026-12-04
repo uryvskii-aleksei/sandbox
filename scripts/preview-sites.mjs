@@ -32,7 +32,7 @@ export function createPreviewServer(
     })),
     { prefix: '/purpur/', root: path.join(repo, 'apps/purpur/site') },
     { prefix: '/stonehaus/', root: path.join(repo, 'apps/stonehaus/site') },
-    { prefix: '/relay-17/', root: path.join(repo, 'apps/relay-17/site') },
+    { prefix: '/quarantine/', root: path.join(repo, 'apps/relay-17/site') },
   ],
   route,
 ) {
@@ -48,6 +48,12 @@ export function createPreviewServer(
         return;
       }
       if (route?.(request, response, pathname)) return;
+      if (pathname === '/quarantine' || /^\/relay-17(?:\/|$)/.test(pathname)) {
+        const suffix =
+          pathname === '/quarantine' ? '/' : url.pathname.slice('/relay-17'.length) || '/';
+        response.writeHead(308, { Location: '/quarantine' + suffix + url.search }).end();
+        return;
+      }
       if (!['GET', 'HEAD'].includes(request.method)) {
         response.writeHead(405, { Allow: 'GET, HEAD' }).end();
         return;
@@ -105,7 +111,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     .listen(port, '127.0.0.1', () => {
       console.log(`Пурпур: http://127.0.0.1:${port}/purpur/`);
       console.log(`Stone Haus: http://127.0.0.1:${port}/stonehaus/`);
-      console.log(`Quarantine: http://127.0.0.1:${port}/relay-17/`);
+      console.log(`Quarantine: http://127.0.0.1:${port}/quarantine/`);
       console.log('Все исходные варианты доступны по прежним путям. PHP здесь не выполняется.');
     });
 }

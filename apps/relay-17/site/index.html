@@ -60,6 +60,29 @@
         <button class="utility" type="button" id="help" aria-label="Управление" title="Управление">
           <span aria-hidden="true">?</span>
         </button>
+        <button
+          class="utility"
+          type="button"
+          id="fullscreen"
+          aria-label="На весь экран (F8)"
+          title="На весь экран (F8)"
+          aria-keyshortcuts="F8"
+          aria-pressed="false"
+          hidden
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path class="expand" d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5" />
+            <path class="collapse" d="M2 7h5V2m6 0v5h5m0 6h-5v5m-6 0v-5H2" />
+          </svg>
+        </button>
         <button class="utility" type="button" id="pause" aria-label="Пауза" title="Пауза (Esc)">
           <span class="pause-icon" aria-hidden="true"></span>
         </button>
@@ -308,12 +331,16 @@
             <dd><kbd>M</kbd></dd>
           </div>
           <div>
+            <dt>На весь экран / обратно</dt>
+            <dd><kbd>F8</kbd></dd>
+          </div>
+          <div>
             <dt>Переключить бег</dt>
-            <dd><kbd>Shift</kbd></dd>
+            <dd><kbd>R</kbd> или <kbd>Shift</kbd></dd>
           </div>
           <div>
             <dt>Переключить скрытность</dt>
-            <dd><kbd>Ctrl</kbd></dd>
+            <dd><kbd>C</kbd> или <kbd>Ctrl</kbd></dd>
           </div>
           <div>
             <dt>Действия с окном или дверью</dt>

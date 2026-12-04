@@ -223,6 +223,21 @@ meter::-moz-meter-bar {
   color: var(--accent);
   border-color: var(--accent);
 }
+#fullscreen[aria-pressed='false'] .collapse,
+#fullscreen[aria-pressed='true'] .expand {
+  display: none;
+}
+@media (max-width: 450px) {
+  .hud .emblem {
+    display: none;
+  }
+  .hud .utilities {
+    gap: 0.2rem;
+  }
+  .hud .utility {
+    width: clamp(1.85rem, 8vw, 2.75rem);
+  }
+}
 .pause-icon {
   width: 0.64rem;
   height: 0.83rem;

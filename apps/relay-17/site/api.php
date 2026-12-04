@@ -2,7 +2,8 @@
 
 declare(strict_types=1);
 
-const API_PATH = '/relay-17/api/';
+const API_PATH = '/quarantine/api/';
+const LEGACY_API_PATH = '/relay-17/api/';
 const PUBLIC_HOSTS = ['amodu.ru', 'cj999935.tw1.ru'];
 const SESSION_NAME = 'relay17_web_session';
 const SESSION_SECONDS = 30 * 86400;
@@ -107,11 +108,16 @@ function sessionHash(): string
     return is_string($token) && preg_match('/^[a-f0-9]{64}$/D', $token) ? hash('sha256', $token) : '';
 }
 
+function apiPrefix(): string
+{
+    return str_starts_with($_SERVER['REQUEST_URI'] ?? '', LEGACY_API_PATH) ? LEGACY_API_PATH : API_PATH;
+}
+
 function setSession(string $token, int $expiry, bool $secure): void
 {
     setcookie(SESSION_NAME, $token, [
         'expires' => $expiry,
-        'path' => API_PATH,
+        'path' => apiPrefix(),
         'secure' => $secure,
         'httponly' => true,
         'samesite' => 'Strict',
@@ -271,35 +277,37 @@ try {
         throw new RelayRequestError('Запрос разрешён только из игры.', 403);
     }
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+    $prefix = apiPrefix();
+    $action = is_string($path) && str_starts_with($path, $prefix) ? substr($path, strlen($prefix)) : '';
     $routes = [
-        API_PATH . 'session' => 'GET',
-        API_PATH . 'login' => 'POST',
-        API_PATH . 'register' => 'POST',
-        API_PATH . 'logout' => 'POST',
-        API_PATH . 'save' => 'PUT',
-        API_PATH . 'room' => 'POST',
+        'session' => 'GET',
+        'login' => 'POST',
+        'register' => 'POST',
+        'logout' => 'POST',
+        'save' => 'PUT',
+        'room' => 'POST',
     ];
-    if (($routes[$path] ?? null) !== $method) {
+    if (($routes[$action] ?? null) !== $method) {
         throw new RelayRequestError('Действие недоступно.', 404);
     }
     $db = openDatabase((bool) $local);
     $now = time();
-    if ($path === API_PATH . 'register' || $path === API_PATH . 'login') {
-        authenticate($db, readBody(), $path === API_PATH . 'register', !$local, $now);
+    if ($action === 'register' || $action === 'login') {
+        authenticate($db, readBody(), $action === 'register', !$local, $now);
     }
     $account = accountForSession($db, $now);
-    if ($path === API_PATH . 'session') {
+    if ($action === 'session') {
         respond(accountView($account));
     }
-    if (in_array($path,[API_PATH . 'save', API_PATH . 'room'],true) && !$account) {
+    if (in_array($action,['save', 'room'],true) && !$account) {
         throw new RelayRequestError('Войдите заново.', 401);
     }
-    $logout = $path === API_PATH . 'logout';
-    $body = readBody($logout ? 1024 : ($path === API_PATH . 'room' ? 2 * BODY_LIMIT : BODY_LIMIT));
+    $logout = $action === 'logout';
+    $body = readBody($logout ? 1024 : ($action === 'room' ? 2 * BODY_LIMIT : BODY_LIMIT));
     if ($account && $account['id'] !== ($body->owner ?? null)) {
         throw new RelayRequestError('Аккаунт сменился. Войдите снова.', 401);
     }
-    if ($path === API_PATH . 'room') {
+    if ($action === 'room') {
         require_once __DIR__ . '/rooms.php';
         respond(roomAction($db,$account,$body));
     }

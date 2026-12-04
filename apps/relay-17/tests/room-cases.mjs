@@ -8,7 +8,7 @@ export async function checkRoom(origin) {
   const makeUser = async () => {
     const login = 'room-' + randomUUID().slice(0, 12);
     const send = (path, body, cookie) =>
-      fetch(origin + '/relay-17/api/' + path, {
+      fetch(origin + '/quarantine/api/' + path, {
         method: 'POST',
         headers: { origin, 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
         body: JSON.stringify(body),

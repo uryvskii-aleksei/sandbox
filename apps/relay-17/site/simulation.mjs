@@ -952,6 +952,10 @@ function wake(game, message, kind) {
   if (message) report(game, message, kind);
 }
 
+const sleepReserve = 5;
+const sleepFoodPerMinute = 0.005;
+const sleepWaterPerMinute = 0.008;
+
 function advanceSleep(game, delta, previousHealth, actorOnly) {
   const { player, sleep } = game;
   if (!player.health || player.infection?.turnAt <= game.elapsed) {
@@ -962,20 +966,42 @@ function advanceSleep(game, delta, previousHealth, actorOnly) {
     wake(game, 'Опасность прервала сон.', 'danger');
     return;
   }
+  const waterRate = sleepWaterPerMinute * (player.foodPoisoned ? 2 : 1);
+  const safeMinutes = Math.max(
+    0,
+    Math.min(
+      (player.food - sleepReserve) / sleepFoodPerMinute,
+      (player.water - sleepReserve) / waterRate,
+    ),
+  );
   const minutes = Math.min(
+    safeMinutes,
     sleep.remaining,
     delta * (game.cooperative && !game.fastSleep ? worldMinutesPerSecond : 60),
   );
   sleep.remaining -= minutes;
   if (!actorOnly && (!game.cooperative || game.fastSleep)) game.sleepMinutes += minutes;
   player.fatigue = limit(player.fatigue - minutes * (100 / maxSleepMinutes));
-  player.stamina = limit(player.stamina + minutes * 0.4);
-  player.food = limit(player.food - minutes * 0.02);
-  player.water = limit(player.water - minutes * 0.03);
-  if (sleep.remaining < 0.001) wake(game, 'Вы отдохнули и проснулись.', 'good');
+  player.health = limit(player.health + minutes * 0.05);
+  player.stamina = Math.min(player.foodPoisoned ? 65 : 100, player.stamina + minutes * 0.4);
+  player.food = limit(player.food - minutes * sleepFoodPerMinute);
+  player.water = limit(player.water - minutes * waterRate);
+  if (minutes === safeMinutes)
+    wake(
+      game,
+      player.food <= player.water ? 'Вы проснулись от голода.' : 'Вы проснулись от жажды.',
+    );
+  else if (sleep.remaining < 0.001) wake(game, 'Вы отдохнули и проснулись.', 'good');
 }
 
 function startSleep(game, prop) {
+  if (Math.min(game.player.food, game.player.water) <= sleepReserve) {
+    report(
+      game,
+      game.player.food <= game.player.water ? 'Сначала нужно поесть.' : 'Сначала нужно попить.',
+    );
+    return;
+  }
   if (sleepThreat(game)) {
     report(game, 'Заражённые слишком близко. Спать опасно.', 'danger');
     return;
@@ -1891,10 +1917,10 @@ export function tick(game, delta, input, actorOnly = false) {
     player.water = limit(water - delta * (running ? 1.24 : 0.65));
   }
   if (player.foodPoisoned) {
-    player.water = limit(player.water - delta * 0.6);
+    if (!game.sleep) player.water = limit(player.water - delta * 0.6);
     player.stamina = Math.min(player.stamina, 65);
   }
-  if (!player.food || !player.water) {
+  if (!game.sleep && (!player.food || !player.water)) {
     const cause = player.food ? 'thirst' : player.water ? 'hunger' : 'deprivation';
     damagePlayer(game, delta * 2.3, cause, 0.23);
     if (food && !player.food) report(game, 'Голод отнимает здоровье.', 'danger');

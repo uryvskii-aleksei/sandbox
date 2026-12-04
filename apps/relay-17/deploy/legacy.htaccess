@@ -1,0 +1,7 @@
+AddType text/javascript .mjs
+RewriteEngine On
+RewriteRule ^api/(session|login|register|logout|save|room)$ /quarantine/api.php [END]
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^assets/ - [END]
+RewriteRule ^(?:index\.html)?$ /quarantine/ [R=308,L]
+RewriteRule ^(.*)$ /quarantine/$1 [R=308,L]

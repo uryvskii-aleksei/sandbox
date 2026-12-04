@@ -7,7 +7,8 @@ import { installRooms } from './rooms.mjs';
 import { restoreGame } from '../site/save-game.mjs';
 
 const derive = promisify(scrypt);
-const prefix = '/relay-17/api/';
+const apiPrefix = (pathname) =>
+  pathname.startsWith('/relay-17/api/') ? '/relay-17/api/' : '/quarantine/api/';
 const cookieName = (request) => `relay17_session_${request.headers.host.split(':')[1] ?? '80'}`;
 const sessionSeconds = 30 * 24 * 60 * 60;
 const writerId = /^[\da-f-]{36}$/i;
@@ -70,7 +71,7 @@ function sessionHash(request) {
 }
 
 function sessionCookie(request, token, maxAge) {
-  return `${cookieName(request)}=${token}; Path=${prefix}; Max-Age=${maxAge}; HttpOnly; SameSite=Strict`;
+  return `${cookieName(request)}=${token}; Path=${apiPrefix(request.url)}; Max-Age=${maxAge}; HttpOnly; SameSite=Strict`;
 }
 
 function accountView(row) {
@@ -281,6 +282,7 @@ export function createAccountApi(filename) {
 
   return {
     handle(request, response, pathname) {
+      const prefix = apiPrefix(pathname);
       if (!pathname.startsWith(prefix)) return false;
       route(request, response, pathname.slice(prefix.length)).catch((error) => {
         if (response.headersSent || response.destroyed) return;

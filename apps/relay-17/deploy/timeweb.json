@@ -1,8 +1,8 @@
 {
   "version": 1,
   "sshHost": "timeweb-sandbox",
-  "url": "https://amodu.ru/relay-17/",
-  "publicPath": "/home/c/cj999935/public_html/relay-17",
+  "url": "https://amodu.ru/quarantine/",
+  "publicPath": "/home/c/cj999935/public_html/quarantine",
   "dataPath": "/home/c/cj999935/public_html/.relay-17-data",
   "releaseRoot": "/home/c/cj999935/.sandbox/relay-17"
 }

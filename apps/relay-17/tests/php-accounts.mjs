@@ -2,7 +2,8 @@ import { checkRoom } from './room-cases.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,8 +21,12 @@ async function preview(t) {
   await new Promise((resolve) => probe.close(resolve));
 
   const folder = await mkdtemp(join(tmpdir(), 'relay-17-php-'));
+  const webRoot = join(folder, 'public');
+  const privateData = join(webRoot, '.relay-17-data');
+  await mkdir(privateData, { recursive: true, mode: 0o700 });
+  await writeFile(join(privateData, '.htaccess'), 'Require all denied');
   const origin = `http://127.0.0.1:${port}`;
-  const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'dist', 'server/php-preview.php'], {
+  const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', webRoot, 'server/php-preview.php'], {
     cwd: new URL('../', import.meta.url),
     env: { ...process.env, RELAY_17_PHP_DATA_DIR: folder },
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -136,3 +141,46 @@ test(
     assert.equal((await second('session')).bestSurvival, null);
   },
 );
+
+test('основной и технический домены Timeweb обслуживают аккаунты с отдельной сессией на каждом домене', async (t) => {
+  const origin = await preview(t);
+  function call(host, action, from, body) {
+    return new Promise((resolve, reject) => {
+      const headers = { host };
+      if (body) {
+        headers.origin = from;
+        headers['Content-Type'] = 'application/json';
+      }
+      const req = request(
+        origin + '/relay-17/api/' + action,
+        { method: body ? 'POST' : 'GET', headers },
+        (res) => {
+          let data = '';
+          res.setEncoding('utf8');
+          res.on('data', (part) => {
+            data += part;
+          });
+          res.on('end', () => resolve({ status: res.statusCode, data }));
+        },
+      );
+      req.on('error', reject);
+      req.end(body && JSON.stringify(body));
+    });
+  }
+  const credentials = { login: 'domain-test', password: randomUUID() };
+  for (const host of ['amodu.ru', 'cj999935.tw1.ru']) {
+    const session = await call(host, 'session');
+    assert.equal(session.status, 200);
+    assert.deepEqual(JSON.parse(session.data), { account: null });
+  }
+  const created = await call('amodu.ru', 'register', 'https://amodu.ru', credentials);
+  assert.equal(created.status, 201);
+  const signed = await call('cj999935.tw1.ru', 'login', 'https://cj999935.tw1.ru', credentials);
+  assert.equal(signed.status, 200);
+  assert.equal(JSON.parse(created.data).account.id, JSON.parse(signed.data).account.id);
+  assert.equal(
+    (await call('amodu.ru', 'login', 'https://cj999935.tw1.ru', credentials)).status,
+    403,
+  );
+  assert.equal((await call('unrelated.invalid', 'session')).status, 403);
+});

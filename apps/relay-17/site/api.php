@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 const API_PATH = '/relay-17/api/';
-const PUBLIC_HOST = 'cj999935.tw1.ru';
+const PUBLIC_HOSTS = ['amodu.ru', 'cj999935.tw1.ru'];
 const SESSION_NAME = 'relay17_web_session';
 const SESSION_SECONDS = 30 * 86400;
 const BODY_LIMIT = 512 * 1024;
@@ -266,8 +266,8 @@ try {
     $host = $_SERVER['HTTP_HOST'] ?? '';
     $local = PHP_SAPI === 'cli-server' && preg_match('/^(127\.0\.0\.1|localhost):\d+$/D', $host);
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-    $origin = $local ? 'http://' . $host : 'https://' . PUBLIC_HOST;
-    if ((!$local && $host !== PUBLIC_HOST) || ($method !== 'GET' && ($_SERVER['HTTP_ORIGIN'] ?? '') !== $origin)) {
+    $origin = ($local ? 'http://' : 'https://') . $host;
+    if ((!$local && !in_array($host, PUBLIC_HOSTS, true)) || ($method !== 'GET' && ($_SERVER['HTTP_ORIGIN'] ?? '') !== $origin)) {
         throw new RelayRequestError('Запрос разрешён только из игры.', 403);
     }
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);

@@ -1,7 +1,9 @@
 import {
   createGame,
+  craftItem,
   deathCauses,
   dropItem,
+  furnitureCommands,
   gameMinute,
   interact,
   items,
@@ -13,6 +15,7 @@ import {
   swing,
   tick,
   travel,
+  treeCommand,
   useItem,
 } from './simulation.mjs';
 import { createView } from './view.mjs';
@@ -23,7 +26,7 @@ import { carCommands } from './vehicles.mjs';
 import { bagCapacity, bagUsed, itemAction, itemCommands, itemDescription } from './items.mjs';
 import { doorCommands, isOpening } from './openings.mjs';
 import { createHealthCard } from './health-card.mjs';
-import { size } from './world.mjs';
+import { isFurniture, size } from './world.mjs';
 import { windowCommands } from './windows.mjs';
 
 const byId = (id) => document.getElementById(id);
@@ -153,7 +156,7 @@ function syncHud() {
     const count = inventory[key];
     setText(counts[key], count);
     slot.classList.toggle('empty', count === 0);
-    slot.disabled = !count || phase !== 'playing';
+    slot.disabled = !count || phase !== 'playing' || Boolean(game.sleep);
     const label = `${itemAction(game, key) || items[key].label}. В запасе ${count}`;
     if (slot.getAttribute('aria-label') !== label) slot.setAttribute('aria-label', label);
   }
@@ -173,7 +176,13 @@ function syncHud() {
   contextSecondary.hidden = !alternate;
   if (alternate) setText(contextSecondaryLabel, alternate.label);
   if (command) {
-    const object = { door: 'дверью', window: 'окном', car: 'машиной' }[target.kind];
+    const object = {
+      door: 'дверью',
+      window: 'окном',
+      car: 'машиной',
+      tree: 'деревом',
+      bed: 'кроватью',
+    }[target.kind];
     const condition = target.kind === 'car' ? ` Прочность кузова ${target.durability}%.` : '';
     const secondary = alternate ? ` F — ${alternate.label}.` : '';
     setText(
@@ -193,10 +202,16 @@ function syncHud() {
   }
   setText(
     byId('touch-search'),
-    isOpening(target) ? target.name : target?.kind === 'car' ? 'Машина' : 'Обыск',
+    game.sleep
+      ? 'Проснуться'
+      : isOpening(target) || isFurniture(target) || target?.kind === 'tree'
+        ? target.name
+        : target?.kind === 'car'
+          ? 'Машина'
+          : 'Обыск',
   );
-  byId('touch-hit').hidden = Boolean(game.vehicle);
-  touchSprint.hidden = Boolean(game.vehicle);
+  byId('touch-hit').hidden = Boolean(game.vehicle || game.sleep);
+  touchSprint.hidden = Boolean(game.vehicle || game.sleep);
   const controlLabels = game.vehicle ? carControls : footControls;
   for (const button of directionButtons) {
     const label = controlLabels[button.dataset.direction];
@@ -345,14 +360,21 @@ function showMapMenu(origin, clientX, clientY, position, target) {
   clearInput();
   const overAtlas = origin === atlasCanvas;
   if (!overAtlas && game.vehicle) target = game.vehicle;
+  if (game.sleep) target = game.sleep.bed;
   mapSelection = { origin, position, target };
   const onMap =
     position.x >= 0 && position.x < size.width && position.y >= 0 && position.y < size.height;
   const [walk, run, search, hit] = mapActions;
-  walk.disabled = !onMap || Boolean(game.vehicle);
+  walk.disabled = !onMap || Boolean(game.vehicle || game.sleep);
   run.disabled = walk.disabled;
-  walk.hidden = Boolean(game.vehicle);
+  walk.hidden = Boolean(game.vehicle || game.sleep);
   run.hidden = walk.hidden;
+  const treeAction = target?.kind === 'tree' ? treeCommand(game, target) : null;
+  const propCommands = isFurniture(target)
+    ? furnitureCommands(game, target)
+    : treeAction
+      ? [treeAction]
+      : [];
   const commands =
     target?.kind === 'door'
       ? doorCommands(game, target)
@@ -365,10 +387,10 @@ function showMapMenu(origin, clientX, clientY, position, target) {
                 { id: 'pick-up', label: 'Подобрать' },
                 { id: 'inspect-ground', label: 'Осмотреть предмет' },
               ]
-            : [];
-  search.hidden = !target || commands.length > 0;
+            : propCommands;
+  search.hidden = !target || target.kind === 'tree' || commands.length > 0;
   setMenuCommands(commands);
-  hit.hidden = overAtlas || Boolean(game.vehicle);
+  hit.hidden = overAtlas || Boolean(game.vehicle || game.sleep);
   setText(byId('map-menu-title'), target?.name || 'Место на карте');
   placeMenu(overAtlas ? atlas : document.body, clientX, clientY);
 }
@@ -385,11 +407,12 @@ function showItemMenu(origin, key, clientX, clientY) {
 }
 
 function renderBag() {
-  const { pack, coat } = game.equipment;
+  const { pack, coat, weapon } = game.equipment;
   setText(
     byId('bag-equipment'),
     `${items[pack].label} · ${bagUsed(game)} / ${bagCapacity(game)} мест
-Надето · ${items[coat].label}`,
+Надето · ${items[coat].label}
+В руках · ${weapon ? items[weapon].label : 'Ничего'}`,
   );
   const nodes = [];
   for (const [key, count] of Object.entries(game.inventory)) {
@@ -404,6 +427,10 @@ function renderBag() {
       icon.classList.add(`gear-${items[key].slot}`);
       icon.style.setProperty('--gear-color', items[key].color);
     }
+    if (items[key].color && !items[key].slot) {
+      icon.classList.add('gear-tool');
+      icon.style.setProperty('--gear-color', items[key].color);
+    }
     icon.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span');
     label.textContent = items[key].label;
@@ -411,7 +438,7 @@ function renderBag() {
     detail.className = 'bag-item-count';
     detail.textContent = items[key].capacity
       ? `${items[key].capacity} мест · ×${count}`
-      : game.equipment[key]
+      : game.equipment[key] || weapon === key
         ? `×${count} · В использовании`
         : `×${count}`;
     button.append(icon, label, detail);
@@ -441,6 +468,7 @@ function runItemAction(key, action) {
   start();
   if (action === 'item-use') useItem(game, key);
   else if (action === 'item-drop') dropItem(game, key);
+  else if (action === 'item-craft') craftItem(game, key);
   accounts.changed();
   painted = false;
   syncHud();
@@ -702,7 +730,15 @@ function setup(view) {
   });
   function contextAction(event) {
     const target = nearby(game);
-    if (isOpening(target) || target?.kind === 'car') {
+    if (game.sleep) {
+      scene.focus({ preventScroll: true });
+      pressAction(quickInteract);
+    } else if (
+      isOpening(target) ||
+      isFurniture(target) ||
+      target?.kind === 'car' ||
+      target?.kind === 'tree'
+    ) {
       const { left, top } = event.currentTarget.getBoundingClientRect();
       showMapMenu(scene, left, top, target, target);
     } else {

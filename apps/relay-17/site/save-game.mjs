@@ -1,6 +1,15 @@
-import { createGame, deathCauses } from './simulation.mjs';
+import { createGame, deathCauses, maxSleepMinutes } from './simulation.mjs';
 import { items, pickup } from './items.mjs';
-import { doors, parkedCars, size, supplies, windows } from './world.mjs';
+import {
+  cutsToFell,
+  doors,
+  furniture,
+  parkedCars,
+  size,
+  supplies,
+  trees,
+  windows,
+} from './world.mjs';
 
 const version = 2;
 const keyFor = ({ kind, x, y, axis }) => `${kind}:${x}:${y}${axis ? ':' + axis : ''}`;
@@ -9,6 +18,8 @@ const loot = locate(supplies);
 const panes = locate(windows);
 const doorways = locate(doors);
 const openings = locate([...doors, ...windows]);
+const treeTargets = locate(trees);
+const furnitureTargets = locate(furniture);
 const vehicleKeys = parkedCars.map(keyFor);
 const vehicleFields = [
   'x',
@@ -111,6 +122,8 @@ export function captureGame(game) {
     version,
     phase: game.phase,
     elapsed: game.elapsed,
+    sleepMinutes: game.sleepMinutes,
+    sleep: game.sleep ? [keyFor(game.sleep.bed), game.sleep.remaining] : null,
     deathCause: game.deathCause,
     player: {
       ...game.player,
@@ -132,6 +145,8 @@ export function captureGame(game) {
     curtains: [...game.curtains].map(keyFor),
     doors: [...game.doors].map(([item, door]) => [keyFor(item), door]),
     barricades: [...game.barricades].map(([item, hits]) => [keyFor(item), hits]),
+    treeCuts: [...game.treeCuts].map(([tree, cuts]) => [keyFor(tree), cuts]),
+    brokenFurniture: [...game.brokenFurniture].map(keyFor),
     vehicles: game.vehicles.map((car, index) => [vehicleKeys[index], pack(car, vehicleFields)]),
     vehicle: carIndex < 0 ? null : vehicleKeys[carIndex],
     hordes: game.hordes,
@@ -160,6 +175,8 @@ export function restoreGame(save) {
   const game = createGame();
   game.phase = phase;
   game.elapsed = save.elapsed;
+  game.sleepMinutes = save.sleepMinutes ?? 0;
+  requireSave(Number.isFinite(game.sleepMinutes) && game.sleepMinutes >= 0);
   if (save.deathCause != null) {
     requireSave(
       phase === 'lost' &&
@@ -195,7 +212,16 @@ export function restoreGame(save) {
     coat: save.equipment.coat,
     flashlight: Boolean(save.equipment.flashlight),
     gloves: Boolean(save.equipment.gloves),
+    weapon: save.equipment.weapon ?? null,
   };
+  const { weapon } = game.equipment;
+  requireSave(
+    weapon === null ||
+      (typeof weapon === 'string' &&
+        Object.hasOwn(items, weapon) &&
+        items[weapon].melee &&
+        game.inventory[weapon]),
+  );
 
   game.pickups = new Set(
     rows(save.pickups, 2500).map(([x, y, key]) => {
@@ -212,6 +238,15 @@ export function restoreGame(save) {
   game.windows = restoreMap(save.windows, panes);
   game.doors = restoreMap(save.doors, doorways);
   game.barricades = restoreMap(save.barricades, openings);
+  game.treeCuts = restoreMap(save.treeCuts ?? [], treeTargets);
+  for (const cuts of game.treeCuts.values()) {
+    requireSave(Number.isInteger(cuts) && cuts > 0 && cuts <= cutsToFell);
+  }
+  game.brokenFurniture = new Set(
+    rows(save.brokenFurniture ?? [], furnitureTargets.size).map((key) =>
+      restoreKey(furnitureTargets, key),
+    ),
+  );
   game.curtains = new Set(rows(save.curtains, panes.size).map((key) => restoreKey(panes, key)));
 
   const cars = new Map(game.vehicles.map((car, index) => [vehicleKeys[index], car]));
@@ -221,6 +256,22 @@ export function restoreGame(save) {
     Object.assign(restoreKey(cars, key), car);
   }
   game.vehicle = save.vehicle === null ? null : restoreKey(cars, save.vehicle);
+  if (save.sleep != null) {
+    requireSave(Array.isArray(save.sleep) && save.sleep.length === 2);
+    const [key, remaining] = save.sleep;
+    const bed = restoreKey(furnitureTargets, key);
+    requireSave(
+      phase === 'playing' &&
+        bed.kind === 'bed' &&
+        !game.brokenFurniture.has(bed) &&
+        !game.vehicle &&
+        !game.player.climb &&
+        Number.isFinite(remaining) &&
+        remaining > 0 &&
+        remaining <= maxSleepMinutes,
+    );
+    game.sleep = { bed, remaining };
+  }
 
   game.hordes = rows(save.hordes, 64);
   const hordes = new Map();

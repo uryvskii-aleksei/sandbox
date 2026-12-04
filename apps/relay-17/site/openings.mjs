@@ -29,15 +29,22 @@ export function barricadeHits(game, opening) {
 
 export function barricadeCommands(game, opening) {
   const hits = barricadeHits(game, opening);
+  const { hammer, nails, boards, crowbar } = game.inventory;
   const commands = [];
   if (hits < maxBoardHits) {
     commands.push({
       id: 'barricade',
-      label: hits ? 'Укрепить баррикаду · 1 доска' : 'Заколотить · 1 доска',
-      disabled: !game.inventory.boards,
+      label: `${hits ? 'Укрепить' : 'Заколотить'} · ${hammer ? 'доска и гвозди' : 'нужен молоток'}`,
+      disabled: !hammer || !nails || !boards,
     });
   }
-  if (hits) commands.push({ id: 'unbar', label: 'Снять баррикаду' });
+  if (hits) {
+    commands.push({
+      id: 'unbar',
+      label: crowbar ? 'Снять доску ломом' : 'Снять доску молотком',
+      disabled: !crowbar && !hammer,
+    });
+  }
   return commands;
 }
 
@@ -45,7 +52,11 @@ export function doorCommands(game, door) {
   const state = doorState(game, door);
   const inside = openingSide(game.player, door) === 0;
   const boards = barricadeCommands(game, door);
-  if (barricadeHits(game, door)) return boards;
+  const barred = barricadeHits(game, door);
+  if (barred || state.mode === 'closed') {
+    boards.push({ id: 'door-chop', label: 'Рубить топором', disabled: !game.inventory.axe });
+  }
+  if (barred) return boards;
   if (state.mode === 'broken') return boards;
   if (state.mode === 'open') {
     const actions = [{ id: 'door-close', label: 'Закрыть дверь' }];
@@ -56,7 +67,8 @@ export function doorCommands(game, door) {
     const action = inside
       ? { id: 'door-unlock', label: 'Отпереть дверь' }
       : { id: 'door-open', label: 'Дверь заперта изнутри', disabled: true };
-    return [action, ...boards];
+    const pry = { id: 'door-pry', label: 'Вскрыть ломом', disabled: !game.inventory.crowbar };
+    return [action, pry, ...boards];
   }
   const actions = [{ id: 'door-open', label: 'Открыть дверь' }];
   if (inside) actions.push({ id: 'door-lock', label: 'Запереть изнутри' });

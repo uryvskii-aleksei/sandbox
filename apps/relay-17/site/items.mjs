@@ -37,7 +37,47 @@ export const items = {
     gear: true,
     description: 'Защищают от порезов при перелезании через разбитые окна.',
   },
-  boards: { label: 'Доски', description: 'Одна доска укрепляет дверь или окно через меню проёма.' },
+  boards: { label: 'Доски', description: 'Закрепите молотком и гвоздями на двери или окне.' },
+  axe: {
+    label: 'Топор',
+    color: '#a27857',
+    melee: { power: 1.8, range: 1.55, cost: 20, noise: 10 },
+    description: 'Рубит деревья и ломает закрытые или заколоченные двери.',
+  },
+  hammer: {
+    label: 'Молоток',
+    color: '#b88e64',
+    description: 'Нужен для баррикад и улучшения биты.',
+  },
+  nails: {
+    label: 'Гвозди',
+    color: '#a7aaa0',
+    description: 'Расходуются при укреплении проёмов и улучшении биты.',
+  },
+  bat: {
+    label: 'Бита',
+    color: '#bc9465',
+    melee: { power: 1.45, range: 1.7, cost: 16, noise: 8 },
+    description: 'Достаёт дальше кулаков. Улучшается молотком и гвоздями через меню.',
+  },
+  spikedBat: {
+    label: 'Бита с гвоздями',
+    color: '#bd9168',
+    melee: { power: 2.2, range: 1.7, cost: 18, noise: 8 },
+    description: 'Наносит больше урона, чем обычная бита.',
+  },
+  saw: { label: 'Пила', color: '#a5a28b', description: 'Превращает бревно в три доски.' },
+  log: {
+    label: 'Бревно',
+    color: '#926b48',
+    description: 'Распилите его на доски пилой через меню.',
+  },
+  crowbar: {
+    label: 'Лом',
+    color: '#a76b56',
+    melee: { power: 1.35, range: 1.55, cost: 15, noise: 8 },
+    description: 'Вскрывает запертые двери и позволяет снять доски с баррикад.',
+  },
   antiseptic: {
     label: 'Антисептик',
     description: 'Обработайте открытую рану в карточке персонажа перед перевязкой.',
@@ -53,6 +93,17 @@ export const items = {
     action: 'Поставить будильник',
     description: 'Поставьте на землю. Через пять секунд звон привлечёт заражённых.',
   },
+};
+
+export const recipes = {
+  bat: {
+    label: 'Усилить биту гвоздями',
+    tool: 'hammer',
+    extra: 'nails',
+    result: 'spikedBat',
+    count: 1,
+  },
+  log: { label: 'Распилить бревно', tool: 'saw', result: 'boards', count: 3 },
 };
 
 export function bagUsed(game) {
@@ -72,6 +123,7 @@ export function itemDescription(key) {
 }
 
 export function itemAction(game, key) {
+  if (items[key]?.melee) return game.equipment.weapon === key ? 'Убрать из рук' : 'Взять в руки';
   if (items[key]?.slot) return items[key].slot === 'pack' ? 'Сменить рюкзак' : 'Надеть';
 
   if (key === 'flashlight')
@@ -80,11 +132,35 @@ export function itemAction(game, key) {
   return items[key]?.action;
 }
 
+export function craftBlock(game, key) {
+  const recipe = recipes[key];
+  if (!recipe || !game.inventory[key]) return 'Нет материала';
+  if (game.vehicle) return 'Сначала выйдите из машины';
+  if (!game.inventory[recipe.tool] || (recipe.extra && !game.inventory[recipe.extra]))
+    return recipe.extra ? 'Нужны молоток и гвозди' : 'Нужна пила';
+  if (bagUsed(game) - 1 - Number(Boolean(recipe.extra)) + recipe.count > bagCapacity(game))
+    return 'Нужно место в рюкзаке';
+  return '';
+}
+
 export function itemCommands(game, key) {
   if (!game.inventory[key]) return [];
   const commands = [];
   const action = itemAction(game, key);
-  if (action) commands.push({ id: 'item-use', label: action });
+  if (action)
+    commands.push({
+      id: 'item-use',
+      label: action,
+      disabled: Boolean(game.vehicle && items[key].melee),
+    });
+  if (recipes[key]) {
+    const reason = craftBlock(game, key);
+    commands.push({
+      id: 'item-craft',
+      label: reason ? `${recipes[key].label} · ${reason.toLowerCase()}` : recipes[key].label,
+      disabled: Boolean(reason),
+    });
+  }
   commands.push({ id: 'item-inspect', label: 'Осмотреть' });
   if (!game.vehicle) commands.push({ id: 'item-drop', label: 'Положить на землю' });
   return commands;

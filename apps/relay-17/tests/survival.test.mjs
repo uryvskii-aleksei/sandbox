@@ -68,7 +68,7 @@ test('E открывает и закрывает дверь, замок и ба�
 
   Object.assign(game.player, workshop.sides[0]);
   interact(game, workshop, 'door-unlock');
-  game.inventory.boards = 1;
+  Object.assign(game.inventory, { boards: 1, hammer: 1, nails: 1 });
   interact(game, workshop, 'barricade');
   quickInteract(game);
   assert.equal(doorState(game, workshop).mode, 'closed');
@@ -94,7 +94,7 @@ test('дверь запирается изнутри, а орда проламы
   assert.equal(doorState(game, workshop).locked, true);
 
   Object.assign(game.player, workshop.sides[0]);
-  game.inventory.boards = 1;
+  Object.assign(game.inventory, { boards: 1, hammer: 1, nails: 1 });
   interact(game, workshop, 'barricade');
   assert.equal(game.inventory.boards, 0);
   assert.equal(barricadeHits(game, workshop), 3);
@@ -126,7 +126,7 @@ test('баррикада удерживает заражённого, затем
   const [zombie] = game.zombies;
   game.zombies = [];
   Object.assign(game.player, workshopWindow.sides[0]);
-  game.inventory.boards = 1;
+  Object.assign(game.inventory, { boards: 1, hammer: 1, nails: 1 });
   interact(game, workshopWindow, 'barricade');
   interact(game, workshopWindow, 'open');
   interact(game, workshopWindow, 'climb');

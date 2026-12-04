@@ -80,6 +80,22 @@ export const supplies = [
     name: 'Запасы на лесопилке',
     items: { water: 2, food: 1, boards: 4 },
   },
+  {
+    x: 21,
+    y: 7.05,
+    kind: 'toolbox',
+    name: 'Инструменты мастерской',
+    items: { hammer: 1, nails: 3 },
+  },
+  {
+    x: 33.6,
+    y: 28.85,
+    kind: 'toolbox',
+    name: 'Инструменты лесопилки',
+    items: { axe: 1, saw: 1, nails: 3 },
+  },
+  { x: 20.65, y: 22.3, kind: 'crate', name: 'Ящик в комнате охраны', items: { bat: 1 } },
+  { x: 34.2, y: 7.05, kind: 'toolbox', name: 'Инструменты АЗС', items: { crowbar: 1, nails: 2 } },
   ...regionalSupplies,
 ];
 
@@ -240,6 +256,8 @@ const scenery = [
   { x: 6.25, y: 5.5, kind: 'shelf', solid: [0.6, 0.72] },
   { x: 9.4, y: 6, kind: 'table', solid: [0.75, 0.75] },
   { x: 18.25, y: 20.55, kind: 'table', solid: [0.75, 0.75] },
+  { x: 9.4, y: 7.05, kind: 'chair', solid: [0.43, 0.43] },
+  { x: 18.25, y: 21.55, kind: 'chair', solid: [0.43, 0.43] },
   { x: 11.75, y: 10.55, kind: 'lamp' },
   { x: 16.35, y: 15.55, kind: 'lamp' },
   { x: 21.45, y: 11.15, kind: 'lamp' },
@@ -252,7 +270,6 @@ const scenery = [
   { x: 14.1, y: 9.45, kind: 'roadSign' },
   { x: 12.15, y: 17.9, kind: 'rubble' },
   { x: 16.35, y: 14.95, kind: 'rubble' },
-  { x: 21, y: 7.05, kind: 'toolbox' },
   { x: 7.1, y: 16.2, kind: 'rubble' },
   { x: 33.35, y: 10.55, kind: 'pump', solid: [0.42, 0.44] },
   { x: 34.38, y: 10.55, kind: 'pump', solid: [0.42, 0.44] },
@@ -282,7 +299,9 @@ const scenery = [
   ...regionalProps,
 ];
 
-const trees = [];
+export const trees = [];
+export const cutsToFell = 3;
+const treesByCell = new Map();
 for (let y = 1; y < size.height - 1; y++) {
   for (let x = 1; x < size.width - 1; x++) {
     if (terrain(x, y) !== 'grass') continue;
@@ -303,20 +322,33 @@ for (let y = 1; y < size.height - 1; y++) {
         ? 0.46
         : 0.1;
     if (reserved || noise(x, y) > density) continue;
-    trees.push({
+    const tree = {
       x: x + 0.25 + noise(x, y, 6) * 0.5,
       y: y + 0.25 + noise(x, y, 7) * 0.5,
       kind: 'tree',
+      name: 'Дерево',
       broadleaf: !originalArea && noise(x, y, 9) > 0.53,
       scale: 0.67 + noise(x, y, 3) * 0.58,
       shade: noise(x, y, 5),
       solid: [0.29, 0.29],
-    });
+    };
+    trees.push(tree);
+    treesByCell.set(y * size.width + x, [tree]);
   }
 }
 
 export const parkedCars = scenery.filter((prop) => prop.kind === 'car');
 export const props = [...scenery, ...trees].filter((prop) => prop.kind !== 'car');
+
+export const furnitureBoards = { bed: 3, table: 2, chair: 1 };
+export const isFurniture = (prop) => Object.hasOwn(furnitureBoards, prop?.kind);
+export const furniture = props.filter(isFurniture);
+const furnitureByCell = new Map();
+const furnitureNames = { bed: 'Кровать', table: 'Стол', chair: 'Стул' };
+for (const prop of furniture) {
+  prop.name = furnitureNames[prop.kind];
+  indexObject(furnitureByCell, prop);
+}
 
 const solids = [
   ...walls.map((wall) => ({
@@ -339,7 +371,7 @@ for (const prop of solids) {
   }
 }
 
-export function blocked(x, y, radius = 0.2, transparentWindow) {
+export function blocked(x, y, radius = 0.2, transparentWindow, ignoreProp) {
   if (x < 0.45 || y < 0.45 || x >= size.width - 0.45 || y >= size.height - 0.45) return true;
   const cell = Math.floor(y) * size.width + Math.floor(x);
   if (ground[cell] === 'water') return true;
@@ -348,9 +380,14 @@ export function blocked(x, y, radius = 0.2, transparentWindow) {
       (prop) =>
         Math.abs(x - prop.x) < prop.solid[0] / 2 + radius &&
         Math.abs(y - prop.y) < prop.solid[1] / 2 + radius &&
+        !ignoreProp?.(prop) &&
         !(transparentWindow && prop.wall?.window && transparentWindow(prop.wall.window, x, y)),
     ) ?? false
   );
+}
+
+export function navigationTerrainBlocked(x, y, radius) {
+  return blocked(x, y, radius, undefined, isFurniture);
 }
 
 export function visible(from, to, margin = 0, obstacle = blocked) {
@@ -365,13 +402,13 @@ export function visible(from, to, margin = 0, obstacle = blocked) {
 export const windows = [];
 const openingsByCell = new Map();
 
-function indexOpening(opening) {
-  const index = Math.floor(opening.y) * size.width + Math.floor(opening.x);
-  if (!openingsByCell.has(index)) openingsByCell.set(index, []);
-  openingsByCell.get(index).push(opening);
+function indexObject(objects, prop) {
+  const index = Math.floor(prop.y) * size.width + Math.floor(prop.x);
+  if (!objects.has(index)) objects.set(index, []);
+  objects.get(index).push(prop);
 }
 
-for (const door of doors) indexOpening(door);
+for (const door of doors) indexObject(openingsByCell, door);
 for (const wall of walls) {
   const { x, y, axis, back } = wall;
   const along = Math.floor(axis === 'x' ? x : y);
@@ -399,10 +436,10 @@ for (const wall of walls) {
   };
   wall.window = window;
   windows.push(window);
-  indexOpening(window);
+  indexObject(openingsByCell, window);
 }
 
-export function openingsNear({ x, y }, reach = 2) {
+function objectsNear(index, { x, y }, reach) {
   const nearby = [];
   for (
     let row = Math.max(0, Math.floor(y) - reach);
@@ -414,9 +451,21 @@ export function openingsNear({ x, y }, reach = 2) {
       col <= Math.min(size.width - 1, Math.floor(x) + reach);
       col++
     ) {
-      const cell = openingsByCell.get(row * size.width + col);
+      const cell = index.get(row * size.width + col);
       if (cell) nearby.push(...cell);
     }
   }
   return nearby;
+}
+
+export function openingsNear(position, reach = 2) {
+  return objectsNear(openingsByCell, position, reach);
+}
+
+export function treesNear(position, reach = 2) {
+  return objectsNear(treesByCell, position, reach);
+}
+
+export function furnitureNear(position, reach = 2) {
+  return objectsNear(furnitureByCell, position, reach);
 }

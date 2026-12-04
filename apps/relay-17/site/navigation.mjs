@@ -1,9 +1,10 @@
-import { blocked, directions, size, visible } from './world.mjs';
+import { blocked, directions, navigationTerrainBlocked, size, visible } from './world.mjs';
 
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function canApproach(from, target, obstacle = blocked) {
-  return distance(from, target) <= 1.35 && visible(from, target, 0.43, obstacle);
+  const margin = target.kind === 'bed' ? 0.63 : 0.43;
+  return distance(from, target) <= 1.35 && visible(from, target, margin, obstacle);
 }
 
 function clearWalk(from, to, obstacle = blocked) {
@@ -28,7 +29,7 @@ const edgeCache = new Uint8Array(cellCount);
 function walkable(index) {
   if (!walkableCache[index]) {
     const { x, y } = center(index);
-    walkableCache[index] = blocked(x, y) ? 1 : 2;
+    walkableCache[index] = navigationTerrainBlocked(x, y) ? 1 : 2;
   }
   return walkableCache[index] === 2;
 }
@@ -42,7 +43,8 @@ function edges(index) {
   for (const [i, [dx, dy]] of directions.entries()) {
     if (!inside(x + dx, y + dy)) continue;
     const next = cellIndex(x + dx, y + dy);
-    if (walkable(next) && clearWalk(position, center(next))) mask |= 1 << i;
+    if (walkable(next) && clearWalk(position, center(next), navigationTerrainBlocked))
+      mask |= 1 << i;
   }
   edgeCache[index] = mask;
   return mask;
@@ -132,7 +134,7 @@ function findPath(from, to, goals, obstacle) {
       if (!(mask & (1 << i))) continue;
       const next = index + dy * size.width + dx;
       if (cost[next] !== -1 && cost[next] <= current + 1) continue;
-      if (obstacle !== blocked && !clearWalk(center(index), center(next), obstacle)) continue;
+      if (!clearWalk(center(index), center(next), obstacle)) continue;
       enqueue(next, current + 1, index);
     }
   }

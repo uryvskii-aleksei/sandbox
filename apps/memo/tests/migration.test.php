@@ -14,6 +14,7 @@ try {
     query('ALTER TABLE cards ALTER COLUMN height SET DEFAULT 190');
     query('ALTER TABLE cards ALTER COLUMN width SET DEFAULT 240');
     query('ALTER TABLE cards DROP COLUMN auto_height');
+    query('ALTER TABLE cards DROP COLUMN line_color');
     query('INSERT INTO projects(owner_id,name) VALUES(?,?)', [$owner, 'Legacy migration fixture']);
     $project = (int) database()->lastInsertId();
     query("ALTER TABLE board_marks MODIFY COLUMN kind ENUM('label','line','square','circle','stroke') NOT NULL");
@@ -58,6 +59,8 @@ try {
         query('SET SESSION sql_mode=?', [$existingSqlMode]);
     }
     $markKind = query("SHOW COLUMNS FROM board_marks WHERE Field='kind'")->fetch();
+    if (query('SELECT line_color FROM cards WHERE id=?', [$parent])->fetchColumn() !== '#1f408a')
+        throw new RuntimeException('An existing card did not retain its blue line');
     if ($markKind['Type'] !== "enum('label','line','square','stroke')" ||
         query('SELECT kind FROM board_marks WHERE id=?', [$stroke])->fetchColumn() !== 'stroke')
         throw new RuntimeException('Migration did not drop the circle kind or changed an existing stroke');

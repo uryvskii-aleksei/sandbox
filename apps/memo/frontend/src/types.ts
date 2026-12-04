@@ -35,6 +35,12 @@ export interface BoardCursor {
 export interface ImportedGuestProject extends Project {
   cardIds?: Record<number, number>;
 }
+export type CardReaction = 'like' | 'dislike';
+export interface CardAppearanceUpdate {
+  lineColor?: string;
+  reaction?: CardReaction | null;
+}
+export const defaultLineColor = '#1f408a';
 export interface Card {
   id: number;
   publicId?: string;
@@ -44,6 +50,8 @@ export interface Card {
   coordinates: { x: number; y: number };
   size?: { width: number; height: number };
   autoHeight?: boolean;
+  lineColor?: string;
+  reactions?: { like: number; dislike: number; mine: CardReaction | null };
   version: number;
   document?: MemoDocument;
   pinned?: boolean;
@@ -64,7 +72,8 @@ export type BoardMark = NewBoardMark & { id: number };
 export type BoardClipboard = { cardId: number } | { mark: NewBoardMark };
 export interface GuestProjectSnapshot {
   name: string;
-  cards: Pick<Card, 'id' | 'name' | 'coordinates' | 'size' | 'autoHeight' | 'document'>[];
+  cards: (Pick<Card, 'id' | 'name' | 'coordinates' | 'size' | 'autoHeight' | 'document'> &
+    CardAppearanceUpdate)[];
   links: Pick<CardLink, 'source' | 'target' | 'label'>[];
   marks: BoardMark[];
 }

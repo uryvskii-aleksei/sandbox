@@ -47,6 +47,9 @@ foreach (['width' => 188, 'height' => 94] as $column => $default) {
 if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'auto_height'")->fetch()) {
     $pdo->exec('ALTER TABLE cards ADD COLUMN auto_height TINYINT(1) NOT NULL DEFAULT 1');
 }
+if (!$pdo->query("SHOW COLUMNS FROM cards WHERE Field = 'line_color'")->fetch()) {
+    $pdo->exec("ALTER TABLE cards ADD COLUMN line_color CHAR(7) NOT NULL DEFAULT '#1f408a'");
+}
 if (!$pdo->query("SHOW COLUMNS FROM board_cursors WHERE Field = 'has_cursor'")->fetch()) {
     $pdo->exec('ALTER TABLE board_cursors ADD COLUMN has_cursor BOOLEAN NOT NULL DEFAULT TRUE');
 }

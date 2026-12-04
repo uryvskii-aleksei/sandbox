@@ -509,3 +509,19 @@ a:focus-visible {
     font-size: 1.55rem;
   }
 }
+
+.sift-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  background: #4740bf;
+  color: #fff;
+}
+.sift-media span {
+  font:
+    700 clamp(48px, 6vw, 84px)/1 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.07em;
+}

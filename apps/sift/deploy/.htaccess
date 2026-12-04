@@ -1,0 +1,5 @@
+Options -Indexes +ExecCGI
+AddHandler wsgi-script .py
+DirectoryIndex index.html
+RewriteEngine On
+RewriteRule ^api/(.*)$ wsgi.py/api/$1 [END]

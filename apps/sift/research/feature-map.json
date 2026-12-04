@@ -1,0 +1,909 @@
+{
+  "schema_version": "cometweb.reconstruction-map/v1",
+  "source": {
+    "name": "Black Duck SCA",
+    "kind": "web_app",
+    "ref": "https://docs.blackduck.com/r/blackduck/latest/black-duck-documentation/viewing-a-project-version-s-bom.html",
+    "version": "2026.7 + версионные ссылки в исследовании",
+    "observed_at": "2026-12-04"
+  },
+  "destination": {
+    "name": "Sift",
+    "kind": "repo_product",
+    "ref": "apps/sift",
+    "version": "feature/sift",
+    "observed_at": "2026-12-04"
+  },
+  "boundaries": {
+    "allowed": ["Публичные инструкции", "Функциональные сценарии"],
+    "prohibited": ["private endpoints", "credentials", "proprietary data", "Идентика поставщика"],
+    "default_transfer_mode": "REIMPLEMENT"
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/latest/black-duck-documentation/about-project-versions.html",
+      "note": "Объект учёта и портфель",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E2",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/latest/black-duck-documentation/understanding-component-scanning.html",
+      "note": "Получение состава",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E3",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/latest/black-duck-documentation/about-correlated-scanning.html",
+      "note": "Совпадения и сложные артефакты",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E4",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/detect/12.1.1/black-duck-detect/feature-availability-in-online-and-offline-detect-scanning.html",
+      "note": "Режимы и исполнение",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E5",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/2026.7/black-duck-documentation/project-version-bom-page-reference.html",
+      "note": "Ведомость компонентов и доказательства",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E6",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/2026.1/black-duck-documentation/viewing-vulnerability-details.html",
+      "note": "Источники знаний и риск безопасности",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E7",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/2026.7/black-duck-documentation/remediating-security-vulnerabilities.html",
+      "note": "Триаж и устранение",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E8",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/2026.7/black-duck-documentation/creating-a-policy-rule.html",
+      "note": "Лицензии и политики",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E9",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/blackduck/latest/black-duck-documentation/software-bill-of-materials-sbom-report.html",
+      "note": "Отчётность, обмен и поиск",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "E10",
+      "subject": "source",
+      "source": "Black Duck SCA",
+      "locator": "https://docs.blackduck.com/r/bridge/latest/bridge-cli-guide/using-bridge-cli-with-black-duck-sca.html",
+      "note": "Интеграции и эксплуатация",
+      "claim_state": "OBSERVED",
+      "confidence": 0.8
+    },
+    {
+      "id": "D1",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/inventory.py",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    },
+    {
+      "id": "D2",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/snippets.py",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    },
+    {
+      "id": "D3",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/catalog.py",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    },
+    {
+      "id": "D4",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/service.py",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    },
+    {
+      "id": "D5",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/web/app.js",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    },
+    {
+      "id": "D6",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/policy.py",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    },
+    {
+      "id": "D7",
+      "subject": "destination",
+      "source": "Sift",
+      "locator": "apps/sift/tests/test_sift.py",
+      "note": "Реализация и границы описаны в README приложения.",
+      "claim_state": "OBSERVED",
+      "confidence": 0.9
+    }
+  ],
+  "screens": [
+    {
+      "id": "S1",
+      "name": "Состав релиза",
+      "states": ["Собран", "Частично проверен", "Есть совпадения"],
+      "evidence_ids": ["E5", "D5"]
+    },
+    {
+      "id": "S2",
+      "name": "Фрагменты",
+      "states": ["На проверке", "Принят", "Отклонён"],
+      "evidence_ids": ["E3", "D2"]
+    }
+  ],
+  "flows": [
+    {
+      "id": "F1",
+      "name": "Проверить состав",
+      "steps": [
+        "Выбрать репозиторий",
+        "Получить компоненты",
+        "Проверить источники",
+        "Экспортировать ведомость"
+      ],
+      "evidence_ids": ["E2", "D1"]
+    },
+    {
+      "id": "F2",
+      "name": "Разобрать фрагмент",
+      "steps": ["Найти совпадение", "Сверить эталон", "Принять или отклонить"],
+      "evidence_ids": ["E3", "D2"]
+    }
+  ],
+  "features": [
+    {
+      "id": "BD001",
+      "name": "Продукт",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD002",
+      "name": "Версия продукта",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD003",
+      "name": "Стадия жизненного цикла",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD004",
+      "name": "Способ распространения",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD005",
+      "name": "Клонирование решений",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD006",
+      "name": "Подпроекты",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD007",
+      "name": "Поля организации",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E1"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD008",
+      "name": "Место сканирования",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD009",
+      "name": "Несколько входов",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD010",
+      "name": "Перепривязка",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD011",
+      "name": "Менеджеры пакетов",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD012",
+      "name": "Транзитивный состав",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD013",
+      "name": "Исключения из охвата",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD014",
+      "name": "Настольный клиент",
+      "priority": "could",
+      "status": "skip",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": [],
+      "scope_reason": "Сейчас: выбор папки через браузер и CLI. Самостоятельный настольный дистрибутив отложен."
+    },
+    {
+      "id": "BD015",
+      "name": "SCM как источник",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E2"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD016",
+      "name": "Сигнатуры файлов и каталогов",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD017",
+      "name": "Собственные сигнатуры",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD018",
+      "name": "Корреляция детекторов",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": ["D1", "D7"]
+    },
+    {
+      "id": "BD019",
+      "name": "Фрагменты кода",
+      "priority": "must",
+      "status": "done",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": ["D2", "D7"]
+    },
+    {
+      "id": "BD020",
+      "name": "Сравнение исходников",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": ["D2", "D7"]
+    },
+    {
+      "id": "BD021",
+      "name": "Уязвимость частичного совпадения",
+      "priority": "must",
+      "status": "done",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": ["D2", "D7"]
+    },
+    {
+      "id": "BD022",
+      "name": "Бинарный анализ",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD023",
+      "name": "Контейнеры",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD024",
+      "name": "Криптография и модели",
+      "priority": "could",
+      "status": "skip",
+      "source_evidence_ids": ["E3"],
+      "target_evidence_ids": [],
+      "scope_reason": "Оставить за рамками OSS-пакетов до появления заказчика с таким типом поставки."
+    },
+    {
+      "id": "BD025",
+      "name": "Полная проверка",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD026",
+      "name": "Проверка изменения",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD027",
+      "name": "Базовая версия",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD028",
+      "name": "Разделение сбора и оценки",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD029",
+      "name": "Сокращённое хранение",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD030",
+      "name": "Диагностика выполнения",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD031",
+      "name": "Масштабирование сканирования",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E4"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD032",
+      "name": "Плоский список",
+      "priority": "must",
+      "status": "done",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD033",
+      "name": "Тип обнаружения",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD034",
+      "name": "Происхождение",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD035",
+      "name": "Контекст использования",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD036",
+      "name": "Навигация к месту обнаружения",
+      "priority": "must",
+      "status": "done",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": ["D5", "D7"]
+    },
+    {
+      "id": "BD037",
+      "name": "Очередь проверки совпадений",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": ["D2", "D7"]
+    },
+    {
+      "id": "BD038",
+      "name": "Ручные изменения",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD039",
+      "name": "Рецензирование",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD040",
+      "name": "Сравнение BOM",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E5"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD041",
+      "name": "База компонентов",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": ["D3", "D7"]
+    },
+    {
+      "id": "BD042",
+      "name": "Собственные бюллетени",
+      "priority": "could",
+      "status": "skip",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": [],
+      "scope_reason": "Использовать открытые OSV и БДУ. Право доступа к закрытому потоку Black Duck не требуется для текущего решения."
+    },
+    {
+      "id": "BD043",
+      "name": "Связь идентификаторов",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": ["D3", "D7"]
+    },
+    {
+      "id": "BD044",
+      "name": "Сопоставление версии",
+      "priority": "must",
+      "status": "done",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": ["D3", "D7"]
+    },
+    {
+      "id": "BD045",
+      "name": "Приоритет",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": ["D3", "D7"]
+    },
+    {
+      "id": "BD046",
+      "name": "Версия с исправлением",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD047",
+      "name": "Достижимость",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD048",
+      "name": "Обновление без изменения продукта",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": ["D3", "D7"]
+    },
+    {
+      "id": "BD049",
+      "name": "Изолированный контур",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E6"],
+      "target_evidence_ids": ["D3", "D7"]
+    },
+    {
+      "id": "BD050",
+      "name": "Первичная находка",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD051",
+      "name": "Исследование применимости",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD052",
+      "name": "Компенсирующая мера",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD053",
+      "name": "Незатронутая версия",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD054",
+      "name": "Исключение и завершение",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD055",
+      "name": "Глобальное решение",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD056",
+      "name": "Приоритизация BDBA",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E7"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD057",
+      "name": "Лицензия версии",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": ["D6", "D7"]
+    },
+    {
+      "id": "BD058",
+      "name": "Несколько лицензий",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": ["D6", "D7"]
+    },
+    {
+      "id": "BD059",
+      "name": "Наборы правил",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": ["D6", "D7"]
+    },
+    {
+      "id": "BD060",
+      "name": "Контекст политики",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": ["D6", "D7"]
+    },
+    {
+      "id": "BD061",
+      "name": "Критичность нарушения",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD062",
+      "name": "Исключение правила",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD063",
+      "name": "Справочник лицензий",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD064",
+      "name": "Лицензионные конфликты",
+      "priority": "could",
+      "status": "skip",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": [],
+      "scope_reason": "Отложено по заданию. Вычисление условий требует утверждённой юридической модели."
+    },
+    {
+      "id": "BD065",
+      "name": "Обязательства и атрибуция",
+      "priority": "could",
+      "status": "skip",
+      "source_evidence_ids": ["E8"],
+      "target_evidence_ids": [],
+      "scope_reason": "Исключено из Sift по решению владельца. Проверка модели и экспорта — полей авторских копирайтов нет."
+    },
+    {
+      "id": "BD066",
+      "name": "Экспорт ведомости",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD067",
+      "name": "Импорт ведомости",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD068",
+      "name": "Связи при обмене",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD069",
+      "name": "Шаблоны поставки",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD070",
+      "name": "VEX",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD071",
+      "name": "Отчёты об уязвимостях",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD072",
+      "name": "Notices",
+      "priority": "could",
+      "status": "skip",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": [],
+      "scope_reason": "Исключить правовой пакет из первой версии. Оставить перечень лицензий в SBOM."
+    },
+    {
+      "id": "BD073",
+      "name": "Портфельный поиск",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD074",
+      "name": "Операционное здоровье",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E9"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD075",
+      "name": "CI и PR",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD076",
+      "name": "Предлагаемое обновление",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD077",
+      "name": "IDE и инструменты",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD078",
+      "name": "Внешний API",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD079",
+      "name": "Уведомления",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD080",
+      "name": "Трекеры и каналы",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD081",
+      "name": "Роли и группы",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD082",
+      "name": "Корпоративный вход",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD083",
+      "name": "Аудит",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD084",
+      "name": "Очереди и хранение",
+      "priority": "must",
+      "status": "partial",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": ["D4", "D7"]
+    },
+    {
+      "id": "BD085",
+      "name": "Отчётная БД и диагностика",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    },
+    {
+      "id": "BD086",
+      "name": "MCP",
+      "priority": "could",
+      "status": "missing",
+      "source_evidence_ids": ["E10"],
+      "target_evidence_ids": []
+    }
+  ],
+  "unknowns": [
+    "Полнота детекции на реальных сборках пользователя и поведение закрытых модулей Black Duck не измерены."
+  ]
+}

@@ -1,0 +1,16 @@
+name: Sift sources
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency: sift-source-update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Перепроверить версии пакетов
+        run: curl --fail --silent --show-error --max-time 110 --request POST --header 'Content-Type:application/json' https://amodu.ru/sift/api/update/osv
+      - name: Проверить выпуск БДУ
+        run: curl --fail --silent --show-error --max-time 180 --request POST --header 'Content-Type:application/json' https://amodu.ru/sift/api/update/bdu

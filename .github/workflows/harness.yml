@@ -27,6 +27,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: python3 -m unittest discover -s apps/sift/tests
+      - run: node --check apps/sift/web/app.js
+      - run: python3 apps/sift/deploy/build.py
       - run: npm run build:sites
       - run: npm run build:memo
       - run: npm run test:wave:api

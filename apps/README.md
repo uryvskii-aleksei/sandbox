@@ -5,6 +5,7 @@
 | Приложение                        | Стек и команды                                                         |
 | --------------------------------- | ---------------------------------------------------------------------- |
 | [Amodu](amodu/README.md)          | Статическая главная amodu.ru. `npm run build:sites -- amodu`           |
+| [Sift](sift/README.md)            | Анализ состава ПО. Python и SQLite.                                    |
 | [Wave](wave/README.md)            | Видеорадио. HTML/CSS/JS + PHP/SQLite. `npm run build:sites -- wave`    |
 | [Purpur](purpur/README.md)        | HTML/CSS/JS + PHP-обработчики. `npm run dev:sites`                     |
 | [Stone Haus](stonehaus/README.md) | Три статические концепции. `npm run dev:sites`                         |

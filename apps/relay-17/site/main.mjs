@@ -299,6 +299,7 @@ function showPanel(kind) {
     setText(byId('result-cause'), deathCauses[game.deathCause] ?? 'Неизвестна');
   }
   byId('control-list').hidden = kind !== 'help';
+  byId('audio-settings').hidden = kind !== 'pause' && kind !== 'resume';
   byId('restart').hidden = kind !== 'pause';
   byId('overlay-account').hidden = kind === 'help';
   dialog.showModal();
@@ -738,6 +739,12 @@ function setup(view) {
   healthButton.addEventListener('click', openHealth);
   document.addEventListener('pointerup', audio.unlock);
   document.addEventListener('keydown', audio.unlock);
+  for (const slider of document.querySelectorAll('[data-audio-level]')) {
+    const key = slider.dataset.audioLevel;
+    slider.value = audio.levels[key];
+    slider.addEventListener('input', () => audio.setLevel(key, slider.valueAsNumber));
+  }
+  window.addEventListener('pagehide', audio.stop);
   startButton.addEventListener('click', start);
   byId('help').addEventListener('click', () => showPanel('help'));
   byId('pause').addEventListener('click', () => showPanel('pause'));
@@ -891,6 +898,7 @@ function setup(view) {
   document.addEventListener('visibilitychange', () => {
     clearInput();
     lastFrame = 0;
+    if (document.hidden) audio.stop();
   });
   new ResizeObserver(() => {
     view.resize();
@@ -900,7 +908,7 @@ function setup(view) {
   function frame(now) {
     const delta = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0;
     lastFrame = now;
-    if (
+    const playing =
       accounts.active &&
       !dialog.open &&
       !atlas.open &&
@@ -908,8 +916,8 @@ function setup(view) {
       !healthCard.open &&
       !mapSelection &&
       !document.hidden &&
-      game.phase === 'playing'
-    ) {
+      game.phase === 'playing';
+    if (playing) {
       tick(game, delta, movement());
       accounts.changed();
       painted = false;
@@ -922,7 +930,8 @@ function setup(view) {
         lastHud = now;
       }
     }
-    audio.play(game.sounds);
+    if (playing && game.phase === 'playing') audio.play(game, gameMinute(game));
+    else audio.stop();
     if (!painted) {
       view.render(game, delta);
       painted = true;

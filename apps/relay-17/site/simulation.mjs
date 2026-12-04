@@ -336,7 +336,7 @@ function shootBow(game, animal) {
     to: { x: target.x, y: target.y },
     until: elapsed + 0.18,
   };
-  soundAt(game, target, 4, 1.2);
+  soundAt(game, target, 4, 1.2, 'bow');
   if (animal) {
     target.returnAt = elapsed + 105;
     leavePickup(game, 'rawMeat', target);
@@ -975,7 +975,7 @@ function interactCar(game, car, action = 'car-open') {
       }
       car.running = true;
       car.nextNoise = game.elapsed + 1;
-      soundAt(game, car, 12, 2.5);
+      soundAt(game, car, 12, 2.5, 'engine');
       report(
         game,
         'Двигатель завёлся. W или ↑ — газ, S или ↓ — тормоз и задний ход, A/D или ←/→ — руль.',
@@ -1237,7 +1237,7 @@ export function swing(game) {
     return;
   player.stamina -= cost;
   player.swing = 0.42;
-  soundAt(game, player, loudness, 1.25);
+  soundAt(game, player, loudness, 1.25, 'swing');
   const hitPower = woundEffects(player).hitPower * power;
   let closest = Infinity;
   for (const zombie of game.zombies) {
@@ -1615,7 +1615,7 @@ export function tick(game, delta, input) {
   for (const car of game.vehicles) {
     if (!car.running || car.nextNoise > game.elapsed || distance(player, car) > 24) continue;
     car.nextNoise = game.elapsed + 0.95;
-    soundAt(game, car, car.moving ? 12 : 9.5, 1.25);
+    soundAt(game, car, car.moving ? 12 : 9.5, 1.25, 'engine');
   }
   for (const [window, pane] of game.windows) {
     if (!pane.rattleAt || pane.rattleAt > game.elapsed) continue;

@@ -363,6 +363,11 @@
             <dd><kbd>Esc</kbd></dd>
           </div>
         </dl>
+        <fieldset class="audio-settings" id="audio-settings" hidden>
+          <legend>Громкость</legend>
+          <label>Музыка <input type="range" min="0" max="100" data-audio-level="music" /></label>
+          <label>Звуки <input type="range" min="0" max="100" data-audio-level="effects" /></label>
+        </fieldset>
         <div class="overlay-actions">
           <button class="primary" type="button" id="overlay-action"></button>
           <button class="secondary" type="button" id="restart" hidden>Начать заново</button>

@@ -41,7 +41,7 @@ test('building preserves original bytes, refreshes generated output and retains 
 test('Amodu resources resolve from both the domain root and its deployment directory', (t) => {
   const f = fixture(t);
   const source =
-    '<link href="./styles.css"><img src="./assets/stonehaus.webp"><a href="#content">Skip</a>';
+    '<link href="./styles.css"><img src="./assets/stonehaus.webp"><a href="#content">Skip</a><a href="/wave/">Wave</a><a href="/relay-17/">Quarantine</a>';
   const index = f.write('amodu/site/index.html', source);
   f.write('amodu/site/styles.css', 'body { color: #fff; }');
   f.write('amodu/site/assets/stonehaus.webp', Buffer.from([0, 128, 255]));
@@ -50,9 +50,11 @@ test('Amodu resources resolve from both the domain root and its deployment direc
   const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
   assert.equal(fs.readFileSync(index, 'utf8'), source);
   assert.ok(html.includes('href="#content"'));
+  for (const route of ['/wave/', '/relay-17/'])
+    assert.ok(html.includes(`href="https://amodu.ru${route}"`));
   for (const route of ['/', '/amodu/']) {
     const page = new URL(route, 'https://example.test');
-    const resources = [...html.matchAll(/(?:href|src)="([^#][^"]*)"/g)];
+    const resources = [...html.matchAll(/<(?:link|img)\b[^>]*?(?:href|src)="([^"]+)"/g)];
     assert.equal(resources.length, 2);
     for (const [, reference] of resources) {
       const { pathname } = new URL(reference, page);

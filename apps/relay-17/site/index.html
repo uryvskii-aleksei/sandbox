@@ -25,7 +25,7 @@
       <div class="clock" aria-label="Игровые день и время суток">
         <span class="eyebrow" id="day">День 01</span>
         <time id="clock" datetime="18:42">18:42</time>
-        <span class="clock-period" id="day-period">Вечер</span>
+        <span class="clock-period" id="day-period">Вечер</span> <span id="travel-mode"></span>
       </div>
       <div class="vitals" aria-label="Состояние персонажа">
         <div class="vital health">
@@ -50,11 +50,12 @@
           class="utility"
           type="button"
           id="open-health"
+          aria-keyshortcuts="H"
           aria-haspopup="dialog"
           aria-label="Карточка персонажа"
           title="Карточка персонажа (H)"
         >
-          <span class="person-icon" aria-hidden="true"></span>
+          <span class="person-icon" aria-hidden="true"></span><kbd aria-hidden="true">H</kbd>
         </button>
         <button class="utility" type="button" id="help" aria-label="Управление" title="Управление">
           <span aria-hidden="true">?</span>
@@ -74,6 +75,9 @@
         Для игры нужен браузер с поддержкой Canvas.
       </canvas>
 
+      <button id="infection-alert" class="panel" type="button" aria-haspopup="dialog" hidden>
+        ⚠ Зомби-инфекция <kbd>H</kbd>
+      </button>
       <button class="primary start" type="button" id="start">Начать выживание</button>
 
       <button
@@ -117,38 +121,12 @@
             Рюкзак <kbd>I</kbd>
           </button>
         </div>
-        <div class="slots">
-          <button
-            class="slot"
-            type="button"
-            data-item="water"
-            aria-label="Выпить воду. 1 в запасе"
-            title="Выпить воду (1)"
-          >
-            <kbd>1</kbd><span class="item-icon item-water" aria-hidden="true"></span
-            ><span class="count" id="count-water">1</span><span class="item-name">Вода</span>
-          </button>
-          <button
-            class="slot"
-            type="button"
-            data-item="food"
-            aria-label="Съесть консервы. 1 в запасе"
-            title="Съесть консервы (2)"
-          >
-            <kbd>2</kbd><span class="item-icon item-food" aria-hidden="true"></span
-            ><span class="count" id="count-food">1</span><span class="item-name">Консервы</span>
-          </button>
-          <button
-            class="slot"
-            type="button"
-            data-item="med"
-            aria-label="Использовать бинт. 1 в запасе"
-            title="Использовать бинт (3)"
-          >
-            <kbd>3</kbd><span class="item-icon item-med" aria-hidden="true"></span
-            ><span class="count" id="count-med">1</span><span class="item-name">Бинт</span>
-          </button>
-        </div>
+        <div class="slots" id="quick-slots"></div>
+        <template id="quick-slot"
+          ><button class="slot" type="button">
+            <kbd></kbd><span class="item-icon" aria-hidden="true"></span><span class="count"></span
+            ><span class="item-name"></span></button
+        ></template>
       </section>
 
       <div class="touch-controls" role="group" aria-label="Экранное управление" hidden>
@@ -330,12 +308,12 @@
             <dd><kbd>M</kbd></dd>
           </div>
           <div>
-            <dt>Бег</dt>
+            <dt>Переключить бег</dt>
             <dd><kbd>Shift</kbd></dd>
           </div>
           <div>
-            <dt>Пригнуться и красться</dt>
-            <dd>Удерживать <kbd>Ctrl</kbd></dd>
+            <dt>Переключить скрытность</dt>
+            <dd><kbd>Ctrl</kbd></dd>
           </div>
           <div>
             <dt>Действия с окном или дверью</dt>
@@ -382,8 +360,8 @@
             <dd><kbd>Пробел</kbd></dd>
           </div>
           <div>
-            <dt>Вода, еда, бинт</dt>
-            <dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dd>
+            <dt>Предметы быстрого доступа</dt>
+            <dd><kbd>1</kbd> – <kbd>9</kbd></dd>
           </div>
           <div>
             <dt>Пауза</dt>
@@ -441,9 +419,56 @@
           <h2 id="health-card-title">Состояние персонажа</h2>
           <button class="secondary" id="close-health" type="button">Закрыть</button>
         </div>
-        <p id="health-overview" role="status"></p>
+        <p id="health-overview"></p>
+        <p id="health-infection"></p>
+        <div id="health-poison" hidden>
+          <span>Пищевое отравление · усиленная жажда и слабость</span>
+          <button type="button" class="secondary" id="treat-poison">Принять таблетки</button>
+        </div>
         <div class="health-layout">
-          <div class="body-map" id="body-map" role="group" aria-label="Части тела"></div>
+          <div class="body-map" id="body-map" role="group" aria-label="Части тела">
+            <svg viewBox="0 0 140 223" role="group" aria-label="Вид спереди">
+              <g data-part="head" role="button" tabindex="0">
+                <path d="M58 22 Q58 7 70 7 Q82 7 82 22 L80 33 Q77 41 70 42 Q63 40 60 33Z" />
+                <text x="70" y="25" aria-hidden="true"></text>
+              </g>
+              <g data-part="torso" role="button" tabindex="0">
+                <path
+                  d="M65 43 Q70 45 75 43 L77 48 Q89 50 94 56 L90 77 Q86 89 84 102 L87 116 Q81 124 71 126 Q60 123 53 116 L56 101 Q55 90 49 76 L46 56 Q51 50 63 48Z"
+                />
+                <text x="70" y="75" aria-hidden="true"></text>
+              </g>
+              <g data-part="rightArm" role="button" tabindex="0">
+                <path
+                  d="M44 55 Q39 56 37 66 L32 87 L26 110 L23 125 Q22 134 27 135 L34 127 L35 117 L43 98 L47 87 L51 77Z"
+                />
+                <text x="39" y="86" aria-hidden="true"></text>
+              </g>
+              <g data-part="leftArm" role="button" tabindex="0">
+                <path
+                  d="M96 55 Q101 56 103 66 L108 87 L114 110 L117 125 Q118 134 113 135 L106 127 L105 117 L97 98 L93 87 L89 77Z"
+                />
+                <text x="101" y="86" aria-hidden="true"></text>
+              </g>
+              <g data-part="rightLeg" role="button" tabindex="0">
+                <path
+                  d="M54 119 Q60 125 68 128 L67 150 L64 168 Q66 182 61 203 L61 213 Q57 217 46 215 Q44 213 52 206 L54 177 L52 164 Q48 140 54 119Z"
+                />
+                <text x="59" y="158" aria-hidden="true"></text>
+              </g>
+              <g data-part="leftLeg" role="button" tabindex="0">
+                <path
+                  d="M86 119 Q80 125 72 128 L73 150 L76 168 Q74 182 79 203 L79 213 Q83 217 94 215 Q96 213 88 206 L86 177 L88 164 Q92 140 86 119Z"
+                />
+                <text x="81" y="158" aria-hidden="true"></text>
+              </g>
+              <path
+                class="anatomy"
+                d="M62 24l5 1m6 0 5-1m-11 9q3 2 6 0M55 60l12 3m6 0 12-3M70 65v15m-14-5q6 4 11 2m6 0q6 2 11-2M62 92q8 5 16 0M55 163q4 3 8 1m14 0q4 2 8-1"
+              />
+            </svg>
+            <p id="injury-key">Повреждений нет</p>
+          </div>
           <section class="wound-detail" aria-labelledby="wound-part">
             <h3 id="wound-part"></h3>
             <div id="wound-list"></div>
@@ -459,8 +484,17 @@
           <h2 id="bag-title">Рюкзак</h2>
           <button class="secondary" id="close-bag" type="button">Закрыть</button>
         </div>
-        <p class="equipment-summary" id="bag-equipment"></p>
-        <ul class="bag-items" id="bag-items" aria-label="Предметы в рюкзаке"></ul>
+        <div class="bag-columns">
+          <section id="pack-pane" aria-label="Ваш рюкзак">
+            <p class="equipment-summary" id="bag-equipment"></p>
+            <ul class="bag-items" id="bag-items" aria-label="Предметы в рюкзаке"></ul>
+          </section>
+          <section id="container-pane" hidden aria-labelledby="container-name">
+            <h3 id="container-name"></h3>
+            <p id="container-location"></p>
+            <ul class="bag-items" id="container-items"></ul>
+          </section>
+        </div>
         <p id="bag-feedback" role="status">Выберите предмет, чтобы открыть меню действий.</p>
       </div>
     </dialog>

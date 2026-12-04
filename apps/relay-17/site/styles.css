@@ -1,4 +1,8 @@
 :root {
+  --map-cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='27' viewBox='0 0 24 27'%3E%3Cpath d='M3 2 20 14 12 15 9 23Z' fill='%23eee3c6' stroke='%23262c24' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m7 8 8 5-5 1Z' fill='%23be844c'/%3E%3C/svg%3E")
+      3 2,
+    default;
   color-scheme: dark;
   --bg: #1a1d18;
   --panel: #22251dec;
@@ -822,7 +826,7 @@ dialog::backdrop {
 }
 
 #scene {
-  cursor: crosshair;
+  cursor: var(--map-cursor);
 }
 
 button.map {
@@ -881,7 +885,7 @@ button.map:hover {
   height: auto;
   max-height: 66dvh;
   border: 1px solid var(--dim-line);
-  cursor: crosshair;
+  cursor: var(--map-cursor);
 }
 
 .atlas-legend {
@@ -955,7 +959,7 @@ button.map:hover {
 }
 
 #scene.placing-furniture {
-  cursor: crosshair;
+  cursor: var(--map-cursor);
 }
 
 .atlas-legend .atlas-touch-hint,
@@ -1253,57 +1257,205 @@ button.map:hover {
 }
 
 .body-map {
-  display: grid;
-  grid-template-columns: 1fr 0.9fr 0.9fr 1fr;
-  grid-template-rows: 2.65rem 3.6rem 3.75rem;
-  gap: 0.2rem;
-  padding: 0.65rem 0.35rem;
-  background: #242820;
+  padding: 0.6rem;
+  text-align: center;
+  background: radial-gradient(ellipse, #323a2f, #22271f);
   border: 1px solid var(--dim-line);
 }
-
-.body-part {
-  min-width: 0;
-  border: 1px solid #646653;
-  border-radius: 0.46rem;
-  background: #41483a;
+.body-map svg {
+  height: clamp(11rem, 36vh, 16rem);
+  width: 100%;
+}
+.body-map [data-part] {
+  cursor: pointer;
+  outline: none;
+}
+.body-map [data-part] path {
+  fill: #657061;
+  stroke: #9da58b;
+  stroke-width: 1;
+}
+.body-map .injured path {
+  fill: #935f48;
+}
+.body-map .infected path {
+  fill: #a24335;
+}
+.body-map [aria-pressed='true'] path,
+.body-map [data-part]:focus-visible path {
+  stroke: #f6d391;
+  stroke-width: 2.4;
+}
+.body-map text {
+  fill: white;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font: bold 11px sans-serif;
+  pointer-events: none;
+}
+.body-map .anatomy {
+  stroke: #c1c7ae;
+  stroke-width: 0.9;
+  opacity: 0.62;
+  fill: none;
+  pointer-events: none;
+}
+#injury-key {
+  white-space: pre-line;
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin: 0.4rem 0 0;
+}
+#open-health {
+  position: relative;
+}
+#open-health kbd {
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  padding: 0 2px;
+  font-size: 0.55rem;
+}
+#infection-alert {
+  top: 1rem;
+  left: 1rem;
+  padding: 0.55rem 0.75rem;
+}
+#health-infection,
+#health-poison {
+  padding: 0.55rem 0.75rem;
+  margin: 0.55rem 0;
+  font-size: 0.85rem;
+  background: #34392d;
   color: var(--text);
-  font: 700 0.82rem var(--mono);
 }
-
-.body-part[aria-pressed='true'] {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+#infection-alert,
+#health-infection.confirmed,
+#health-poison {
+  background: #54352e;
+  color: #ffdcbb;
+  border-left: 3px solid #d18a65;
 }
-
-.body-part.injured {
-  background: #59372e;
+#travel-mode {
+  color: var(--accent);
 }
-
-.body-part.head {
-  grid-area: 1 / 2 / 2 / 4;
-  justify-self: center;
-  width: 2.45rem;
-  border-radius: 42%;
+.inventory {
+  width: max-content;
+  max-width: calc(100% - 1.4rem);
 }
-.body-part.torso {
-  grid-area: 2 / 2 / 3 / 4;
+.slots {
+  overflow-x: auto;
 }
-.body-part.rightArm {
-  grid-area: 2 / 1 / 3 / 2;
-  transform: rotate(8deg);
+.slot {
+  flex-shrink: 0;
 }
-.body-part.leftArm {
-  grid-area: 2 / 4 / 3 / 5;
-  transform: rotate(-8deg);
+.map-menu {
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
 }
-.body-part.rightLeg {
-  grid-area: 3 / 2 / 4 / 3;
+.bag.searching {
+  width: min(56rem, calc(100% - 1rem));
 }
-.body-part.leftLeg {
-  grid-area: 3 / 3 / 4 / 4;
+.bag.searching .bag-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.8rem;
 }
-
+.bag.searching .bag-columns section {
+  padding: 0.45rem;
+  border: 1px solid var(--dim-line);
+  min-width: 0;
+}
+.bag.searching section.drop-ready {
+  border-color: var(--accent);
+  background: #373b2a;
+}
+#container-name {
+  margin: 0;
+  font-size: 1rem;
+}
+#container-location {
+  margin: 0.35rem 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.transfer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2rem;
+  gap: 0.15rem;
+}
+.bag-items .transfer-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  padding: 0;
+}
+#container-items button {
+  grid-template-columns: 0.8rem 1.4rem minmax(0, 1fr) auto;
+}
+.bag-items [draggable='true'] {
+  cursor: grab;
+}
+.bag.searching .bag-items button .bag-item-count {
+  max-width: 8rem;
+}
+.item-oatBar,
+.item-berryBar,
+.item-cookedMeat,
+.item-rawMeat,
+.item-bedroll,
+.item-rags,
+.item-charcoal {
+  width: 1.32rem;
+  height: 0.78rem;
+  box-shadow:
+    inset 0.18rem 0 #ded1ab88,
+    inset -0.18rem 0 #ded1ab88;
+  transform: rotate(-15deg);
+}
+.item-apple {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 42% 40% 55% 55%;
+}
+.item-pistol,
+.item-shotgun,
+.item-rifle {
+  width: 1.6rem;
+  height: 0.8rem;
+  clip-path: polygon(0 0, 100% 0, 100% 30%, 50% 43%, 35% 100%, 10% 100%, 19% 40%, 0 47%);
+  transform: rotate(-10deg);
+}
+.item-pistol {
+  width: 1.1rem;
+}
+@media (min-width: 950px) {
+  .inventory {
+    max-width: 52%;
+  }
+}
+@media (max-width: 600px) {
+  .bag.searching .bag-columns {
+    gap: 0.25rem;
+  }
+  .bag.searching .bag-columns section {
+    padding: 0.25rem;
+  }
+  .bag.searching .bag-items button:not(.transfer-arrow) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: 0.76rem;
+    padding: 0.3rem;
+  }
+  .bag.searching .bag-items .bag-item-count {
+    flex-basis: 100%;
+    text-align: left;
+  }
+  .bag.searching .transfer-row {
+    grid-template-columns: minmax(0, 1fr) 1.45rem;
+  }
+}
 .wound-detail h3,
 .wound-detail h4,
 .wound-detail p {

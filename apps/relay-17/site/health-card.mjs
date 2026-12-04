@@ -1,4 +1,4 @@
-import { applyTreatment } from './simulation.mjs';
+import { applyTreatment, useItem } from './simulation.mjs';
 import { bodyParts, canTreat, woundLabels } from './wounds.mjs';
 
 export function createHealthCard(dialog, getGame, onChange) {
@@ -8,21 +8,28 @@ export function createHealthCard(dialog, getGame, onChange) {
   const feedback = dialog.querySelector('#health-feedback');
   const overview = dialog.querySelector('#health-overview');
   let selected = 'torso';
-  const buttons = Object.entries(bodyParts).map(([part, label]) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `body-part ${part}`;
-    button.dataset.part = part;
-    button.title = label;
+  let lastView = '';
+  const buttons = [...partMap.querySelectorAll('[data-part]')];
+  for (const button of buttons) {
     button.addEventListener('click', () => {
-      selected = part;
+      selected = button.dataset.part;
       feedback.textContent = '';
       render();
     });
-    partMap.append(button);
-    return button;
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        selected = button.dataset.part;
+        render();
+      }
+    });
+  }
+  dialog.querySelector('#treat-poison').addEventListener('click', () => {
+    const game = getGame();
+    useItem(game, 'charcoal');
+    render();
+    onChange();
   });
-
   function treatment(wound, key, label) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -31,7 +38,14 @@ export function createHealthCard(dialog, getGame, onChange) {
     button.disabled = !canTreat(getGame(), wound, key);
     button.addEventListener('click', () => {
       const game = getGame();
-      applyTreatment(game, wound, key);
+      const current = game.player.wounds.find(
+        (w) =>
+          w.part === wound.part &&
+          w.type === wound.type &&
+          w.bleedingUntil === wound.bleedingUntil &&
+          w.bandaged === wound.bandaged,
+      );
+      if (current) applyTreatment(game, current, key);
       feedback.textContent = game.log.at(-1).text;
       render();
       onChange();
@@ -45,23 +59,58 @@ export function createHealthCard(dialog, getGame, onChange) {
     const { player, elapsed, inventory } = game;
     const { health, wounds, infection } = player;
     overview.textContent = [
+      `Усталость ${Math.round(player.fatigue)}%`,
       `Тепло ${Math.round(player.warmth)}% · Намокание ${Math.round(player.wetness)}%`,
       `Здоровье ${Math.round(health)} из 100`,
-      infection
-        ? `Заражение · ${bodyParts[infection.part].toLowerCase()}`
-        : 'Симптомов заражения нет',
     ].join(' · ');
+    const infectionText = dialog.querySelector('#health-infection');
+    infectionText.textContent = infection
+      ? `⚠ Зомби-инфекция · ${bodyParts[infection.part]}`
+      : 'Признаков зомби-инфекции нет';
+    infectionText.classList.toggle('confirmed', Boolean(infection));
+    dialog.querySelector('#health-poison').hidden = !player.foodPoisoned;
+    const pills = dialog.querySelector('#treat-poison');
+    pills.disabled = !inventory.charcoal;
+    pills.textContent = inventory.charcoal
+      ? `Принять таблетки · ${inventory.charcoal}`
+      : 'Таблеток в рюкзаке нет';
+    const signature = JSON.stringify([
+      selected,
+      infection?.part,
+      wounds.map((w) => [w, elapsed < w.bleedingUntil]),
+      inventory.med,
+      inventory.medkit,
+      inventory.antiseptic,
+    ]);
+    if (signature === lastView) return;
+    lastView = signature;
+    const summaries = [];
     for (const button of buttons) {
       const { part } = button.dataset;
-      const count = wounds.filter((wound) => wound.part === part).length;
-      button.classList.toggle('injured', count > 0);
-      button.setAttribute('aria-pressed', String(selected === part));
+      const local = wounds.filter((w) => w.part === part);
+      const types = [...new Set(local.map((w) => woundLabels[w.type]))].join(', ');
+      const infected = infection?.part === part;
+      button.classList.toggle('injured', Boolean(local.length));
+      button.classList.toggle('infected', infected);
+      button.setAttribute('aria-pressed', String(part === selected));
       button.setAttribute(
         'aria-label',
-        count ? `${bodyParts[part]} · Повреждения ${count}` : bodyParts[part],
+        [bodyParts[part], types, infected && 'Зомби-инфекция'].filter(Boolean).join(' · '),
       );
-      button.textContent = count || '';
+      button.querySelector('text').textContent = infected
+        ? '!'
+        : local.length
+          ? local.every((w) => w.bandaged)
+            ? '+'
+            : local.some((w) => w.type === 'bite')
+              ? 'У'
+              : local.some((w) => w.type === 'cut')
+                ? 'П'
+                : 'Ц'
+          : '';
+      if (local.length) summaries.push(bodyParts[part] + ' · ' + types);
     }
+    dialog.querySelector('#injury-key').textContent = summaries.join('\n') || 'Повреждений нет';
     partLabel.textContent = bodyParts[selected];
     const cards = wounds
       .filter((wound) => wound.part === selected)
@@ -98,11 +147,16 @@ export function createHealthCard(dialog, getGame, onChange) {
   }
 
   dialog.querySelector('#close-health').addEventListener('click', () => dialog.close());
-  return function open() {
-    selected = getGame().player.wounds.at(-1)?.part ?? 'torso';
-    feedback.textContent = '';
-    render();
-    dialog.showModal();
-    dialog.querySelector('#close-health').focus();
+  return {
+    render,
+    open() {
+      selected =
+        getGame().player.infection?.part ?? getGame().player.wounds.at(-1)?.part ?? 'torso';
+      lastView = '';
+      feedback.textContent = '';
+      render();
+      dialog.showModal();
+      dialog.querySelector('#close-health').focus();
+    },
   };
 }

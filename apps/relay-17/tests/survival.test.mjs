@@ -11,6 +11,7 @@ import {
   swing,
   tick,
   travel,
+  transferItem,
   useItem,
 } from '../site/simulation.mjs';
 import { addWound } from '../site/wounds.mjs';
@@ -159,6 +160,9 @@ test('смена рюкзака учитывает фактическую заг
   const crate = supplies[0];
   Object.assign(game.player, { x: crate.x - 0.82, y: crate.y });
   interact(game, crate);
+  assert.equal(game.searchTarget, crate);
+  assert.equal(transferItem(game, crate, 'food', 'take'), true);
+  assert.equal(transferItem(game, crate, 'boards', 'take'), false);
   assert.equal(bagUsed(game), 14);
   assert.deepEqual(game.containerItems.get(crate), { boards: 2 });
   assert.equal(game.opened.has(crate), false);
@@ -170,7 +174,8 @@ test('смена рюкзака учитывает фактическую заг
   assert.equal(game.inventory.satchel, 1);
   assert.equal(bagCapacity(game), 23);
   interact(game, crate);
-  interact(game, crate);
+  transferItem(game, crate, 'boards', 'take');
+  transferItem(game, crate, 'boards', 'take');
   assert.equal(game.inventory.boards, 2);
   assert.equal(game.opened.has(crate), true);
 

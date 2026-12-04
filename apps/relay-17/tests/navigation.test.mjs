@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canApproach, routeTo } from '../site/navigation.mjs';
-import { createGame, tick, travel } from '../site/simulation.mjs';
+import { createGame, tick, transferItem, travel } from '../site/simulation.mjs';
 import { blocked, districts, spawn, supplies, terrain } from '../site/world.mjs';
 
 const idle = { x: 0, y: 0 };
@@ -19,6 +19,10 @@ test('по щелчку персонаж обходит стену и обыск
     assert.equal(blocked(game.player.x, game.player.y), false);
   }
   assert.equal(game.order, null);
+  assert.equal(game.searchTarget, target);
+  assert.equal(game.inventory.boards, 0);
+  for (let i = 0; i < target.items.boards; i++)
+    assert.ok(transferItem(game, target, 'boards', 'take'));
   assert.equal(game.inventory.boards, target.items.boards);
   assert.deepEqual([...game.opened], [target]);
 });

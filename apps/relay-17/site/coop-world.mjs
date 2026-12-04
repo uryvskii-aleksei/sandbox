@@ -1,6 +1,8 @@
 import {
   createGame,
+  gameMinute,
   travel,
+  transferItem,
   placeFurniture,
   interact,
   quickInteract,
@@ -11,12 +13,12 @@ import {
   swing,
   tick,
 } from './simulation.mjs';
-import { captureGame, captureSurvivor, restoreGame } from './save-game.mjs';
+import { captureGame, captureSurvivor, restoreGame, savedBed } from './save-game.mjs';
 import { distance } from './navigation.mjs';
 import { roomFurniture, originalFurniture, furnitureAt } from './furniture.mjs';
 import { size, supplies, openingsNear, treesNear, visible } from './world.mjs';
 import { carStances } from './vehicles.mjs';
-import { items } from './items.mjs';
+import { bindItem, items } from './items.mjs';
 
 const fields = [
   'player',
@@ -27,6 +29,8 @@ const fields = [
   'sleep',
   'crouching',
   'order',
+  'searchTarget',
+  'searchSerial',
   'movingFurniture',
   'phase',
   'deathCause',
@@ -35,12 +39,14 @@ const fields = [
 const stateOf = (game) => Object.fromEntries(fields.map((key) => [key, game[key]]));
 function asSurvivor(game, member, action) {
   const previous = stateOf(game);
+  game.hostBed = previous.sleep?.bed;
   Object.assign(game, member.state);
   try {
     return action();
   } finally {
     Object.assign(member.state, stateOf(game));
     Object.assign(game, previous);
+    game.hostBed = null;
   }
 }
 export function targetRef(target) {
@@ -73,6 +79,9 @@ function resolve(game, ref) {
       break;
     case 'pickup':
       candidates = game.pickups;
+      break;
+    case 'bedroll':
+      candidates = game.bedrolls;
       break;
     case 'campfire':
       candidates = game.campfires;
@@ -122,6 +131,12 @@ function execute(game, command) {
       break;
     case 'use':
       if (Object.hasOwn(items, key)) useItem(game, key);
+      break;
+    case 'transfer':
+      transferItem(game, target, key, action);
+      break;
+    case 'bind':
+      bindItem(game, key, command.slot);
       break;
     case 'drop':
       if (Object.hasOwn(items, key)) dropItem(game, key);
@@ -181,7 +196,7 @@ function arrivalBeside(game, occupied) {
 function restoreMember(world, data, game) {
   const copy = restoreGame({ ...world, ...data.save });
   if (copy.vehicle) copy.vehicle = game.vehicles[copy.vehicles.indexOf(copy.vehicle)];
-  if (copy.sleep) copy.sleep.bed = furnitureAt(game, originalFurniture(copy.sleep.bed));
+  if (copy.sleep) copy.sleep.bed = savedBed(game, data.save.sleep[0]);
   return {
     login: data.login,
     ack: data.ack,
@@ -218,6 +233,7 @@ export function hostWorld(frame) {
       if (!member) {
         const fresh = createGame();
         fresh.phase = 'playing';
+        fresh.player.freshSince = gameMinute(game);
         member = { login, state: stateOf(fresh) };
         members.set(String(id), member);
       }
@@ -233,6 +249,8 @@ export function hostWorld(frame) {
           sleep: null,
           order: null,
           movingFurniture: null,
+          searchTarget: null,
+          searchSerial: 0,
         });
         member.ack = 0;
         member.token = input.token;
@@ -243,6 +261,7 @@ export function hostWorld(frame) {
         y: [-1, 0, 1].includes(input.y) ? input.y : 0,
         sprint: input.sprint === true,
         crouch: input.crouch === true,
+        look: input.look,
       };
       if (playing)
         asSurvivor(game, member, () => {
@@ -253,6 +272,7 @@ export function hostWorld(frame) {
           }
         });
     }
+    for (const member of members.values()) if (!member.online) member.state.sleep = null;
     game.companions = [...members.values()]
       .filter((m) => m.online)
       .map((m) => ({
@@ -260,13 +280,21 @@ export function hostWorld(frame) {
         equipment: m.state.equipment,
         login: m.login,
         vehicle: m.state.vehicle,
+        sleep: m.state.sleep,
       }));
   }
+  game.bedOccupied = (bed) =>
+    game.hostBed === bed ||
+    [...members.values()].some((m) => m.state.player !== game.player && m.state.sleep?.bed === bed);
   game.occupiedCar = (car) =>
     [...members.values()].some((m) => m.state.player !== game.player && m.state.vehicle === car) ||
     (game.player !== hostPlayer && hostVehicle === car);
   let hostVehicle = game.vehicle;
   function advance(delta, input) {
+    const active = [...members.values()].filter(
+      (member) => member.online && member.state.phase === 'playing',
+    );
+    game.fastSleep = Boolean(game.sleep && active.every((member) => member.state.sleep));
     hostPlayer = game.player;
     hostVehicle = game.vehicle;
     for (const member of members.values())
@@ -281,6 +309,8 @@ export function hostWorld(frame) {
         ack: member.ack,
         token: member.token,
         online: member.online,
+        search: targetRef(member.state.searchTarget),
+        searchSerial: member.state.searchSerial,
         selected: targetRef(
           member.state.movingFurniture && furnitureAt(game, member.state.movingFurniture),
         ),
@@ -296,6 +326,8 @@ export function guestWorld(frame, id, hostLogin) {
   if (!own) return null;
   const game = restoreGame({ ...frame.world, ...own.save });
   game.cooperative = true;
+  game.searchTarget = resolve(game, own.search);
+  game.searchSerial = own.searchSerial ?? 0;
   const chosen = resolve(game, own.selected);
   game.movingFurniture = chosen ? originalFurniture(chosen) : null;
   const others = [
@@ -309,6 +341,11 @@ export function guestWorld(frame, id, hostLogin) {
     player: save.player,
     equipment: save.equipment,
     vehicle: save.vehicle,
+    sleep: save.sleep ? { bed: savedBed(game, save.sleep[0]) } : null,
   }));
+  game.fastSleep = Boolean(
+    game.sleep && others.every(({ save }) => save.phase === 'lost' || save.sleep),
+  );
+  game.bedOccupied = (bed) => game.companions.some((peer) => peer.sleep?.bed === bed);
   return game;
 }

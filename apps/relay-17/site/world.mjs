@@ -36,7 +36,7 @@ export const supplies = [
     y: 17.05,
     kind: 'cabinet',
     name: 'Медицинский шкаф',
-    items: { med: 2, medkit: 1, antiseptic: 2 },
+    items: { med: 2, medkit: 1, antiseptic: 2, charcoal: 2 },
   },
   {
     x: 7.1,
@@ -102,7 +102,7 @@ export const supplies = [
     y: 13.2,
     kind: 'toolbox',
     name: 'Походный набор',
-    items: { lighter: 1, bottle: 1, boards: 1 },
+    items: { lighter: 1, bottle: 1, boards: 1, bedroll: 1 },
   },
   {
     x: 24.9,

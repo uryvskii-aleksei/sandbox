@@ -133,7 +133,10 @@ export function installCoop({ account, getGame, replace, saveSolo, canPlay, move
         let keys = { x: 0, y: 0 };
         if (canPlay() && session.playing) {
           const current = movement();
-          keys = current.x || current.y ? current : (session.lastMotion ?? current);
+          keys =
+            current.x || current.y
+              ? current
+              : { ...(session.lastMotion ?? current), look: current.look };
         }
         session.lastMotion = null;
         const data = await roomRequest(session, {
@@ -306,6 +309,9 @@ export function installCoop({ account, getGame, replace, saveSolo, canPlay, move
       if (room?.host) room.host.advance(delta, keys);
       else if (room) {
         if (keys.x || keys.y) room.lastMotion = keys;
+        const game = getGame();
+        if (Number.isInteger(keys.look) && !game.vehicle && !game.sleep && !game.player.climb)
+          game.player.heading = keys.look;
         const progress = Math.min(1, (performance.now() - room.received) / 400);
         for (const { actor, x, y, dx, dy } of room.tweens ?? []) {
           actor.x = x + dx * progress;

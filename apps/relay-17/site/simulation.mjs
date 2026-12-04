@@ -38,7 +38,15 @@ import {
 } from './openings.mjs';
 import { advanceHordes, followHorde, makeHordes } from './hordes.mjs';
 
-import { bagCapacity, bagUsed, craftBlock, items, pickup, recipes } from './items.mjs';
+import {
+  bagCapacity,
+  bagUsed,
+  craftBlock,
+  defaultHotbar,
+  items,
+  pickup,
+  recipes,
+} from './items.mjs';
 import { addWound, advanceWounds, canTreat, treatWound, woundEffects } from './wounds.mjs';
 import {
   braceDoor,
@@ -52,6 +60,8 @@ import {
   fuelDuration,
   advanceExposure,
   canBuildFire,
+  canLayBedroll,
+  makeBedroll,
   cookedItems,
   cookSeconds,
   fireCommands,
@@ -65,9 +75,12 @@ import {
   waterStands,
 } from './camp.mjs';
 
+import { freshness, shelfLife, storePortion, takePortion } from './food.mjs';
+
 export { items } from './items.mjs';
 
 export const startMinute = 18 * 60 + 42;
+const worldMinutesPerSecond = 1.12;
 export const maxSleepMinutes = 6 * 60;
 export const deathCauses = {
   bite: 'Укус зомби',
@@ -112,6 +125,11 @@ export function createGame({ random = Math.random } = {}) {
       health: 100,
       stamina: 100,
       warmth: 85,
+      fatigue: 0,
+      foodDates: {},
+      hotbar: [...defaultHotbar],
+      freshSince: startMinute,
+      foodPoisoned: false,
       wetness: 0,
       food: 83,
       water: 76,
@@ -140,6 +158,9 @@ export function createGame({ random = Math.random } = {}) {
     alarms: [],
     opened: new Set(),
     containerItems: new Map(),
+    containerDates: new Map(),
+    searchTarget: null,
+    searchSerial: 0,
     windows: new Map(),
     curtains: new Set(),
     doors: new Map(),
@@ -151,6 +172,7 @@ export function createGame({ random = Math.random } = {}) {
     doorBraces: new Map(),
     movingFurniture: null,
     campfires: [],
+    bedrolls: [],
     wildlife: makeWildlife(),
     hordes: makeHordes(random),
     vehicles,
@@ -277,7 +299,19 @@ function shatter(game, position) {
   soundAt(game, position, 12, 5, 'glass');
 }
 
+function layBedroll(game, spot) {
+  if (game.vehicle || !game.inventory.bedroll) return;
+  if (!spot || !canLayBedroll(game, spot) || !canApproach(game.player, spot, game.blocked)) {
+    report(game, 'Для спальника нужен свободный участок рядом.');
+    return;
+  }
+  game.inventory.bedroll--;
+  game.bedrolls.push(makeBedroll(spot.x, spot.y));
+  report(game, 'Спальник разложен. Нажмите E рядом с ним, чтобы лечь.', 'good');
+}
+
 function interactGround(game, target, action) {
+  if (action === 'bedroll-lay') return layBedroll(game, target);
   const { player, inventory } = game;
   if (action === 'collect-river' || action === 'collect-rain') {
     const available =
@@ -320,8 +354,14 @@ function interactGround(game, target, action) {
 }
 
 function finishFireJob(game, fire, cooked) {
-  const { key } = fire.job;
-  leavePickup(game, cooked ? cookedItems[key] : key, fire);
+  const { key, expires } = fire.job;
+  const result = cooked ? cookedItems[key] : key;
+  const minute = gameMinute(game);
+  const expiry =
+    cooked && key === 'rawMeat' && expires !== undefined
+      ? minute + (shelfLife(result) * freshness(key, expires, minute)) / 100
+      : expires;
+  leavePickup(game, result, fire, expiry);
   fire.job = null;
   if (cooked && distance(game.player, fire) < 8)
     report(
@@ -335,6 +375,19 @@ function finishFireJob(game, fire, cooked) {
 
 function interactFire(game, fire, action) {
   if (!fireCommands(game, fire).some(({ id, disabled }) => id === action && !disabled)) return;
+  if (action === 'bedroll-by-fire') {
+    const near = [game.player];
+    for (let i = 0; i < 8; i++)
+      near.push({
+        x: fire.x + Math.cos((i * Math.PI) / 4) * 1.15,
+        y: fire.y + Math.sin((i * Math.PI) / 4) * 1.15,
+      });
+    layBedroll(
+      game,
+      near.find((p) => canLayBedroll(game, p) && canApproach(game.player, p, game.blocked)),
+    );
+    return;
+  }
   if (action === 'fire-light' || action === 'fire-fuel') {
     const fuel = fuelItem(game.inventory);
     game.inventory[fuel]--;
@@ -345,8 +398,9 @@ function interactFire(game, fire, action) {
     if (fire.job) finishFireJob(game, fire, false);
     report(game, 'Костёр потушен.');
   } else {
+    const expires = takePortion(game, action);
     game.inventory[action]--;
-    fire.job = { key: action, readyAt: game.elapsed + cookSeconds };
+    fire.job = { key: action, readyAt: game.elapsed + cookSeconds, expires };
     report(game, action === 'rawMeat' ? 'Мясо жарится.' : 'Вода греется.');
   }
 }
@@ -364,25 +418,29 @@ export function huntCommand(game) {
   };
 }
 
-function shootBow(game, animal) {
+function shoot(game, animal) {
   const { player, inventory, elapsed } = game;
-  const bow = items.huntingBow.ranged;
+  const weapon = items[game.equipment.weapon]?.ranged;
   if (
+    !weapon ||
+    (animal && game.equipment.weapon !== 'huntingBow') ||
     game.phase !== 'playing' ||
-    game.equipment.weapon !== 'huntingBow' ||
     game.vehicle ||
     game.sleep ||
     player.climb ||
     player.swing > 0 ||
-    player.stamina < bow.cost
+    player.stamina < weapon.cost
   )
     return;
-  if (!inventory.arrows) {
-    report(game, 'Нет стрел.');
+  if (!inventory[weapon.ammo]) {
+    report(
+      game,
+      weapon.ammo === 'arrows' ? 'Нет стрел.' : `Нужны боеприпасы · ${items[weapon.ammo].label}.`,
+    );
     return;
   }
   const canHit = (target) =>
-    distance(player, target) <= bow.range && visible(player, target, 0, game.blocked);
+    distance(player, target) <= weapon.range && visible(player, target, 0, game.blocked);
   const target = animal
     ? game.wildlife.includes(animal) && !animal.returnAt && canHit(animal)
       ? animal
@@ -394,22 +452,27 @@ function shootBow(game, animal) {
     report(game, 'Цель слишком далеко или за препятствием.');
     return;
   }
-  player.stamina -= bow.cost;
-  player.swing = 0.55;
-  inventory.arrows--;
+  const rounds = Math.min(inventory[weapon.ammo], weapon.burst ?? 1);
+  player.stamina -= weapon.cost;
+  player.swing = weapon.cooldown;
+  inventory[weapon.ammo] -= rounds;
   turnActor(player, target.x - player.x, target.y - player.y);
   game.shot = {
     from: { x: player.x, y: player.y },
     to: { x: target.x, y: target.y },
     until: elapsed + 0.18,
   };
-  soundAt(game, target, 4, 1.2, 'bow');
+  if (weapon.noise) soundAt(game, player, weapon.noise, 2.4, 'gunshot');
+  else soundAt(game, target, 4, 1.2, 'bow');
   if (animal) {
     target.returnAt = elapsed + 105;
     leavePickup(game, 'rawMeat', target);
     report(game, 'Кролик добыт. Мясо осталось на земле.', 'good');
   } else {
-    target.health = Math.max(0, target.health - bow.power * woundEffects(player).hitPower);
+    target.health = Math.max(
+      0,
+      target.health - weapon.power * rounds * woundEffects(player).hitPower,
+    );
     target.recoil = 0.38;
     target.alerted = true;
     if (!target.health) report(game, 'Заражённый повержен.', 'good');
@@ -438,7 +501,7 @@ function advanceWildlife(game, delta) {
 }
 
 export function gameMinute(game) {
-  return startMinute + Math.floor(game.elapsed * 1.12 + game.sleepMinutes);
+  return startMinute + Math.floor(game.elapsed * worldMinutesPerSecond + game.sleepMinutes);
 }
 
 export function report(game, text, kind = 'normal') {
@@ -452,8 +515,8 @@ export function nearby(game) {
   if (game.vehicle) return game.vehicle;
   if (game.sleep) return game.sleep.bed;
   if (player.climb) return undefined;
-  const reachable = [...supplies, ...game.pickups].filter(
-    (target) => !game.opened.has(target) && canApproach(player, target, blocked),
+  const reachable = [...supplies, ...game.pickups].filter((target) =>
+    canApproach(player, target, blocked),
   );
   reachable.push(
     ...openingsNear(player).filter((opening) => canUseOpening(player, opening, blocked)),
@@ -464,6 +527,7 @@ export function nearby(game) {
     ),
   );
   reachable.push(
+    ...game.bedrolls.filter((b) => canApproach(player, b, blocked)),
     ...game.campfires.filter((fire) => canApproach(player, fire, blocked)),
     ...roomFurniture(game, player).filter(
       (prop) =>
@@ -483,10 +547,28 @@ export function nearby(game) {
 const bedSleep = { id: 'bed-sleep', label: 'Спать' };
 const bedWake = { id: 'bed-wake', label: 'Проснуться' };
 
+function sleepCommand(game, bed) {
+  return game.bedOccupied?.(bed) ? { label: 'Спальное место занято', disabled: true } : bedSleep;
+}
+
+export function bedrollCommands(game, bed) {
+  if (game.sleep?.bed === bed) return [bedWake];
+  const sleep = sleepCommand(game, bed);
+  return [
+    sleep,
+    {
+      id: 'bedroll-pack',
+      label: 'Свернуть и убрать в рюкзак',
+      disabled: Boolean(sleep.disabled || bagUsed(game) >= bagCapacity(game)),
+    },
+  ];
+}
+
 export function furnitureCommands(game, prop) {
   const original = originalFurniture(prop);
   if (game.brokenFurniture.has(original)) return [];
   if (game.sleep) return game.sleep.bed === prop ? [bedWake] : [];
+  if (game.bedOccupied?.(prop)) return [sleepCommand(game, prop)];
   const brace = braceDoor(game, original);
   const transfer = { id: 'furniture-move', label: brace ? 'Отодвинуть мебель' : 'Передвинуть' };
   if (brace) return [transfer];
@@ -497,13 +579,7 @@ export function furnitureCommands(game, prop) {
     disabled: !tool,
   };
   return prop.kind === 'bed'
-    ? [
-        game.cooperative
-          ? { ...bedSleep, disabled: true, label: 'Сон доступен в личной смене' }
-          : bedSleep,
-        transfer,
-        dismantle,
-      ]
+    ? [sleepCommand(game, prop), transfer, dismantle]
     : [transfer, dismantle];
 }
 
@@ -563,7 +639,8 @@ export function quickCommand(game, target, key = 'E') {
     return { id: 'door-open', label: locked ? 'Дверь заперта' : 'Открыть дверь' };
   }
   if (target?.kind === 'tree') return treeCommand(game, target);
-  if (target?.kind === 'bed') return game.sleep ? bedWake : bedSleep;
+  if (target?.kind === 'bed' || target?.kind === 'bedroll')
+    return game.sleep ? bedWake : sleepCommand(game, target);
   if (target?.kind === 'campfire') {
     if (!fireLit(target, game.elapsed)) return fireCommands(game, target)[0];
     return { label: target.job ? 'На костре готовится еда или вода' : 'Костёр · действия по ПКМ' };
@@ -605,7 +682,7 @@ export function interact(game, target = nearby(game), action) {
     return;
   }
   if (target?.kind === 'rabbit') {
-    if (action === 'hunt') shootBow(game, target);
+    if (action === 'hunt') shoot(game, target);
     return;
   }
   if (target?.kind === 'ground' || target?.kind === 'river') {
@@ -627,7 +704,7 @@ export function interact(game, target = nearby(game), action) {
     else interactWindow(game, target, action);
     return;
   }
-  if (!target || game.opened.has(target) || !canApproach(game.player, target, game.blocked)) {
+  if (!target || !canApproach(game.player, target, game.blocked)) {
     report(game, 'Подойдите ближе к предмету.');
     return;
   }
@@ -637,6 +714,16 @@ export function interact(game, target = nearby(game), action) {
       leavePickup(game, 'sticks', game.player);
       report(game, 'Вы собрали хворост. Подберите его у ног.', 'good');
     } else if (!action || action === 'tree-chop') chopTree(game, target);
+    return;
+  }
+  if (target.kind === 'bedroll') {
+    if (!game.bedrolls.includes(target) || game.bedOccupied?.(target)) return;
+    if (!action || action === 'bed-sleep') startSleep(game, target);
+    else if (action === 'bedroll-pack' && bagUsed(game) < bagCapacity(game)) {
+      game.bedrolls.splice(game.bedrolls.indexOf(target), 1);
+      game.inventory.bedroll++;
+      report(game, 'Спальник убран в рюкзак.', 'good');
+    }
     return;
   }
   if (isFurniture(target)) {
@@ -654,35 +741,89 @@ export function interact(game, target = nearby(game), action) {
       return;
     }
     if (!game.pickups.delete(target)) return;
+    if (shelfLife(target.key))
+      storePortion(game, target.key, target.expires ?? startMinute + shelfLife(target.key));
     game.inventory[target.key]++;
     report(game, `Подобран предмет. ${target.name}.`, 'good');
     return;
   }
-  const remaining = game.containerItems.get(target) ?? target.items;
-  const collected = [];
-  const left = {};
-  let space = bagCapacity(game) - bagUsed(game);
-  for (const [key, amount] of Object.entries(remaining)) {
-    const taken = Math.min(amount, space);
-    space -= taken;
-    if (taken) {
-      game.inventory[key] += taken;
-      collected.push(`${items[key].label} ×${taken}`);
+  if (supplies.includes(target)) {
+    game.searchTarget = target;
+    game.searchSerial++;
+    game.order = null;
+  }
+}
+
+export function containerContents(game, target) {
+  return game.containerItems.get(target) ?? (game.opened.has(target) ? {} : target.items);
+}
+
+export function containerPortions(game, target, key) {
+  const dated = game.containerDates.get(target)?.[key];
+  if (dated) return dated;
+  const count = containerContents(game, target)[key] ?? 0;
+  const original = target.items[key] ?? 0;
+  return Array.from(
+    { length: count },
+    (_, i) =>
+      startMinute +
+      shelfLife(key) *
+        (0.12 + 0.88 * noise(target.x, target.y, original - count + i + key.charCodeAt(0))),
+  ).sort((a, b) => a - b);
+}
+
+export function transferItem(game, target, key, direction) {
+  if (
+    !target ||
+    target !== game.searchTarget ||
+    !Object.hasOwn(items, key) ||
+    !['take', 'store'].includes(direction) ||
+    game.phase !== 'playing' ||
+    game.vehicle ||
+    game.sleep ||
+    game.player.climb ||
+    !canApproach(game.player, target, game.blocked)
+  )
+    return false;
+  const stock = { ...containerContents(game, target) };
+  const take = direction === 'take';
+  if (
+    (take && (!stock[key] || bagUsed(game) >= bagCapacity(game))) ||
+    (!take && !game.inventory[key])
+  )
+    return false;
+  if (game.sendCommand) {
+    game.sendCommand({ name: 'transfer', target, key, action: direction });
+    return true;
+  }
+  if (shelfLife(key)) {
+    const dates = game.containerDates.get(target) ?? {};
+    const portions = [...containerPortions(game, target, key)];
+    if (take) storePortion(game, key, portions.shift());
+    else {
+      portions.push(takePortion(game, key));
+      portions.sort((a, b) => a - b);
     }
-    if (taken < amount) left[key] = amount - taken;
+    if (portions.length) dates[key] = portions;
+    else delete dates[key];
+    if (Object.keys(dates).length) game.containerDates.set(target, dates);
+    else game.containerDates.delete(target);
   }
-  if (Object.keys(left).length) game.containerItems.set(target, left);
-  else {
-    game.containerItems.delete(target);
+  game.inventory[key] += take ? 1 : -1;
+  if (!game.inventory[key]) {
+    if (items[key].gear) game.equipment[key] = false;
+    if (game.equipment.weapon === key) game.equipment.weapon = null;
+  }
+  stock[key] = (stock[key] ?? 0) + (take ? -1 : 1);
+  if (!stock[key]) delete stock[key];
+  if (Object.keys(stock).length) {
+    game.opened.delete(target);
+    game.containerItems.set(target, stock);
+  } else {
     game.opened.add(target);
+    game.containerItems.delete(target);
   }
-  if (!collected.length) report(game, 'Рюкзак заполнен.');
-  else
-    report(
-      game,
-      `Припасы пополнены. ${collected.join(', ')}.${Object.keys(left).length ? ' Часть осталась в ящике.' : ''}`,
-      'good',
-    );
+  return true;
 }
 
 function beginClimb(actor, window, duration, dirty = false) {
@@ -811,7 +952,7 @@ function wake(game, message, kind) {
   if (message) report(game, message, kind);
 }
 
-function advanceSleep(game, delta, previousHealth) {
+function advanceSleep(game, delta, previousHealth, actorOnly) {
   const { player, sleep } = game;
   if (!player.health || player.infection?.turnAt <= game.elapsed) {
     wake(game);
@@ -821,13 +962,29 @@ function advanceSleep(game, delta, previousHealth) {
     wake(game, 'Опасность прервала сон.', 'danger');
     return;
   }
-  const minutes = Math.min(sleep.remaining, delta * 60);
+  const minutes = Math.min(
+    sleep.remaining,
+    delta * (game.cooperative && !game.fastSleep ? worldMinutesPerSecond : 60),
+  );
   sleep.remaining -= minutes;
-  game.sleepMinutes += minutes;
-  player.stamina = limit(player.stamina + minutes * 0.3);
+  if (!actorOnly && (!game.cooperative || game.fastSleep)) game.sleepMinutes += minutes;
+  player.fatigue = limit(player.fatigue - minutes * (100 / maxSleepMinutes));
+  player.stamina = limit(player.stamina + minutes * 0.4);
   player.food = limit(player.food - minutes * 0.02);
   player.water = limit(player.water - minutes * 0.03);
   if (sleep.remaining < 0.001) wake(game, 'Вы отдохнули и проснулись.', 'good');
+}
+
+function startSleep(game, prop) {
+  if (sleepThreat(game)) {
+    report(game, 'Заражённые слишком близко. Спать опасно.', 'danger');
+    return;
+  }
+  game.order = null;
+  game.crouching = false;
+  game.player.moving = false;
+  game.sleep = { bed: prop, remaining: maxSleepMinutes };
+  report(game, 'Вы легли спать. Нажмите E, чтобы проснуться.');
 }
 
 function interactFurniture(game, prop, action) {
@@ -838,22 +995,7 @@ function interactFurniture(game, prop, action) {
     report(game, 'Мебель выбрана. Укажите место на полу или закрытую дверь.');
     return;
   }
-  if (action === 'bed-sleep') {
-    if (game.cooperative) {
-      report(game, 'В совместной смене сон недоступен.');
-      return;
-    }
-    if (sleepThreat(game)) {
-      report(game, 'Заражённые слишком близко. Спать опасно.', 'danger');
-      return;
-    }
-    game.order = null;
-    game.crouching = false;
-    game.player.moving = false;
-    game.sleep = { bed: prop, remaining: maxSleepMinutes };
-    report(game, 'Вы легли спать. Нажмите E, чтобы проснуться.');
-    return;
-  }
+  if (action === 'bed-sleep') return startSleep(game, prop);
   if (game.inventory.crowbar) soundAt(game, prop, 6, 1.5, 'wood');
   else if (!startAxeSwing(game, prop)) return;
   const original = originalFurniture(prop);
@@ -876,6 +1018,7 @@ export function placeFurniture(game, point, target) {
   if (game.sendCommand) return game.sendCommand({ name: 'place', point, target });
   const prop = game.movingFurniture;
   if (game.phase !== 'playing' || !prop || game.vehicle || game.player.climb || game.sleep) return;
+  if (game.bedOccupied?.(furnitureAt(game, prop))) return;
   const door = target?.kind === 'door' ? target : null;
   const destination = door ? bracePosition(door, prop) : point;
   const error = furnitureMoveError(game, prop, destination, door);
@@ -1182,6 +1325,17 @@ export function useItem(game, key) {
   if (game.sendCommand) return game.sendCommand({ name: 'use', key });
   if (game.phase !== 'playing' || !game.inventory[key] || game.player.climb || game.sleep) return;
   const { player, equipment, inventory } = game;
+  if (key === 'bedroll') return layBedroll(game, player);
+  if (key === 'charcoal') {
+    if (!player.foodPoisoned) {
+      report(game, 'Сейчас таблетки не требуются.');
+      return;
+    }
+    inventory[key]--;
+    player.foodPoisoned = false;
+    report(game, 'Пищевое отравление прошло.', 'good');
+    return;
+  }
   const { label, effects, gear, medical, slot, capacity, melee, ranged } = items[key];
   if (melee || ranged) {
     if (game.vehicle) return;
@@ -1241,9 +1395,17 @@ export function useItem(game, key) {
     report(game, 'Сейчас это не требуется.');
     return;
   }
+  const expires = takePortion(game, key);
+  const condition = expires === undefined ? 100 : freshness(key, expires, gameMinute(game));
+  const poisoned = condition < 35 && game.random() < (35 - condition) / 45;
   inventory[key]--;
   if (key === 'water') inventory.bottle++;
   for (const [stat, amount] of restore) player[stat] = limit(player[stat] + amount);
+  if (poisoned) {
+    player.foodPoisoned = true;
+    report(game, 'Пищевое отравление. Нужны таблетки от отравления.', 'danger');
+    return;
+  }
   if (medical && player.bleeding) {
     player.bleeding = 0;
     report(game, 'Кровотечение остановлено.', 'good');
@@ -1258,12 +1420,12 @@ export function craftItem(game, key) {
     report(game, `${reason}.`);
     return;
   }
-  const { extra, result, count } = recipes[key];
-  game.inventory[key]--;
+  const { extra, result, count, required = 1, tool } = recipes[key];
+  game.inventory[key] -= required;
   if (extra) game.inventory[extra]--;
   game.inventory[result] += count;
   if (game.equipment.weapon === key) game.equipment.weapon = result;
-  soundAt(game, game.player, 6, 2, 'wood');
+  if (tool) soundAt(game, game.player, 6, 2, 'wood');
   report(game, `Готово · ${items[result].label} ×${count}.`, 'good');
 }
 
@@ -1287,11 +1449,12 @@ export function applyTreatment(game, wound, key) {
   }
 }
 
-function leavePickup(game, key, position = game.player) {
+function leavePickup(game, key, position = game.player, expires) {
   const x = position.x + 0.34;
   const y = position.y - 0.12;
   const blocked = game.blocked(x, y);
   const dropped = pickup(key, blocked ? position.x : x, blocked ? position.y : y);
+  if (shelfLife(key)) dropped.expires = expires ?? gameMinute(game) + shelfLife(key);
   game.pickups.add(dropped);
   return dropped;
 }
@@ -1307,10 +1470,11 @@ export function dropItem(game, key) {
   )
     return;
   const { inventory, equipment } = game;
+  const expires = takePortion(game, key);
   inventory[key]--;
   if (!inventory[key] && items[key].gear) equipment[key] = false;
   if (!inventory[key] && equipment.weapon === key) equipment.weapon = null;
-  const dropped = leavePickup(game, key);
+  const dropped = leavePickup(game, key, game.player, expires);
   report(game, `Предмет на земле. ${dropped.name}.`);
 }
 
@@ -1332,7 +1496,7 @@ export function swing(game) {
   if (game.sendCommand) return game.sendCommand({ name: 'hit' });
   const { player } = game;
   if (items[game.equipment.weapon]?.ranged) {
-    shootBow(game);
+    shoot(game);
     return;
   }
   const {
@@ -1696,10 +1860,25 @@ export function tick(game, delta, input, actorOnly = false) {
   } else if (game.order) {
     advanceOrder(game, pace * delta);
   }
+  if (
+    onFoot &&
+    !player.climb &&
+    !game.sleep &&
+    Number.isInteger(input.look) &&
+    input.look >= 0 &&
+    input.look < 8
+  )
+    player.heading = input.look;
   game.crouching = crouching && !player.climb && !game.vehicle && !game.sleep;
   if (!actorOnly) advanceWildlife(game, delta);
-  if (!player.climb) {
-    player.stamina = limit(player.stamina + delta * (running ? -23 : inMotion ? 8 : 14));
+  if (!game.sleep)
+    player.fatigue = limit(
+      player.fatigue + (delta * worldMinutesPerSecond) / (running ? 7.2 : 10.8),
+    );
+  if (!player.climb && !game.sleep) {
+    const tired = player.fatigue / 100;
+    const change = running ? -23 * (1 + tired) : (inMotion ? 8 : 14) * (1 - 0.55 * tired);
+    player.stamina = limit(player.stamina + delta * change);
   }
   const warmth = player.warmth;
   advanceExposure(game, delta, gameMinute(game));
@@ -1707,8 +1886,14 @@ export function tick(game, delta, input, actorOnly = false) {
     report(game, 'Вы замерзаете. Найдите укрытие или горящий костёр.', 'danger');
   if (!player.warmth) damagePlayer(game, delta * 1.2, 'cold', 0.23);
   const { food, water } = player;
-  player.food = limit(food - delta * 0.46);
-  player.water = limit(water - delta * (running ? 1.24 : 0.65));
+  if (!game.sleep) {
+    player.food = limit(food - delta * 0.46);
+    player.water = limit(water - delta * (running ? 1.24 : 0.65));
+  }
+  if (player.foodPoisoned) {
+    player.water = limit(player.water - delta * 0.6);
+    player.stamina = Math.min(player.stamina, 65);
+  }
   if (!player.food || !player.water) {
     const cause = player.food ? 'thirst' : player.water ? 'hunger' : 'deprivation';
     damagePlayer(game, delta * 2.3, cause, 0.23);
@@ -1776,7 +1961,7 @@ export function tick(game, delta, input, actorOnly = false) {
       }
     }
   }
-  if (game.sleep) advanceSleep(game, delta, previousHealth);
+  if (game.sleep) advanceSleep(game, delta, previousHealth, actorOnly);
   if (player.infection?.turnAt <= game.elapsed || (!player.health && player.infection)) {
     game.deathCause ??= 'infection';
     player.turned = true;

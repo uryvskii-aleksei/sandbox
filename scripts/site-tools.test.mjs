@@ -62,6 +62,36 @@ test('Amodu resources resolve from both the domain root and its deployment direc
   }
 });
 
+test('Relay 17 invalidates the complete module graph when a dependency changes', (t) => {
+  const f = fixture(t);
+  f.write(
+    'relay-17/site/index.html',
+    '<link href="./styles.css"><script src="./main.mjs"></script>',
+  );
+  f.write('relay-17/site/styles.css', 'body { color: #fff; }');
+  f.write('relay-17/site/main.mjs', 'import "./simulation.mjs";');
+  f.write('relay-17/site/simulation.mjs', 'export const sleep = false;');
+  const app = path.join(f.root, 'relay-17');
+  const first = buildSite(app);
+  const firstHtml = fs.readFileSync(path.join(first, 'index.html'), 'utf8');
+
+  f.write('relay-17/site/simulation.mjs', 'export const sleep = true;');
+  const second = buildSite(app);
+  const html = fs.readFileSync(path.join(second, 'index.html'), 'utf8');
+  const patterns = /src="\.\/(assets\/[a-f0-9]+)\/main\.mjs"/;
+  const [, prefix] = html.match(patterns);
+  assert.notEqual(prefix, firstHtml.match(patterns)[1]);
+  assert.equal(
+    fs.readFileSync(path.join(second, prefix, 'main.mjs'), 'utf8'),
+    'import "./simulation.mjs";',
+  );
+  assert.equal(
+    fs.readFileSync(path.join(second, prefix, 'simulation.mjs'), 'utf8'),
+    'export const sleep = true;',
+  );
+  assert.ok(html.includes(`href="./${prefix}/styles.css"`));
+});
+
 test('Purpur build places the main page and legacy versions inside one public mount', (t) => {
   const f = fixture(t);
   f.write('purpur/site/index.html', 'Purpur main');

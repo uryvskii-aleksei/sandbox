@@ -47,7 +47,7 @@ async function preview(t) {
 
   for (let attempt = 0; attempt < 60; attempt++) {
     if (failure) throw failure;
-    const session = await fetch(origin + '/relay-17/api/session').catch(() => null);
+    const session = await fetch(origin + '/quarantine/api/session').catch(() => null);
     if (session?.ok) return origin;
     if (session) throw new Error(await session.text());
     await delay(50);
@@ -61,11 +61,11 @@ test(
   async (t) => {
     const origin = process.env.RELAY_17_PHP_TEST_ORIGIN || (await preview(t));
     await checkRoom(origin);
-    const base = origin + '/relay-17/api/';
-    const client = () => {
+    const base = origin + '/quarantine/api/';
+    const client = (endpoint = base) => {
       let cookie;
       return async (path, method = 'GET', body, expected = 200, from = origin) => {
-        const response = await fetch(base + path, {
+        const response = await fetch(endpoint + path, {
           method,
           body: JSON.stringify(body),
           headers: {
@@ -77,6 +77,7 @@ test(
         assert.equal(response.status, expected, content);
         const session = response.headers.get('set-cookie');
         if (session) {
+          assert.ok(session.toLowerCase().includes('path=' + new URL(endpoint).pathname));
           assert.match(session, /HttpOnly/i);
           assert.match(session, /SameSite=Strict/i);
           if (origin.startsWith('https:')) assert.match(session, /Secure/i);
@@ -112,6 +113,13 @@ test(
     const completed = await first('save', 'PUT', payload);
     assert.equal(completed.revision, 1);
     assert.equal(completed.bestSurvival, game.elapsed);
+
+    const legacy = client(origin + '/relay-17/api/');
+    const legacyLogin = await legacy('login', 'POST', credentials);
+    assert.equal(legacyLogin.account.id, account.id);
+    assert.equal((await legacy('session')).revision, 1);
+    await legacy('logout', 'POST', { owner: account.id });
+    assert.equal((await first('session')).account.id, account.id);
 
     const stale = await first('save', 'PUT', { ...payload, save: captureGame(createGame()) });
     assert.deepEqual(stale, completed);
@@ -152,7 +160,7 @@ test('основной и технический домены Timeweb обслу
         headers['Content-Type'] = 'application/json';
       }
       const req = request(
-        origin + '/relay-17/api/' + action,
+        origin + '/quarantine/api/' + action,
         { method: body ? 'POST' : 'GET', headers },
         (res) => {
           let data = '';

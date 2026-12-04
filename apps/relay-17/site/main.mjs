@@ -25,6 +25,7 @@ import {
   branchCommand,
   useItem,
 } from './simulation.mjs';
+import { browserShortcut, installFullscreen } from './fullscreen.mjs';
 import { installCoop } from './coop.mjs';
 import { createView } from './view.mjs';
 import { daylightAt } from './daylight.mjs';
@@ -993,6 +994,10 @@ function installMapControls(view) {
 }
 
 function setup(view) {
+  const toggleFullscreen = installFullscreen(byId('fullscreen'), scene, (message) => {
+    report(game, message);
+    syncHud();
+  });
   const openAtlas = installMapControls(view);
   const openBag = installBagControls();
   function switchGame(next = newShift()) {
@@ -1190,6 +1195,16 @@ function setup(view) {
   document.addEventListener('keydown', (event) => {
     const { code } = event;
     if (pendingModifier !== code) pendingModifier = null;
+    if (
+      event.isComposing ||
+      event.target.isContentEditable ||
+      event.target.closest?.('input, textarea, select')
+    )
+      return;
+    if (accounts.active && event.target === scene && !mapSelection && browserShortcut(event)) {
+      event.preventDefault();
+      return;
+    }
     const control = code === 'ControlLeft' || code === 'ControlRight';
     const shift = code === 'ShiftLeft' || code === 'ShiftRight';
     const direction = keyboard[code];
@@ -1222,6 +1237,17 @@ function setup(view) {
       return;
     }
     if (atlas.open) return;
+    if (code === 'F8' && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) void toggleFullscreen();
+      return;
+    }
+    if ((code === 'KeyC' || code === 'KeyR') && !event.shiftKey) {
+      event.preventDefault();
+      const mode = code === 'KeyC' ? 'sneak' : 'run';
+      if (!event.repeat) setTravelMode(travelMode === mode ? 'walk' : mode);
+      return;
+    }
     if (control || shift) {
       if (!event.repeat && !(control && event.shiftKey) && !(shift && event.ctrlKey))
         pendingModifier = code;
@@ -1232,7 +1258,7 @@ function setup(view) {
       start();
       keys.add(code);
       game.order = null;
-    } else if (event.key === 'Escape' && !event.repeat) {
+    } else if (event.key === 'Escape' && !event.repeat && !document.fullscreenElement) {
       event.preventDefault();
       if (game.movingFurniture) {
         if (game.sendCommand) game.sendCommand({ name: 'cancel' });

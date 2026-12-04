@@ -41,7 +41,7 @@ test('building preserves original bytes, refreshes generated output and retains 
 test('Amodu resources resolve from both the domain root and its deployment directory', (t) => {
   const f = fixture(t);
   const source =
-    '<link href="./styles.css"><img src="./assets/stonehaus.webp"><a href="#content">Skip</a><a href="/wave/">Wave</a><a href="/relay-17/">Quarantine</a>';
+    '<link href="./styles.css"><img src="./assets/stonehaus.webp"><a href="#content">Skip</a><a href="/wave/">Wave</a><a href="/quarantine/">Quarantine</a>';
   const index = f.write('amodu/site/index.html', source);
   f.write('amodu/site/styles.css', 'body { color: #fff; }');
   f.write('amodu/site/assets/stonehaus.webp', Buffer.from([0, 128, 255]));
@@ -50,7 +50,7 @@ test('Amodu resources resolve from both the domain root and its deployment direc
   const html = fs.readFileSync(path.join(output, 'index.html'), 'utf8');
   assert.equal(fs.readFileSync(index, 'utf8'), source);
   assert.ok(html.includes('href="#content"'));
-  for (const route of ['/wave/', '/relay-17/'])
+  for (const route of ['/wave/', '/quarantine/'])
     assert.ok(html.includes(`href="https://amodu.ru${route}"`));
   for (const route of ['/', '/amodu/']) {
     const page = new URL(route, 'https://example.test');
@@ -190,7 +190,7 @@ test('preview serves site assets and modules without disclosing PHP or private p
     { prefix: '/purpur/v3/', root: path.join(f.root, 'purpur/purpur/v3') },
     { prefix: '/purpur/', root: path.dirname(root) },
     { prefix: '/stonehaus/', root: path.join(f.root, 'stonehaus') },
-    { prefix: '/relay-17/', root: path.join(f.root, 'relay-17') },
+    { prefix: '/quarantine/', root: path.join(f.root, 'relay-17') },
   ]);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -198,7 +198,12 @@ test('preview serves site assets and modules without disclosing PHP or private p
   assert.equal(await (await fetch(base + '/purpur/')).text(), 'Purpur');
   assert.equal(await (await fetch(base + '/purpur/v3/')).text(), 'Purpur v3');
   assert.equal(await (await fetch(base + '/stonehaus/v2/')).text(), 'Stone Haus v2');
-  const module = await fetch(base + '/relay-17/main.mjs');
+  for (const path of ['/relay-17/?invite=42', '/quarantine?invite=42']) {
+    const redirect = await fetch(base + path, { redirect: 'manual' });
+    assert.equal(redirect.status, 308);
+    assert.equal(redirect.headers.get('location'), '/quarantine/?invite=42');
+  }
+  const module = await fetch(base + '/quarantine/main.mjs');
   assert.equal(module.headers.get('content-type'), 'text/javascript; charset=utf-8');
   assert.equal(await module.text(), 'export const ready = true;');
   assert.equal((await fetch(base + '/purpur/order.php')).status, 501);

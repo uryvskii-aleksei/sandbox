@@ -19,7 +19,7 @@ const root = fileURLToPath(new URL('../site', import.meta.url));
 
 async function serve(filename) {
   const accounts = createAccountApi(filename);
-  const server = createPreviewServer([{ prefix: '/relay-17/', root }], accounts.handle);
+  const server = createPreviewServer([{ prefix: '/quarantine/', root }], accounts.handle);
   await new Promise((resolve, reject) =>
     server.once('error', reject).listen(0, '127.0.0.1', resolve),
   );
@@ -37,7 +37,7 @@ async function serve(filename) {
 
 const password = 'Test-only-Relay-17';
 const request = (host, path, { method = 'GET', cookie, body, origin = host.origin } = {}) =>
-  fetch(`${host.origin}/relay-17/api/${path}`, {
+  fetch(`${host.origin}/quarantine/api/${path}`, {
     method,
     headers: {
       ...(cookie && { cookie }),
@@ -65,6 +65,7 @@ test('прогресс отделён по аккаунтам и восстан�
   const first = await signUp('ScOuT-17');
   assert.equal(first.status, 201);
   assert.match(first.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+  assert.ok(first.headers.get('set-cookie').includes('Path=/quarantine/api/'));
   const cookie = fromHttp(first);
   const owner = (await first.json()).account.id;
   assert.equal((await signUp('scout-17')).status, 409);

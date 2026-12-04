@@ -75,6 +75,44 @@ test('сон сам завершается, а близкий заражённы
   assert.ok(game.player.food < 83 && game.player.water < 76);
 });
 
+test('шесть часов сна восстанавливают здоровье и снимают усталость с малым расходом запасов', () => {
+  const game = play();
+  Object.assign(game.player, atBed, { health: 60, fatigue: 80, stamina: 15, food: 50, water: 50 });
+  quickInteract(game);
+  for (let i = 0; i < 120; i++) tick(game, 0.05, idle);
+  assert.equal(game.sleep, null);
+  assert.ok(Math.abs(game.player.health - 78) < 0.001);
+  assert.equal(game.player.fatigue, 0);
+  assert.equal(game.player.stamina, 100);
+  assert.ok(Math.abs(game.player.food - 48.2) < 0.001);
+  assert.ok(Math.abs(game.player.water - 47.12) < 0.001);
+});
+
+test('голод и жажда будят спящего до истощения запасов, включая старые сохранения', () => {
+  for (const key of ['food', 'water']) {
+    let game = play();
+    Object.assign(game.player, atBed, { health: 1, [key]: 5.01 });
+    quickInteract(game);
+    tick(game, 0.05, idle);
+    assert.equal(game.sleep, null);
+    assert.equal(game.player[key], 5);
+    assert.ok(game.player.health > 1);
+    quickInteract(game);
+    assert.equal(game.sleep, null);
+    game.player[key] = 20;
+    quickInteract(game);
+    game = roundtrip(game);
+    game.player[key] = 0;
+    const health = game.player.health;
+    tick(game, 0.05, idle);
+    assert.equal(game.sleep, null);
+    assert.equal(game.player[key], 0);
+    assert.equal(game.player.health, health);
+    tick(game, 0.05, idle);
+    assert.ok(game.player.health < health);
+  }
+});
+
 test('разбор мебели освобождает проход и оставляет лишние доски на полу', () => {
   let game = play();
   Object.assign(game.player, atBed);

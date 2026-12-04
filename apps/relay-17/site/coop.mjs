@@ -11,8 +11,8 @@ export function installCoop({ account, getGame, replace, saveSolo, canPlay, move
     timer,
     listing = 0;
   const show = (text) => {
-    status.textContent = text;
-    notice.textContent = text;
+    if (status.textContent !== text) status.textContent = text;
+    if (notice.textContent !== text) notice.textContent = text;
   };
   const request = (owner, data) =>
     api('room', { method: 'POST', body: JSON.stringify({ owner, ...data }) });
@@ -59,12 +59,11 @@ export function installCoop({ account, getGame, replace, saveSolo, canPlay, move
   }
   function guestFrame(session, data) {
     session.playing = data.playing;
-    if (data.frame) {
+    const member = data.frame?.members[session.user.id];
+    if (member?.token === session.token) {
       const state = guestWorld(data.frame, session.user.id, session.login);
       if (state) {
-        const member = data.frame.members[session.user.id];
-        if (member.token === session.token)
-          session.queue = session.queue.filter((cmd) => cmd.seq > member.ack);
+        session.queue = session.queue.filter((cmd) => cmd.seq > member.ack);
         state.sendCommand = (command) => queue(session, command);
         if (session.ready) {
           const old = getGame();

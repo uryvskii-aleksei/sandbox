@@ -463,17 +463,39 @@ function castShadows(ctx, nodes, minute, darkness, treeCuts) {
   ctx.restore();
 }
 
+// Небольшой атлас хранит варианты крон и насечек. Масштаб и прозрачность задаёт сама сцена.
+const treeSprites = new Map();
 function paintTree(ctx, prop, cuts = 0) {
+  const variant = Math.floor(prop.shade * 12);
+  const key = [prop.broadleaf, variant, cuts].join('/');
+  let sprite = treeSprites.get(key);
+  if (!sprite) {
+    sprite = document.createElement('canvas');
+    sprite.width = 208;
+    sprite.height = 260;
+    const ink = sprite.getContext('2d');
+    ink.scale(2, 2);
+    ink.translate(48, 118);
+    drawTree(ink, prop.broadleaf, variant, cuts);
+    treeSprites.set(key, sprite);
+  }
   const [x, y] = point(prop.x, prop.y);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(prop.scale, prop.scale);
+  ctx.drawImage(
+    sprite,
+    x - 48 * prop.scale,
+    y - 118 * prop.scale,
+    104 * prop.scale,
+    130 * prop.scale,
+  );
+}
+
+function drawTree(ctx, broadleaf, variant, cuts) {
   if (cuts === cutsToFell) {
     oval(ctx, 2, 1, 10, 5, '#1e251d8e');
     line(ctx, [0, 0], [0, -7], '#60513b', 8);
     oval(ctx, 0, -7, 4.5, 2.7, '#bd9568');
     oval(ctx, 0, -7, 2.4, 1.4, '#97724c');
-    ctx.restore();
+
     return;
   }
   oval(ctx, 16, -1, 36, 10, '#17231e73');
@@ -482,18 +504,48 @@ function paintTree(ctx, prop, cuts = 0) {
   for (let cut = 0; cut < cuts; cut++) {
     line(ctx, [-3, -5 - cut * 3], [1.5, -5.7 - cut * 3], '#caa876', 1.3);
   }
-  if (prop.broadleaf) {
-    for (let branch = 0; branch < 9; branch++) {
-      const px = (noise(prop.x, prop.y, branch + 12) - 0.5) * 55;
-      const py = -32 - noise(prop.y, prop.x, branch + 25) * 41;
-      oval(ctx, px + 2, py + 3, 16, 17, '#324332');
-      oval(ctx, px - 2, py - 2, 13, 14, ['#49553a', '#536043', '#687051'][branch % 3]);
+  if (broadleaf) {
+    const foliage =
+      variant % 3 === 0
+        ? ['#364434', '#4b583c', '#64734a', '#86905a']
+        : ['#324538', '#435c46', '#5e7451', '#829062'];
+    for (let b = 0; b < 13; b++) {
+      const angle = b * 2.39996;
+      const reach = Math.sqrt(1 - b / 14);
+      const px = Math.cos(angle) * 22 * reach;
+      const py = -53 + Math.sin(angle) * 16 * reach - b * 0.75;
+      line(ctx, [0, -23], [px, py], b % 3 ? '#645940' : '#8a7856', 2.4);
+      const outline = [];
+      for (let k = 0; k < 22; k++) {
+        const theta = (k * 2 * Math.PI) / 22;
+        const radius = 10 + noise(variant, b, k) * 6;
+        outline.push([px + Math.cos(theta) * radius, py + Math.sin(theta) * radius * 0.88]);
+      }
+      polygon(ctx, outline, foliage[b % 2]);
+      for (let k = 0; k < 36; k++) {
+        const theta = noise(variant, b, k + 40) * 2 * Math.PI;
+        const r = Math.sqrt(noise(b, k, variant + 61)) * 13;
+        const ox = Math.cos(theta) * r,
+          oy = Math.sin(theta) * r * 0.83;
+        const tone = ox + oy < -8 ? 3 : ox + oy < 4 ? 2 : 1;
+        const x = px + ox,
+          y = py + oy;
+        polygon(
+          ctx,
+          [
+            [x - 2.4, y + 0.5],
+            [x - 1, y - 1.6],
+            [x + 1.6, y - 2],
+            [x + 2.4, y],
+            [x, y + 1],
+          ],
+          foliage[tone],
+        );
+      }
     }
-    ctx.restore();
     return;
   }
-  const hue =
-    prop.shade > 0.5 ? ['#33412e', '#45553a', '#5a6546'] : ['#2b4036', '#3c5141', '#50634a'];
+  const hue = variant >= 6 ? ['#33412e', '#45553a', '#5a6546'] : ['#2b4036', '#3c5141', '#50634a'];
   for (let tier = 0; tier < 5; tier++) {
     const base = -13 - tier * 14;
     const w = 33 - tier * 4.7;
@@ -526,10 +578,23 @@ function paintTree(ctx, prop, cuts = 0) {
       ],
       hue[1],
     );
+    for (let twig = 0; twig < 38; twig++) {
+      const depth = 0.12 + noise(variant, tier, twig) * 0.86;
+      const span = w * depth;
+      const side = noise(twig, variant, tier + 10) * 2 - 1;
+      const tx = span * side,
+        ty = base - 39 + depth * 35;
+      line(
+        ctx,
+        [tx, ty],
+        [tx + side * (2 + depth * 3), ty + 2 + depth * 4],
+        side < 0 && twig % 3 ? hue[2] : hue[0],
+        0.85,
+      );
+    }
     line(ctx, [-w * 0.12, base - 28], [-w * 0.48, base - 12], hue[2], 1.5);
     line(ctx, [-w * 0.22, base - 10], [-w * 0.72, base - 3], hue[2], 1);
   }
-  ctx.restore();
 }
 
 function lampGlow(ctx, x, y, radius, alpha) {

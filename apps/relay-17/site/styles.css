@@ -1474,10 +1474,12 @@ button.map:hover {
 }
 @media (max-width: 860px) {
   #coop-notice {
-    display: none;
+    flex-basis: 100%;
   }
   .footer-account {
     display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 0.35rem;
   }
 }

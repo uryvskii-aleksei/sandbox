@@ -41,7 +41,7 @@ let catalogFailed = false;
 let history = [];
 let position = -1;
 let recent = shared ? [] : readRecent();
-let previewRatings;
+let previewWave;
 let embedState = 'idle';
 let recordedPlayback = false;
 let replay = false;
@@ -51,7 +51,11 @@ let nextAfterEmbed;
 const unavailable = new Set();
 const account = setupAccount(
   () => {
-    if (position < 0 && catalog.length && previewRatings !== account.ratings) preparePreview();
+    if (position < 0 && catalog.length && !account.busy) {
+      const preview = history[0];
+      if (preview && activeRatings()[preview.id] === -1) preparePreview(preview.id);
+      else if (!preview || previewWave !== account.wave) preparePreview();
+    }
     render();
   },
   (error) => {
@@ -66,6 +70,7 @@ const account = setupAccount(
   },
 );
 const current = () => history[position];
+const selectedClip = () => current() ?? history[0];
 const embedded = setupEmbedPlayer(screen, {
   onState: onEmbedState,
   onProgress: checkReplay,
@@ -75,10 +80,9 @@ const activeRatings = () => (shared ? {} : account.ratings);
 const library = setupLibrary(account, selectClip, () => ({ catalog, catalogFailed }));
 
 function rateableClip() {
-  if (shared || unlistedEmbed || unavailable.has(current()?.id)) return null;
-  return (
-    current() ?? (history.length ? null : catalog.find((clip) => account.ratings[clip.id] === -1))
-  );
+  const clip = selectedClip();
+  if (shared || unlistedEmbed || unavailable.has(clip?.id)) return null;
+  return clip ?? catalog.find((item) => account.ratings[item.id] === -1);
 }
 
 function readRecent() {
@@ -102,9 +106,9 @@ function rememberClip(clip) {
 }
 
 function render() {
-  const clip = current();
+  const clip = selectedClip();
   const rated = rateableClip();
-  const track = unlistedEmbed || unavailable.has(clip?.id) ? null : (clip ?? history[0] ?? rated);
+  const track = unlistedEmbed || unavailable.has(clip?.id) ? null : (clip ?? rated);
   const pause = embedState === 'playing';
   const label = pause ? 'Пауза' : 'Воспроизвести';
   get('toggle-icon').className = 'symbol ' + (pause ? 'pause' : 'play');
@@ -210,8 +214,9 @@ function show(
 
 function chooseClip(afterDislike) {
   const calibration = !shared && recent.length < 5 ? recent : [];
+  const selected = selectedClip();
   return pickClip(catalog, activeRatings(), {
-    recent: current() && recent.at(-1) !== current().id ? [...recent, current().id] : recent,
+    recent: selected && recent.at(-1) !== selected.id ? [...recent, selected.id] : recent,
     unavailable,
     calibration,
     waveGenres: library.genres,
@@ -296,10 +301,10 @@ function playOrPause() {
   }
 }
 
-function preparePreview() {
-  previewRatings = account.ratings;
+function preparePreview(afterDislike) {
+  previewWave = account.wave;
   if (!library.canPlay) return;
-  const first = chooseClip();
+  const first = chooseClip(afterDislike);
   if (first === history[0] && first) return;
 
   history = first ? [first] : [];
@@ -406,6 +411,11 @@ trackDetails.addEventListener('click', () => clipDetails.showModal());
 clipPreview.addEventListener('click', playOrPause);
 toggle.addEventListener('click', playOrPause);
 next.addEventListener('click', () => {
+  if (position < 0) {
+    preparePreview();
+    render();
+    return;
+  }
   recordPlayback('skip');
   advance();
 });

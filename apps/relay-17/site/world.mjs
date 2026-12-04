@@ -130,6 +130,13 @@ export const looseItems = [
 ];
 
 export const landmarks = [
+  ...regionalBuildings
+    .filter((building) => building.service)
+    .map(({ door, y, h, service }) => ({
+      x: door + 0.5,
+      y: y + h + 0.6,
+      label: service,
+    })),
   { x: 19.5, y: 11.3, label: 'Мастерская' },
   { x: 8.5, y: 20.55, label: 'Медпункт' },
   { x: 25.05, y: 17.35, label: 'Радиовышка' },

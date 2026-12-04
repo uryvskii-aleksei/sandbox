@@ -45,6 +45,7 @@ export function createHealthCard(dialog, getGame, onChange) {
     const { player, elapsed, inventory } = game;
     const { health, wounds, infection } = player;
     overview.textContent = [
+      `Тепло ${Math.round(player.warmth)}% · Намокание ${Math.round(player.wetness)}%`,
       `Здоровье ${Math.round(health)} из 100`,
       infection
         ? `Заражение · ${bodyParts[infection.part].toLowerCase()}`

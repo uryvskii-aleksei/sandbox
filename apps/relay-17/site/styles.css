@@ -77,8 +77,6 @@ canvas:focus-visible {
   font-weight: 850;
   letter-spacing: 0.055em;
   line-height: 1.1;
-}
-.identity h1 b {
   color: var(--accent);
 }
 
@@ -1453,4 +1451,35 @@ button.map:hover {
 
 .account-dialog .overlay-actions {
   margin-top: 1rem;
+}
+
+#coop-notice {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+#coop-rooms,
+#coop-invite {
+  margin-block: 0.65rem;
+}
+#coop-dialog input {
+  max-width: 100%;
+  padding: 0.45rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+#coop-status,
+#invite-feedback {
+  color: var(--accent);
+}
+@media (max-width: 860px) {
+  #coop-notice {
+    flex-basis: 100%;
+  }
+  .footer-account {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
 }

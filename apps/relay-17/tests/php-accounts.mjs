@@ -1,3 +1,4 @@
+import { checkRoom } from './room-cases.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -54,6 +55,7 @@ test(
   { timeout: 20000 },
   async (t) => {
     const origin = process.env.RELAY_17_PHP_TEST_ORIGIN || (await preview(t));
+    await checkRoom(origin);
     const base = origin + '/relay-17/api/';
     const client = () => {
       let cookie;

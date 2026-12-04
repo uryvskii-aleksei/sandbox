@@ -105,7 +105,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     .listen(port, '127.0.0.1', () => {
       console.log(`Пурпур: http://127.0.0.1:${port}/purpur/`);
       console.log(`Stone Haus: http://127.0.0.1:${port}/stonehaus/`);
-      console.log(`Relay 17: http://127.0.0.1:${port}/relay-17/`);
+      console.log(`Quarantine: http://127.0.0.1:${port}/relay-17/`);
       console.log('Все исходные варианты доступны по прежним путям. PHP здесь не выполняется.');
     });
 }

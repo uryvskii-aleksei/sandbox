@@ -92,6 +92,39 @@ export const regionalSupplies = [];
 export const regionalProps = [];
 export const regionalZombies = [];
 
+const specialties = {
+  supermarket: {
+    label: 'Супермаркет',
+    stock: 'Продуктовый стеллаж',
+    color: '#689568',
+    items: { food: 4, water: 3, bar: 2, bottle: 2 },
+  },
+  hardware: {
+    label: 'Строительный магазин',
+    stock: 'Прилавок инструментов',
+    color: '#c59459',
+    items: { hammer: 1, nails: 6, boards: 3, saw: 1, crowbar: 1 },
+  },
+  police: {
+    label: 'Полицейский участок',
+    stock: 'Дежурная часть',
+    color: '#668ca2',
+    items: { flashlight: 2, workcoat: 1, hikingpack: 1, medkit: 1, baton: 1 },
+  },
+  fire: {
+    label: 'Пожарная станция',
+    stock: 'Шкаф караула',
+    color: '#b86651',
+    items: { axe: 2, gloves: 2, firecoat: 1, medkit: 1, crowbar: 1 },
+  },
+};
+const services = {
+  Берёзовка: { 6: 'supermarket', 7: 'police' },
+  Стрелка: { 4: 'hardware', 5: 'fire' },
+  Каменка: { 1: 'hardware', 4: 'fire' },
+  Речицы: { 1: 'supermarket', 5: 'police' },
+};
+
 const villageLots = [
   [-20, -10],
   [-11, -9],
@@ -134,7 +167,26 @@ for (const district of districts) {
     if (x < 2 || x + w > size.width - 2 || y < 2 || y + h >= size.height - 2) continue;
     if (x < starterSector.width && y < starterSector.height) continue;
     if (y + h >= riverbank(x) && y <= riverbank(x + w) + 3) continue;
-    regionalBuildings.push({ x, y, w, h, kind, door });
+    const specialty = services[label]?.[lot];
+    const service = specialties[specialty];
+    regionalBuildings.push({ x, y, w, h, kind, door, service: service?.label });
+    if (service) {
+      regionalSupplies.push({
+        x: x + 2.6,
+        y: y + 1.5,
+        kind: 'cabinet',
+        specialty,
+        name: service.stock,
+        items: service.items,
+      });
+      regionalProps.push({
+        x: x + 0.95,
+        y: y + h - 0.34,
+        kind: 'serviceSign',
+        specialty,
+        color: service.color,
+      });
+    }
     cover(x - 1, y - 1, w + 2, h + 4, kind === 'shop' ? 3 : 2);
     if (dy < 0) cover(door, y + h, 1, cy - y - h, 2);
 

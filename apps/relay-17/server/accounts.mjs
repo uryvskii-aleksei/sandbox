@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { installRooms } from './rooms.mjs';
 import { restoreGame } from '../site/save-game.mjs';
 
 const derive = promisify(scrypt);
@@ -190,6 +191,8 @@ export function createAccountApi(filename) {
     });
   }
 
+  const rooms = installRooms(database, RequestError);
+
   async function route(request, response, name) {
     const { host, origin } = request.headers;
     if (
@@ -198,7 +201,11 @@ export function createAccountApi(filename) {
     ) {
       throw new RequestError(403, 'Запрос разрешён только из локальной игры.');
     }
-    if (name === 'session' && request.method === 'GET') {
+    if (name === 'room' && request.method === 'POST') {
+      const account = sessionAccount.get(sessionHash(request), Date.now());
+      if (!account) throw new RequestError(401, 'Войдите заново.');
+      send(response, 200, rooms(account, await readJson(request, 1024 * 1024)));
+    } else if (name === 'session' && request.method === 'GET') {
       const row = sessionAccount.get(sessionHash(request), Date.now());
       send(response, 200, row ? accountView(row) : { account: null });
     } else if (name === 'register' && request.method === 'POST') {

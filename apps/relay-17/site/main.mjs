@@ -1,5 +1,5 @@
 import {
-  createGame,
+  newShift,
   craftItem,
   deathCauses,
   dropItem,
@@ -18,8 +18,10 @@ import {
   tick,
   travel,
   treeCommand,
+  branchCommand,
   useItem,
 } from './simulation.mjs';
+import { installCoop } from './coop.mjs';
 import { createView } from './view.mjs';
 import { daylightAt } from './daylight.mjs';
 import { installAccounts } from './account-ui.mjs';
@@ -108,8 +110,9 @@ const elapsedText = (elapsed) => {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${seconds}`;
 };
 
-let game = createGame();
+let game = newShift();
 let accounts;
+let coop;
 let shownEvent = null;
 let lastFrame = 0;
 let lastHud = 0;
@@ -149,7 +152,10 @@ function syncHud() {
   byId('clock').dateTime = timeText(minute);
   setText(byId('clock'), timeText(minute));
   const { period } = daylightAt(minute);
-  setText(byId('day-period'), rainAt(minute) ? `${period} · Дождь` : period);
+  setText(
+    byId('day-period'),
+    [period, rainAt(minute) && 'Дождь', player.warmth < 25 && 'Холод'].filter(Boolean).join(' · '),
+  );
   scene.classList.toggle('placing-furniture', Boolean(game.movingFurniture));
   for (const { key, meter, value } of meters) {
     const current = Math.round(player[key]);
@@ -251,7 +257,7 @@ function start() {
 function restart() {
   if (dialog.open) dialog.close();
   clearInput();
-  game = createGame();
+  game = newShift();
   painted = false;
   syncHud();
   start();
@@ -295,18 +301,23 @@ function showPanel(kind) {
     const hours = Math.floor(minutes / 60) % 24;
     setText(byId('result-time'), elapsedText(game.elapsed));
     setText(byId('result-days'), `${days} д ${hours} ч ${minutes % 60} мин`);
-    setText(byId('result-kills'), game.zombies.filter((zombie) => zombie.health === 0).length);
+    setText(
+      byId('result-kills'),
+      game.retiredKills + game.zombies.filter((zombie) => zombie.health === 0).length,
+    );
     setText(byId('result-cause'), deathCauses[game.deathCause] ?? 'Неизвестна');
   }
   byId('control-list').hidden = kind !== 'help';
   byId('audio-settings').hidden = kind !== 'pause' && kind !== 'resume';
-  byId('restart').hidden = kind !== 'pause';
+  byId('restart').hidden = kind !== 'pause' || coop?.active;
+  if (kind === 'lost' && coop?.active) setText(overlayAction, 'Вернуться в личную смену');
   byId('overlay-account').hidden = kind === 'help';
   dialog.showModal();
   overlayAction.focus();
 }
 
 function pressAction(action) {
+  if (coop?.active && !coop.ready) return;
   if (!accounts?.active || dialog.open || atlas.open || bag.open) return;
   if (action === interact || action === quickInteract || action === swing) game.order = null;
   start();
@@ -381,7 +392,7 @@ function showMapMenu(origin, clientX, clientY, position, target) {
   const propCommands = isFurniture(target)
     ? furnitureCommands(game, target)
     : treeAction
-      ? [treeAction]
+      ? [branchCommand(game, target), treeAction]
       : target?.kind === 'campfire'
         ? fireCommands(game, target)
         : target?.kind === 'rabbit'
@@ -479,6 +490,7 @@ function renderBag() {
 }
 
 function runItemAction(key, action) {
+  if (coop?.active && !coop.ready) return;
   if (!game.inventory[key]) return;
   if (action === 'item-inspect') {
     if (bag.open) setText(bagFeedback, itemDescription(key));
@@ -641,6 +653,7 @@ function installMapControls(view) {
     if (action === 'place-furniture')
       pressAction((state) => placeFurniture(state, position, target));
     else if (action === 'cancel-furniture') {
+      if (game.sendCommand) game.sendCommand({ name: 'cancel' });
       game.movingFurniture = null;
       syncHud();
     } else if (['collect-river', 'collect-rain', 'fire-build'].includes(action)) {
@@ -694,7 +707,7 @@ function installMapControls(view) {
 function setup(view) {
   const openAtlas = installMapControls(view);
   const openBag = installBagControls();
-  function switchGame(next = createGame()) {
+  function switchGame(next = newShift()) {
     closeMapMenu();
     clearInput();
     for (const modal of [dialog, atlas, bag, healthCard]) {
@@ -707,18 +720,50 @@ function setup(view) {
     syncHud();
   }
   accounts = installAccounts({
-    getGame: () => game,
+    getGame: () => coop?.solo ?? game,
     formatTime: elapsedText,
     pause() {
       closeMapMenu();
       clearInput();
     },
-    leaveGame: switchGame,
+    leaveGame: () => {
+      coop?.reset();
+      switchGame();
+    },
     loadGame(saved) {
+      coop?.reset();
       switchGame(saved ?? undefined);
       if (game.phase === 'lost') showPanel('lost');
       else if (saved && game.phase === 'playing') showPanel('resume');
       else startButton.focus();
+    },
+  });
+  function roomCanPlay() {
+    return (
+      accounts.active &&
+      !dialog.open &&
+      !atlas.open &&
+      !bag.open &&
+      !healthCard.open &&
+      !byId('coop-dialog').open &&
+      !mapSelection &&
+      !document.hidden &&
+      game.phase === 'playing'
+    );
+  }
+  coop = installCoop({
+    account: () => accounts.account,
+    getGame: () => game,
+    saveSolo: accounts.save,
+    canPlay: roomCanPlay,
+    movement,
+    replace(next) {
+      const lost = next.phase === 'lost' && game.phase !== 'lost';
+      game = next;
+      painted = false;
+      syncHud();
+      if (bag.open) renderBag();
+      if (lost) showPanel('lost');
     },
   });
   const showHealth = createHealthCard(
@@ -751,6 +796,11 @@ function setup(view) {
   overlayAction.addEventListener('click', async () => {
     if (panel !== 'lost') {
       dialog.close();
+      return;
+    }
+    if (coop.active) {
+      await coop.leave();
+      if (dialog.open && !coop.active) dialog.close();
       return;
     }
     const finished = game;
@@ -824,7 +874,9 @@ function setup(view) {
       if (event.detail !== 0 || dialog.open) return;
       start();
       const [x, y] = directions[direction];
-      tick(game, 0.07, { x, y, sprint: false });
+      if (game.sendCommand) game.sendCommand({ name: 'step', x, y });
+      else if (coop.active) coop.advance(0.07, { x, y });
+      else tick(game, 0.07, { x, y, sprint: false });
       accounts.changed();
     });
   }
@@ -842,6 +894,7 @@ function setup(view) {
     const direction = keyboard[code];
     if (
       !accounts.active ||
+      byId('coop-dialog').open ||
       dialog.open ||
       mapSelection ||
       event.defaultPrevented ||
@@ -879,6 +932,7 @@ function setup(view) {
     } else if (event.key === 'Escape' && !event.repeat) {
       event.preventDefault();
       if (game.movingFurniture) {
+        if (game.sendCommand) game.sendCommand({ name: 'cancel' });
         game.movingFurniture = null;
         syncHud();
       } else showPanel('pause');
@@ -908,18 +962,13 @@ function setup(view) {
   function frame(now) {
     const delta = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0;
     lastFrame = now;
-    const playing =
-      accounts.active &&
-      !dialog.open &&
-      !atlas.open &&
-      !bag.open &&
-      !healthCard.open &&
-      !mapSelection &&
-      !document.hidden &&
-      game.phase === 'playing';
+    const playing = roomCanPlay() && coop.ready;
     if (playing) {
-      tick(game, delta, movement());
-      accounts.changed();
+      if (coop.active) coop.advance(delta, movement());
+      else {
+        tick(game, delta, movement());
+        accounts.changed();
+      }
       painted = false;
       if (game.phase === 'lost') {
         syncHud();

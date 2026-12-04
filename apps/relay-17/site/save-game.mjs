@@ -119,13 +119,12 @@ function unpackClimb(climb) {
   return { ...climb, window: restoreKey(panes, climb.window) };
 }
 
-export function captureGame(game) {
+export function captureSurvivor(game) {
   const carIndex = game.vehicle ? game.vehicles.indexOf(game.vehicle) : -1;
   return {
-    version,
     phase: game.phase,
-    elapsed: game.elapsed,
-    sleepMinutes: game.sleepMinutes,
+    vehicle: carIndex < 0 ? null : vehicleKeys[carIndex],
+    log: game.log,
     sleep: game.sleep ? [keyFor(originalFurniture(game.sleep.bed)), game.sleep.remaining] : null,
     deathCause: game.deathCause,
     player: {
@@ -139,6 +138,17 @@ export function captureGame(game) {
     },
     inventory: game.inventory,
     equipment: game.equipment,
+  };
+}
+
+export function captureGame(game) {
+  return {
+    ...captureSurvivor(game),
+    version,
+    elapsed: game.elapsed,
+    nextArrival: game.nextArrival,
+    retiredKills: game.retiredKills,
+    sleepMinutes: game.sleepMinutes,
     pickups: [...game.pickups].map(({ x, y, key }) => [x, y, key]),
     alarms: game.alarms,
     sounds: game.sounds,
@@ -148,6 +158,7 @@ export function captureGame(game) {
     curtains: [...game.curtains].map(keyFor),
     doors: [...game.doors].map(([item, door]) => [keyFor(item), door]),
     barricades: [...game.barricades].map(([item, hits]) => [keyFor(item), hits]),
+    gatheredBranches: [...game.gatheredBranches].map(([tree, day]) => [keyFor(tree), day]),
     treeCuts: [...game.treeCuts].map(([tree, cuts]) => [keyFor(tree), cuts]),
     brokenFurniture: [...game.brokenFurniture].map(keyFor),
     movedFurniture: [...game.movedFurniture].map(([prop, { x, y }]) => [keyFor(prop), x, y]),
@@ -159,14 +170,12 @@ export function captureGame(game) {
     campfires: game.campfires.map(({ x, y, until, job }) => [x, y, until, job]),
     wildlife: game.wildlife.map(({ x, y, returnAt }) => [x, y, returnAt]),
     vehicles: game.vehicles.map((car, index) => [vehicleKeys[index], pack(car, vehicleFields)]),
-    vehicle: carIndex < 0 ? null : vehicleKeys[carIndex],
     hordes: game.hordes,
     zombies: game.zombies.map((zombie) => [
       pack(zombie, zombiesFields),
       zombie.horde?.index ?? null,
       packClimb(zombie.climb),
     ]),
-    log: game.log,
   };
 }
 
@@ -183,9 +192,19 @@ export function restoreGame(save) {
     items[save.equipment.pack]?.slot === 'pack' && items[save.equipment.coat]?.slot === 'coat',
   );
 
+  for (const value of [save.player.wetness, save.player.warmth])
+    requireSave(value === undefined || (Number.isFinite(value) && value >= 0 && value <= 100));
   const game = createGame();
   game.phase = phase;
   game.elapsed = save.elapsed;
+  game.nextArrival = save.nextArrival ?? game.elapsed + 150;
+  game.retiredKills = save.retiredKills ?? 0;
+  requireSave(
+    Number.isFinite(game.nextArrival) &&
+      game.nextArrival >= 0 &&
+      Number.isSafeInteger(game.retiredKills) &&
+      game.retiredKills >= 0,
+  );
   game.sleepMinutes = save.sleepMinutes ?? 0;
   requireSave(Number.isFinite(game.sleepMinutes) && game.sleepMinutes >= 0);
   if (save.deathCause != null) {
@@ -249,6 +268,9 @@ export function restoreGame(save) {
   game.windows = restoreMap(save.windows, panes);
   game.doors = restoreMap(save.doors, doorways);
   game.barricades = restoreMap(save.barricades, openings);
+  game.gatheredBranches = restoreMap(save.gatheredBranches ?? [], treeTargets);
+  for (const day of game.gatheredBranches.values())
+    requireSave(Number.isSafeInteger(day) && day >= 0);
   game.treeCuts = restoreMap(save.treeCuts ?? [], treeTargets);
   for (const cuts of game.treeCuts.values()) {
     requireSave(Number.isInteger(cuts) && cuts > 0 && cuts <= cutsToFell);

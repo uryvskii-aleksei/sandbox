@@ -10,7 +10,7 @@
     />
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./styles.css" />
-    <title>Relay 17</title>
+    <title>Quarantine</title>
     <script type="module" src="./main.mjs"></script>
   </head>
   <body>
@@ -18,7 +18,7 @@
       <div class="identity">
         <div class="emblem" aria-hidden="true"><span></span></div>
         <div>
-          <h1>Relay <b>17</b></h1>
+          <h1>Quarantine</h1>
           <span class="eyebrow">Северный округ</span>
         </div>
       </div>
@@ -180,6 +180,10 @@
         <span><kbd>M</kbd> Карта</span>
       </div>
       <div class="footer-account">
+        <span id="coop-notice" hidden></span>
+        <button type="button" id="coop-button" class="account-toggle" aria-haspopup="dialog" hidden>
+          Совместная игра
+        </button>
         <button
           id="open-account"
           class="account-toggle"
@@ -202,7 +206,7 @@
         <div class="auth-identity">
           <div class="emblem" aria-hidden="true"><span></span></div>
           <div>
-            <p class="eyebrow overlay-tag">Relay 17</p>
+            <p class="eyebrow overlay-tag">Quarantine</p>
             <h2 id="auth-title">Вход в аккаунт</h2>
           </div>
         </div>
@@ -242,6 +246,29 @@
       </section>
     </dialog>
 
+    <dialog id="coop-dialog" class="account-dialog" aria-labelledby="coop-heading">
+      <section class="overlay-content">
+        <div class="atlas-header">
+          <h2 id="coop-heading">Совместная игра</h2>
+          <button class="secondary" id="coop-done" type="button">Закрыть</button>
+        </div>
+        <p>
+          Владелец открывает карту и приглашает друзей по логину. Когда он выходит, смена
+          сохраняется и встаёт на паузу.
+        </p>
+        <p id="coop-status" role="status"></p>
+        <button type="button" class="primary" id="coop-create">Открыть мою карту</button>
+        <div id="coop-rooms"></div>
+        <form id="coop-invite" hidden>
+          <label>Логин игрока <input id="coop-login" required autocomplete="off" /></label>
+          <button class="secondary">Пригласить</button>
+          <p id="invite-feedback" role="status"></p>
+        </form>
+        <button class="secondary" type="button" id="coop-leave" hidden>
+          Вернуться в личную смену
+        </button>
+      </section>
+    </dialog>
     <dialog id="account" class="account-dialog" aria-labelledby="account-title">
       <section class="overlay-content">
         <div class="atlas-header">
@@ -263,7 +290,7 @@
 
     <dialog id="overlay" aria-labelledby="overlay-title">
       <div class="overlay-content">
-        <p class="eyebrow overlay-tag">Relay 17</p>
+        <p class="eyebrow overlay-tag">Quarantine</p>
         <h2 id="overlay-title"></h2>
         <p id="overlay-copy"></p>
         <dl class="control-list run-results" id="run-results" hidden>

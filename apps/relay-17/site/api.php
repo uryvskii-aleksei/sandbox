@@ -277,6 +277,7 @@ try {
         API_PATH . 'register' => 'POST',
         API_PATH . 'logout' => 'POST',
         API_PATH . 'save' => 'PUT',
+        API_PATH . 'room' => 'POST',
     ];
     if (($routes[$path] ?? null) !== $method) {
         throw new RelayRequestError('Действие недоступно.', 404);
@@ -290,13 +291,17 @@ try {
     if ($path === API_PATH . 'session') {
         respond(accountView($account));
     }
-    if ($path === API_PATH . 'save' && !$account) {
+    if (in_array($path,[API_PATH . 'save', API_PATH . 'room'],true) && !$account) {
         throw new RelayRequestError('Войдите заново.', 401);
     }
     $logout = $path === API_PATH . 'logout';
-    $body = readBody($logout ? 1024 : BODY_LIMIT);
+    $body = readBody($logout ? 1024 : ($path === API_PATH . 'room' ? 2 * BODY_LIMIT : BODY_LIMIT));
     if ($account && $account['id'] !== ($body->owner ?? null)) {
         throw new RelayRequestError('Аккаунт сменился. Войдите снова.', 401);
+    }
+    if ($path === API_PATH . 'room') {
+        require_once __DIR__ . '/rooms.php';
+        respond(roomAction($db,$account,$body));
     }
     if ($logout) {
         query($db, 'DELETE FROM sessions WHERE token = ?', [sessionHash()]);

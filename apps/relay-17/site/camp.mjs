@@ -1,5 +1,7 @@
 import { canApproach, distance } from './navigation.mjs';
-import { buildings, size, terrain } from './world.mjs';
+import { items } from './items.mjs';
+import { daylightAt } from './daylight.mjs';
+import { buildings, size, terrain, visible } from './world.mjs';
 
 export const maxCampfires = 64;
 export const campFuelSeconds = 75;
@@ -15,7 +17,32 @@ export function rainAt(minute) {
 }
 
 export const fireLit = (fire, elapsed) => fire.until > elapsed;
-export const fuelItem = ({ boards, log }) => (boards ? 'boards' : log ? 'log' : null);
+export const fuelItem = ({ boards, log, sticks }) =>
+  sticks ? 'sticks' : boards ? 'boards' : log ? 'log' : null;
+export const fuelDuration = (key) => (key === 'sticks' ? 25 : campFuelSeconds);
+
+export function advanceExposure(game, delta, minute) {
+  const { player, vehicle, equipment } = game;
+  const surface = terrain(Math.floor(player.x), Math.floor(player.y));
+  const sheltered = Boolean(vehicle) || ['clinic', 'shop', 'store', 'house'].includes(surface);
+  const wetOutside = !sheltered && rainAt(minute);
+  const coat = items[equipment.coat];
+  const fire = game.campfires.some(
+    (f) =>
+      fireLit(f, game.elapsed) &&
+      distance(f, player) < 2.5 &&
+      visible(player, f, 0, game.sightBlocked),
+  );
+  const night = daylightAt(minute).darkness;
+  const wetRate = wetOutside ? 1.7 * (1 - coat.waterproof) : -0.3;
+  player.wetness = Math.min(
+    100,
+    Math.max(0, player.wetness + delta * (wetRate - (fire ? 3.2 : sheltered ? 0.7 : 0))),
+  );
+  const cooling = night * 0.86 + player.wetness * 0.012;
+  const rate = fire ? 3 : sheltered ? 0.85 : 0.42 - cooling * (1 - coat.insulation);
+  player.warmth = Math.min(100, Math.max(0, player.warmth + delta * rate));
+}
 export const cookedItems = { rawMeat: 'cookedMeat', untreatedWater: 'water' };
 export const cookLabels = { rawMeat: 'Пожарить мясо', untreatedWater: 'Вскипятить воду' };
 

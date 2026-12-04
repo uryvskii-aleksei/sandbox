@@ -55,11 +55,13 @@ export function buildSite(appDirectory) {
     const indexPath = path.join(output, 'index.html');
     const html = fs.readFileSync(indexPath, 'utf8');
     const prefix = versionedAssets(output, ['styles.css']);
-    const publicHtml = html.replace(
-      /(href|src)="\.\/(styles\.css|assets\/[^"]+)"/g,
-      (_, attribute, asset) =>
-        `${attribute}="/amodu/${asset === 'styles.css' ? `${prefix}/styles.css` : asset}"`,
-    );
+    const publicHtml = html
+      .replace(/(<a\b[^>]*?\bhref=")\/(?!\/)/g, '$1https://amodu.ru/')
+      .replace(
+        /(href|src)="\.\/(styles\.css|assets\/[^"]+)"/g,
+        (_, attribute, asset) =>
+          `${attribute}="/amodu/${asset === 'styles.css' ? `${prefix}/styles.css` : asset}"`,
+      );
     fs.writeFileSync(indexPath, publicHtml);
   }
   if (appName === 'relay-17') {

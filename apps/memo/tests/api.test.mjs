@@ -118,6 +118,38 @@ test(
     );
 
     const latest = await existing('/cards/' + card.publicId);
+    const appearance = '/cards/' + card.publicId + '/appearance';
+    const react = (account, reaction) => account(appearance, 'PATCH', { reaction });
+    assert.equal(latest.lineColor, '#1f408a');
+    await existing(
+      '/cards/' + privateCard.publicId + '/appearance',
+      'PATCH',
+      { reaction: 'like' },
+      404,
+    );
+    await existing(appearance, 'PATCH', { lineColor: 'invalid' }, 422);
+    await existing(appearance, 'PATCH', { lineColor: '#ffffff', reaction: 'invalid' }, 422);
+    assert.equal((await owner('/cards/' + card.id)).lineColor, latest.lineColor);
+    await existing(appearance, 'PATCH', { lineColor: '#BF3070', reaction: 'like' });
+    assert.deepEqual((await react(existing, 'like')).reactions, {
+      like: 1,
+      dislike: 0,
+      mine: 'like',
+    });
+    assert.deepEqual((await react(owner, 'dislike')).reactions, {
+      like: 1,
+      dislike: 1,
+      mine: 'dislike',
+    });
+    const [ratedCard] = await existing(route + '/cards');
+    assert.equal(ratedCard.lineColor, '#bf3070');
+    assert.equal(ratedCard.reactions.mine, 'like');
+    assert.deepEqual((await react(existing, 'dislike')).reactions, {
+      like: 0,
+      dislike: 2,
+      mine: 'dislike',
+    });
+    assert.deepEqual((await react(owner, null)).reactions, { like: 0, dislike: 1, mine: null });
     assert.equal(
       (await existing('/cards/' + card.id, 'PUT', { ...latest, name: 'Правка участника' })).name,
       'Правка участника',
@@ -271,6 +303,8 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
       {
         id: 9,
         name: 'Начало',
+        lineColor: '#298d8b',
+        reaction: 'like',
         coordinates: { x: 50, y: 60 },
         size: { width: 280, height: 70 },
       },
@@ -311,6 +345,8 @@ test('guest transfer is private, preserves a complete board and deduplicates ret
   const source = entries.find(({ id }) => id === imported.cardIds[9]);
   const target = entries.find(({ id }) => id === imported.cardIds[2]);
   assert.equal(source.name, payload.cards[0].name);
+  assert.equal(source.lineColor, payload.cards[0].lineColor);
+  assert.deepEqual(source.reactions, { like: 1, dislike: 0, mine: 'like' });
   assert.equal(target.name, payload.cards[1].name);
   assert.equal(target.parent, source.id);
   assert.equal(target.autoHeight, false);
@@ -420,9 +456,15 @@ test('folder and legacy data writes are rejected while copying records preserves
   const coordinates = { x: 350, y: 350 };
   const copy = { requestId: randomUUID(), project: project.id, coordinates };
   const route = '/cards/' + record.id + '/copy';
+  await owner('/cards/' + record.id + '/appearance', 'PATCH', {
+    lineColor: '#aa3311',
+    reaction: 'dislike',
+  });
   await owner(route, 'POST', { ...copy, folder: record.id }, 422);
   const copied = await owner(route, 'POST', copy, 201);
   assert.notEqual(copied.id, record.id);
+  assert.equal(copied.lineColor, '#aa3311');
+  assert.deepEqual(copied.reactions, { like: 0, dislike: 0, mine: null });
   assert.deepEqual(copied.document, record.document);
   assert.deepEqual(copied.coordinates, coordinates);
   assert.deepEqual(await owner(route, 'POST', copy, 201), copied);

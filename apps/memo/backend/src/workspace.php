@@ -325,8 +325,8 @@ function copyBoardCard(int $source, int $owner, array $body): array
             requireProjectOwner(project((int) $root['project_id'], $owner));
         }
         $point = coordinates($body['coordinates'] ?? null);
-        query('INSERT INTO cards(public_id,project_id,name,x,y,width,height,auto_height) VALUES(?,?,?,?,?,?,?,?)',
-            [newPublicId(), $project, $root['name'], $point['x'], $point['y'], $root['width'], $root['height'], $root['auto_height']]);
+        query('INSERT INTO cards(public_id,project_id,name,x,y,width,height,auto_height,line_color) VALUES(?,?,?,?,?,?,?,?,?)',
+            [newPublicId(), $project, $root['name'], $point['x'], $point['y'], $root['width'], $root['height'], $root['auto_height'], $root['line_color']]);
         $id = (int) database()->lastInsertId();
         query('INSERT INTO card_documents(card_id,document,search_text) SELECT ?,document,search_text FROM card_documents WHERE card_id=?', [$id, $source]);
         query('INSERT INTO card_media(card_id,media_id) SELECT ?,media_id FROM card_media WHERE card_id=?', [$id, $source]);

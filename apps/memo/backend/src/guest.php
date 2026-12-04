@@ -40,6 +40,8 @@ function importGuestProject(int $owner, array $body): array
                 'point' => coordinates($card['coordinates'] ?? null),
                 'size' => cardSize($card['size'] ?? null),
                 'autoHeight' => cardAutoHeight($card['autoHeight'] ?? true),
+                'lineColor' => cardLineColor($card['lineColor'] ?? '#1f408a'),
+                'reaction' => $card['reaction'] ?? null,
                 'document' => $card['document'] ?? noteDocument(''),
             ];
         }
@@ -60,10 +62,11 @@ function importGuestProject(int $owner, array $body): array
         $projectId = (int) database()->lastInsertId();
         $map = [];
         foreach ($cards as $id => $card) {
-            query('INSERT INTO cards(public_id,project_id,name,x,y,width,height,auto_height) VALUES(?,?,?,?,?,?,?,?)',
+            query('INSERT INTO cards(public_id,project_id,name,x,y,width,height,auto_height,line_color) VALUES(?,?,?,?,?,?,?,?,?)',
                 [newPublicId(),$projectId,$card['name'],$card['point']['x'],$card['point']['y'],
-                    $card['size']['width'],$card['size']['height'],(int) $card['autoHeight']]);
+                    $card['size']['width'],$card['size']['height'],(int) $card['autoHeight'],$card['lineColor']]);
             $map[$id] = (int) database()->lastInsertId();
+            if ($card['reaction'] !== null) setCardReaction($map[$id], $owner, $card['reaction']);
             saveDocument($map[$id], $card['document']);
             syncCardMedia($map[$id], $owner);
         }

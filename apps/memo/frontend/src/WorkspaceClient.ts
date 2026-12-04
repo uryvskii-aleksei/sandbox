@@ -11,6 +11,7 @@ export type WorkspaceDataClient = Pick<
   | 'visit'
   | 'capture'
   | 'saveCard'
+  | 'setCardAppearance'
   | 'copyCard'
   | 'deleteCard'
   | 'restoreCard'

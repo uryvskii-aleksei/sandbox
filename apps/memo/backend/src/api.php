@@ -187,6 +187,20 @@ function route(): never
     if ($method === 'POST' && preg_match('~^/cards/(\d+)/copy$~', $path, $match)) {
         respond(copyBoardCard(positiveId($match[1]), $owner, jsonBody()), 201);
     }
+    if ($method === 'PATCH' && preg_match('~^/cards/(\d+)/appearance$~', $path, $match)) {
+        $id = positiveId($match[1]);
+        $body = jsonBody();
+        respond(ownedTransaction($owner, static function () use ($id, $owner, $body): array {
+            $row = cardRow($id, $owner);
+            if (!$body || array_diff(array_keys($body), ['lineColor', 'reaction'])) fail(422, 'Укажите цвет или реакцию.');
+            if (array_key_exists('lineColor', $body)) {
+                $row['line_color'] = cardLineColor($body['lineColor']);
+                query('UPDATE cards SET line_color=? WHERE id=?', [$row['line_color'], $id]);
+            }
+            if (array_key_exists('reaction', $body)) setCardReaction($id, $owner, $body['reaction']);
+            return cardOutput($row, $owner);
+        }));
+    }
     if (preg_match('~^/cards/(\d+)/(restore|metadata|visit|move)$~', $path, $match)) {
         $id = positiveId($match[1]); $operation = $match[2];
         if ($method === 'POST') {

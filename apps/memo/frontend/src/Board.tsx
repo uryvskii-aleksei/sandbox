@@ -93,6 +93,15 @@ const previousDefaultScale = 0.5;
 const minScale = 0.1;
 const maxScale = 2;
 const zoomStep = defaultScale / 10;
+
+function needsDarkTitleOutline(color: string): boolean {
+  const channel = (start: number) => {
+    const value = Number.parseInt(color.slice(start, start + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+  return 1.05 / (luminance + 0.05) < 4.5;
+}
 const newCardSize = { width: cardWidth, height: cardHeight };
 const newCardCenter = { x: newCardSize.width / 2, y: newCardSize.height / 2 };
 
@@ -1740,12 +1749,13 @@ export function Board({
           const images = recordImages(card);
           const grouped = highlightedGroup.cards.includes(card.id);
           const cardSize = size(card);
+          const color = card.lineColor ?? defaultLineColor;
           const style = {
             left: point(card).x,
             top: point(card).y,
             width: cardSize.width,
             height: cardSize.height,
-            borderTopColor: card.lineColor ?? defaultLineColor,
+            '--card-color': color,
           };
           return (
             <article
@@ -1753,6 +1763,7 @@ export function Board({
               data-card-id={card.id}
               data-link-source={(linkMode && source === card.id) || undefined}
               data-has-images={images.length > 0 || undefined}
+              data-light-title={needsDarkTitleOutline(color) || undefined}
               data-actions-dismissed={dismissedCardActions === card.id || undefined}
               className={`mind-card ${local ? '' : 'reference-card'} ${connected ? (validTarget(source ?? card.id, card.id) ? 'valid-target' : 'invalid-target') : ''} ${grouped ? 'grouped-card' : selection === card.id ? 'focused-card' : neighbors.has(card.id) ? 'related-card' : ''} ${temporary[card.id] ? 'dragging-card' : ''}`}
               style={style}

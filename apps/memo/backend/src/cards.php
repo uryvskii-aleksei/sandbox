@@ -53,7 +53,7 @@ function cardOutput(array $row, ?int $viewer = null): array
 
 function cardLineColor(mixed $value): string
 {
-    if (!is_string($value) || !preg_match('/^#[a-f0-9]{6}$/iD', $value)) fail(422, 'Выберите цвет верхней линии.');
+    if (!is_string($value) || !preg_match('/^#[a-f0-9]{6}$/iD', $value)) fail(422, 'Выберите цвет карточки.');
     return strtolower($value);
 }
 

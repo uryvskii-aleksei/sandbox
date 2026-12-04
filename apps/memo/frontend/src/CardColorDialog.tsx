@@ -47,7 +47,7 @@ export function CardColorDialog({
       <h2 id={titleId}>Цвет карточки</h2>
       <p>{card.name}</p>
       <fieldset disabled={saving}>
-        <legend>Цвет верхней линии</legend>
+        <legend>Цвет рамки и текста</legend>
         <div className="card-palette">
           {palette.map(([name, value]) => (
             <button

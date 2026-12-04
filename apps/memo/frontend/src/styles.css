@@ -720,15 +720,16 @@ button {
   z-index: 1;
   display: flex;
   --card-top-border: 4px;
+  --card-side-border: 1px;
   --card-color: var(--accent);
   --title-outline: white;
   align-items: center;
   min-height: 70px;
   max-height: 760px;
-  padding: 8px 12px 11px;
+  padding: 8px calc(13px - var(--card-side-border)) calc(12px - var(--card-side-border));
   background: white;
   color: var(--accent);
-  border: 1px solid var(--card-color);
+  border: var(--card-side-border) solid var(--card-color);
   border-top-width: var(--card-top-border);
   border-radius: 10px;
   box-shadow: 0 4px 16px #10274f14;
@@ -781,9 +782,8 @@ button {
   outline: 4px solid #bb465e;
 }
 .mind-card:is(.focused-card, .grouped-card) {
-  box-shadow:
-    0 0 0 2px white,
-    0 0 0 4px var(--accent);
+  --card-side-border: 3px;
+  box-shadow: 0 6px 24px -4px color-mix(in srgb, var(--card-color) 55%, transparent);
 }
 .record-preview {
   z-index: 4;
@@ -867,7 +867,7 @@ button {
   pointer-events: auto;
 }
 .card-actions > .card-actions-below {
-  top: 100%;
+  top: calc(100% + var(--card-side-border));
   transform: translate(-50%, -50%);
 }
 .link-output {
@@ -1968,7 +1968,7 @@ kbd {
 .mind-card {
   --edge-grip: clamp(5px, calc(6px / var(--board-scale)), 22px);
   --edge-inside: calc(var(--edge-grip) + var(--resize-padding));
-  --edge-outside: calc(1px + var(--resize-padding));
+  --edge-outside: calc(var(--card-side-border) + var(--resize-padding));
   --top-edge-outside: calc(var(--card-top-border) + var(--resize-padding));
 }
 .card-edge {

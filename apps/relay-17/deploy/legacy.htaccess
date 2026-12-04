@@ -6,5 +6,7 @@ RewriteOptions AllowNoSlash
 RewriteRule ^api/(session|login|register|logout|save|room)$ /quarantine/api.php [END]
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^assets/ - [END]
-RewriteRule ^(?:index\.html)?$ https://amodu.ru/quarantine/ [R=308,L]
-RewriteRule ^(.*)$ https://amodu.ru/quarantine/$1 [R=308,L]
+RewriteCond %{REQUEST_URI} ^/relay-17(?:/index\.html|/)?$
+RewriteRule ^ https://amodu.ru/quarantine/ [R=308,L]
+RewriteCond %{REQUEST_URI} ^/relay-17/(.*)$
+RewriteRule ^ https://amodu.ru/quarantine/%1 [R=308,L]

@@ -1,8 +1,8 @@
-import { setupAccount } from './account.mjs?v=9';
+import { setupAccount } from './account.mjs?v=10';
 import { setupEmbedPlayer } from './embed-player.mjs?v=7';
-import { setupLibrary, sharedWaveKey } from './library.mjs?v=6';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=7';
 import { playbackSignal, watchedReplay } from './playback.mjs?v=2';
-import { isRutubeClipId, pickClip } from './selection.mjs?v=9';
+import { isRutubeClipId, pickClip } from './selection.mjs?v=10';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=5';
 
 const get = (id) => document.getElementById(id);
@@ -41,7 +41,15 @@ let catalogFailed = false;
 let history = [];
 let position = -1;
 let recent = shared ? [] : readRecent();
+let previewing = true;
 let previewWave;
+let seed;
+let queued;
+let discoveries = false;
+let detailClip;
+const linkedId = new URLSearchParams(location.search).get('clip');
+let pendingLink = linkedId !== null;
+let explicitPreview = false;
 let embedState = 'idle';
 let recordedPlayback = false;
 let replay = false;
@@ -51,10 +59,14 @@ let nextAfterEmbed;
 const unavailable = new Set();
 const account = setupAccount(
   () => {
-    if (position < 0 && catalog.length && !account.busy) {
-      const preview = history[0];
-      if (preview && activeRatings()[preview.id] === -1) preparePreview(preview.id);
-      else if (!preview || previewWave !== account.wave) preparePreview();
+    if (previewing && !pendingLink && catalog.length && !account.busy && library.canPlay) {
+      if (previewWave !== account.wave && !explicitPreview) {
+        history = [];
+        position = -1;
+      }
+      previewWave = account.wave;
+      const clip = selectedClip();
+      if (!clip || (!explicitPreview && activeRatings()[clip.id] === -1)) advance(clip?.id);
     }
     render();
   },
@@ -69,19 +81,28 @@ const account = setupAccount(
     history = history.slice(0, position + 1);
   },
 );
-const current = () => history[position];
-const selectedClip = () => current() ?? history[0];
+const selectedClip = () => history[position];
+const current = () => (previewing ? null : selectedClip());
 const embedded = setupEmbedPlayer(screen, {
   onState: onEmbedState,
   onProgress: checkReplay,
   onSelection: selectEmbeddedClip,
 });
 const activeRatings = () => (shared ? {} : account.ratings);
-const library = setupLibrary(account, selectClip, () => ({ catalog, catalogFailed }));
+const library = setupLibrary(
+  account,
+  selectClip,
+  () => ({ catalog, catalogFailed }),
+  (clip) => {
+    queued = clip;
+    render();
+  },
+);
 
 function rateableClip() {
   const clip = selectedClip();
   if (shared || unlistedEmbed || unavailable.has(clip?.id)) return null;
+  if (pendingLink) return null;
   return clip ?? catalog.find((item) => account.ratings[item.id] === -1);
 }
 
@@ -116,9 +137,19 @@ function render() {
   toggle.dataset.tooltip = label + ' · Пробел';
   toggle.disabled = !library.canPlay || (!history.length && !catalogFailed && !unavailable.size);
   previous.disabled =
-    !unlistedEmbed &&
-    (position <= 0 || !history.slice(0, position).some((item) => !unavailable.has(item.id)));
-  next.disabled = !clip;
+    !unlistedEmbed && (position <= 0 || !history.slice(0, position).some(canRevisit));
+  next.disabled = !library.canPlay || pendingLink || (!clip && !queued);
+  get('discoveries').setAttribute('aria-pressed', String(discoveries));
+  get('seed-status').hidden = !seed;
+  get('queue-status').hidden = !queued;
+  if (seed) get('seed-title').textContent = 'В духе ' + clipTitle(seed);
+  if (queued) get('queue-title').textContent = 'Следующим будет ' + clipTitle(queued);
+  if (clipDetails.open && detailClip) {
+    const saved = Boolean(account.bookmarks[detailClip.id]);
+    get('bookmark').disabled = account.busy;
+    get('bookmark').textContent = saved ? 'Убрать из отложенных' : 'Посмотреть позже';
+    get('bookmark').setAttribute('aria-pressed', String(saved));
+  }
   like.hidden = dislike.hidden = shared;
   like.disabled = dislike.disabled = !rated || account.busy;
   like.setAttribute('aria-pressed', String(account.ratings[rated?.id] === 1));
@@ -128,8 +159,6 @@ function render() {
   if (track) {
     get('track-artist').textContent = track.artist;
     get('track-title').textContent = track.title;
-    get('clip-credit').textContent = track.credit;
-    source.href = track.source;
   }
 }
 
@@ -199,7 +228,9 @@ function show(
 ) {
   clearTimeout(nextAfterEmbed);
   recordedPlayback = false;
-  replay = returning;
+  previewing = false;
+  explicitPreview = false;
+  replay = returning && recent.includes(clip.id);
   selectedRecommendation = recommended;
   unlistedEmbed = false;
   clipPreview.hidden = true;
@@ -214,9 +245,11 @@ function show(
 
 function chooseClip(afterDislike) {
   const calibration = !shared && recent.length < 5 ? recent : [];
-  const selected = selectedClip();
+  const browsed = history.slice(0, position + 1).map((clip) => clip.id);
   return pickClip(catalog, activeRatings(), {
-    recent: selected && recent.at(-1) !== selected.id ? [...recent, selected.id] : recent,
+    recent: [...recent, ...browsed],
+    seed,
+    discoveries,
     unavailable,
     calibration,
     waveGenres: library.genres,
@@ -225,36 +258,54 @@ function chooseClip(afterDislike) {
   });
 }
 
-function advance(afterDislike) {
-  const preview = position < 0 ? history[0] : null;
-  const forward = history.findIndex(
-    (clip, index) =>
-      index > position && activeRatings()[clip.id] !== -1 && !unavailable.has(clip.id),
-  );
-  if (forward >= 0) {
+function canRevisit(clip) {
+  return activeRatings()[clip.id] !== -1 && !unavailable.has(clip.id);
+}
+
+function appendClip(clip) {
+  history = [...history.slice(0, position + 1), clip].slice(-historyLimit);
+  position = history.length - 1;
+}
+
+function advance(afterDislike, { useQueue = true } = {}) {
+  if (!library.canPlay || pendingLink) return false;
+  const manual = useQueue && queued;
+  if (manual) queued = null;
+  const forward = history.findIndex((clip, index) => index > position && canRevisit(clip));
+  if (manual) {
+    unavailable.delete(manual.id);
+    appendClip(manual);
+  } else if (forward >= 0) {
     position = forward;
   } else {
     const clip = chooseClip(afterDislike);
     if (!clip) {
+      if (previewing) {
+        history = [];
+        position = -1;
+        clipPreview.hidden = true;
+      }
       message.textContent = unavailable.size ? noPlayable : noRecommendations;
       render();
       return false;
     }
-    history = [...history.slice(0, position + 1), clip].slice(-historyLimit);
-    position = history.length - 1;
+    appendClip(clip);
   }
-  show(current(), { keepPreviewRatio: current() === preview });
+  explicitPreview = previewing && Boolean(manual);
+  if (previewing) showPreview(selectedClip());
+  else show(current());
   return true;
 }
 
 function selectClip(clip, { recommended = false, adoptEmbed = false } = {}) {
   if (!library.canPlay) return;
   if (clip === current() && !unlistedEmbed) return;
+  pendingLink = false;
+  get('ordinary-wave').hidden = true;
   recordPlayback('leave');
   if (!shared && recommended && !account.ratings[clip.id]) account.recordPlayback(clip.id, 1);
   unavailable.delete(clip.id);
-  history = [...history.slice(0, position + 1), clip].slice(-historyLimit);
-  position = history.length - 1;
+  if (clip !== selectedClip()) appendClip(clip);
   show(clip, { recommended, adoptEmbed });
 }
 
@@ -275,6 +326,7 @@ function rateCurrent(direction) {
   const clip = rateableClip();
   if (!clip) return;
   const before = account.ratings[clip.id];
+  if (before !== -1 && direction === -1) explicitPreview = false;
   void account.rate(clip.id, before === direction ? 0 : direction);
   const after = account.ratings[clip.id];
   if (clip !== current() || before === after) return;
@@ -288,11 +340,11 @@ function playOrPause() {
   if (!library.canPlay) return;
   if (!catalog.length) {
     if (catalogFailed) void loadCatalog();
+  } else if (previewing && selectedClip()) {
+    show(selectedClip(), { keepPreviewRatio: true });
   } else if (!current()) {
-    if (!advance() && unavailable.size) {
-      unavailable.clear();
-      advance();
-    }
+    if (unavailable.size) unavailable.clear();
+    if (advance()) show(selectedClip());
   } else if (unavailable.has(current().id)) {
     unavailable.delete(current().id);
     show(current());
@@ -301,24 +353,15 @@ function playOrPause() {
   }
 }
 
-function preparePreview(afterDislike) {
-  previewWave = account.wave;
-  if (!library.canPlay) return;
-  const first = chooseClip(afterDislike);
-  if (first === history[0] && first) return;
-
-  history = first ? [first] : [];
-  clipPreview.hidden = !first;
+function showPreview(first) {
+  clipPreview.hidden = false;
   deck.style.removeProperty('--video-ratio');
-  if (!first) {
-    message.textContent = unavailable.size ? noPlayable : noRecommendations;
-    return;
-  }
   applyTrackTheme(first);
   poster.hidden = !first.poster;
   if (first.poster) poster.src = first.poster;
   else poster.removeAttribute('src');
   message.textContent = '';
+  render();
 }
 
 async function refreshCatalog() {
@@ -331,10 +374,8 @@ async function refreshCatalog() {
       if (clip.provider === 'rutube' && !combined.has(clip.id)) combined.set(clip.id, clip);
     }
     catalog = [...combined.values()];
-    if (!history.length && position < 0) {
-      preparePreview();
-      render();
-    }
+    if (!history.length && !pendingLink) advance();
+    render();
   } catch {
     // Стартовая подборка работает, пока внешний каталог временно недоступен.
   }
@@ -345,15 +386,33 @@ async function loadCatalog() {
   message.textContent = '';
   render();
   try {
-    const response = await fetch('./catalog.json?v=11', { signal: AbortSignal.timeout(25000) });
+    const response = await fetch('./catalog.json?v=12', { signal: AbortSignal.timeout(25000) });
     if (!response.ok) throw new Error();
     const clips = await response.json();
     if (!Array.isArray(clips) || !clips.length) throw new Error();
     await Promise.all([account.ready, library.ready]);
     catalog = clips.filter((clip) => clip.provider === 'rutube');
     if (!catalog.length) throw new Error();
-    preparePreview();
-    void refreshCatalog();
+    previewWave = account.wave;
+    if (pendingLink) {
+      let clip = catalog.find((item) => item.id === linkedId);
+      if (!clip && isRutubeClipId(linkedId)) {
+        await refreshCatalog();
+        clip = catalog.find((item) => item.id === linkedId);
+      } else void refreshCatalog();
+      if (pendingLink && clip && library.canPlay) {
+        pendingLink = false;
+        explicitPreview = true;
+        appendClip(clip);
+        showPreview(clip);
+      } else if (pendingLink) {
+        message.textContent = 'Клип по ссылке недоступен.';
+        get('ordinary-wave').hidden = false;
+      }
+    } else {
+      advance();
+      void refreshCatalog();
+    }
   } catch {
     catalogFailed = true;
     message.textContent =
@@ -407,15 +466,75 @@ document.addEventListener('keydown', (event) => {
   button.click();
 });
 
-trackDetails.addEventListener('click', () => clipDetails.showModal());
+function clipTitle(clip) {
+  return clip.artist + ' — ' + clip.title;
+}
+
+trackDetails.addEventListener('click', () => {
+  detailClip = selectedClip() ?? rateableClip();
+  if (!detailClip) return;
+  get('details-track').textContent = clipTitle(detailClip);
+  get('clip-credit').textContent = detailClip.credit;
+  source.href = detailClip.source;
+  get('clip-feedback').textContent = '';
+  const url = new URL('./', location.href);
+  url.searchParams.set('clip', detailClip.id);
+  get('clip-link').value = url.href;
+  get('clip-link').hidden = true;
+  clipDetails.showModal();
+  render();
+});
+
+get('share-clip').addEventListener('click', async () => {
+  const field = get('clip-link');
+  try {
+    await navigator.clipboard.writeText(field.value);
+    get('clip-feedback').textContent = 'Ссылка на клип скопирована.';
+  } catch {
+    field.hidden = false;
+    field.select();
+    get('clip-feedback').textContent = 'Скопируйте ссылку из поля.';
+  }
+});
+get('bookmark').addEventListener('click', async () => {
+  const id = detailClip.id;
+  try {
+    await account.bookmark(id, !account.bookmarks[id]);
+    get('clip-feedback').textContent = account.bookmarks[id]
+      ? 'Клип отложен.'
+      : 'Клип удалён из списка.';
+  } catch {
+    get('clip-feedback').textContent = 'Не удалось сохранить изменение. Попробуйте снова.';
+  }
+});
+function resetForward() {
+  history = history.slice(0, position + 1);
+}
+get('start-seed').addEventListener('click', () => {
+  seed = detailClip;
+  clipDetails.close();
+  recordPlayback('leave');
+  resetForward();
+  advance(undefined, { useQueue: false });
+});
+get('clear-seed').addEventListener('click', () => {
+  seed = null;
+  resetForward();
+  render();
+});
+get('discoveries').addEventListener('click', () => {
+  discoveries = !discoveries;
+  resetForward();
+  render();
+});
+get('clear-queue').addEventListener('click', () => {
+  queued = null;
+  render();
+  get('search-button').focus();
+});
 clipPreview.addEventListener('click', playOrPause);
 toggle.addEventListener('click', playOrPause);
 next.addEventListener('click', () => {
-  if (position < 0) {
-    preparePreview();
-    render();
-    return;
-  }
   recordPlayback('skip');
   advance();
 });
@@ -425,11 +544,13 @@ previous.addEventListener('click', () => {
     return;
   }
   if (position <= 0) return;
-  const index = history.slice(0, position).findLastIndex((clip) => !unavailable.has(clip.id));
+  const index = history.slice(0, position).findLastIndex(canRevisit);
   if (index >= 0) {
     recordPlayback('leave');
     position = index;
-    show(current(), { returning: true });
+    explicitPreview = false;
+    if (previewing) showPreview(selectedClip());
+    else show(current(), { returning: true });
   }
 });
 like.addEventListener('click', () => rateCurrent(1));

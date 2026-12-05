@@ -74,6 +74,12 @@ function database(): PDO
             value INTEGER NOT NULL CHECK (value IN (-1, 1)),
             PRIMARY KEY (user_id, clip_id)
         );
+        CREATE TABLE IF NOT EXISTS watch_later (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            clip_id TEXT NOT NULL,
+            value INTEGER NOT NULL DEFAULT 1 CHECK (value = 1),
+            PRIMARY KEY (user_id, clip_id)
+        );
         CREATE TABLE IF NOT EXISTS playback_preferences (
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             clip_id TEXT NOT NULL,
@@ -230,11 +236,13 @@ function sessionState(?PDO $db = null): array
     $playback = [];
     $wave = null;
     $subscriptions = [];
+    $bookmarks = [];
     if (isset($_SESSION['user_id'])) {
         $db ??= database();
         $id = $_SESSION['user_id'];
         $ratings = preferences($db, $id, 'ratings');
         $playback = preferences($db, $id, 'playback_preferences');
+        $bookmarks = preferences($db, $id, 'watch_later');
         $wave = waveSlug($db, $id);
         $query = $db->prepare(
             'SELECT slug FROM wave_subscriptions JOIN shared_waves ON user_id = wave_id
@@ -247,6 +255,7 @@ function sessionState(?PDO $db = null): array
         'username' => $_SESSION['username'] ?? null,
         'ratings' => (object) $ratings,
         'playback' => (object) $playback,
+        'bookmarks' => (object) $bookmarks,
         'wave' => $wave,
         'subscriptions' => $subscriptions,
         'csrf' => $_SESSION['csrf'],
@@ -317,7 +326,7 @@ function authenticate(PDO $db, array $body, bool $register): void
         }
         $id = $register ? (int) $db->lastInsertId() : (int) $user['id'];
         $known = null;
-        foreach (['ratings' => 'ratings', 'playback' => 'playback_preferences'] as $field => $table) {
+        foreach (['ratings' => 'ratings', 'playback' => 'playback_preferences', 'bookmarks' => 'watch_later'] as $field => $table) {
             $signals = $body[$field] ?? [];
             if (!is_array($signals) || $signals === []) {
                 continue;
@@ -328,7 +337,7 @@ function authenticate(PDO $db, array $body, bool $register): void
             );
             $known ??= knownClips($db);
             foreach ($known as $clip) {
-                if (in_array($signals[$clip] ?? null, [-1, 1], true)) {
+                if (in_array($signals[$clip] ?? null, $field === 'bookmarks' ? [1] : [-1, 1], true)) {
                     $insert->execute([$id, $clip, $signals[$clip]]);
                 }
             }
@@ -375,6 +384,19 @@ function rate(PDO $db, array $body, bool $automatic): void
              ON CONFLICT (user_id, clip_id) $conflict"
         )->execute([$id, $clip, $value]);
     }
+}
+
+function setBookmark(PDO $db, array $body): void
+{
+    $clip = $body['id'] ?? null;
+    $saved = $body['saved'] ?? null;
+    if (!isRutubeClipId($clip) || !is_bool($saved) || ($saved && !in_array($clip, knownClips($db), true))) {
+        throw new RequestError('Некорректный клип для списка.', 400);
+    }
+    $sql = $saved
+        ? 'INSERT INTO watch_later (user_id, clip_id) VALUES (?, ?) ON CONFLICT DO NOTHING'
+        : 'DELETE FROM watch_later WHERE user_id = ? AND clip_id = ?';
+    $db->prepare($sql)->execute([$_SESSION['user_id'], $clip]);
 }
 
 function resetReactions(PDO $db, int $userId): void
@@ -446,6 +468,13 @@ try {
             }
             $db = database();
             rate($db, $body, $action === 'like-replay');
+            respond(sessionState($db));
+        case 'bookmark':
+            if (!isset($_SESSION['user_id'])) {
+                throw new RequestError('Войдите, чтобы сохранить клип в аккаунте.', 401);
+            }
+            $db = database();
+            setBookmark($db, $body);
             respond(sessionState($db));
         case 'reset-reactions':
             if (!isset($_SESSION['user_id'])) {

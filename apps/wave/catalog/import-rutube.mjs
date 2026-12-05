@@ -12,7 +12,7 @@ const curl = promisify(execFile);
 const api = 'https://rutube.ru/api/';
 const videoId = /^[0-9a-f]{32}$/;
 const ancillary =
-  /тизер|сниппет|трейлер|б[эе]кстейдж|интервью|реакция|съ[её]мки клипа|урок|сборник|караоке|\b(?:backstage|making of|reaction|karaoke|cover|tutorial|teaser|trailer|lyrics|official audio|audio only|visuali[sz]er|shorts)\b/iu;
+  /тизер|сниппет|трейлер|б[эе]кстейдж|интервью|реакция|съ[её]мки клипа|урок|сборник|караоке|\b(?:backstage|making of|reaction|karaoke|cover|tutorial|teaser|trailer|lyrics?|official audio|audio only|visuali[sz]er|shorts)\b/iu;
 const audio =
   /премьера (?:трека|песни)|аудиозапись|обложка|слова песни|перевод песни|под гитару|накопительная|полный альбом|\b(?:full album|instrumental cover|ai cover|slowed|sped up|nightcore)\b/iu;
 const qualityMarks =
@@ -75,6 +75,7 @@ export function parseClip(item, source) {
     return null;
 
   const line = title
+    .replaceAll('&amp;', '&')
     .replace(/\s+/gu, ' ')
     .trim()
     .replace(/^премьера клипа[!:.\s]+/iu, '');
@@ -104,6 +105,15 @@ export function parseClip(item, source) {
     .trim()
     .replace(/^«(.+)»$/u, '$1');
   if (!artist || !song || artist.length > 90 || song.length > 125) return null;
+  // В концертных архивах встречается обратный порядок с площадкой или автором в конце.
+  if (
+    (source.channel === 25833818 &&
+      (/palace of sports|дворец спорта/iu.test(artist) ||
+        /^(?:palace of sports|дворец спорта)/iu.test(song) ||
+        /^(?:мумий тролль|mumiy troll)$/iu.test(song))) ||
+    /^новинка\s+\d{4}$/iu.test(song)
+  )
+    return null;
   if (
     !source.names &&
     source.genre === 'pop' &&
@@ -179,12 +189,18 @@ async function store(file, data) {
   await rename(file + '.part', file);
 }
 
-async function collect(work, base) {
+async function collect(work, base, channelIds) {
   const cache = join(work, 'pages');
   await mkdir(cache, { recursive: true });
+  const selected = channelIds.length
+    ? channels.filter(([id]) => channelIds.includes(String(id)))
+    : channels;
+  if (channelIds.some((id) => !selected.some(([channel]) => String(channel) === id))) {
+    throw new Error('Канал отсутствует в списке источников RUTUBE.');
+  }
   const queue = [
-    ...channels.map(([channel, genre, pages]) => ({ channel, genre, pages })),
-    ...searchSources,
+    ...selected.map(([channel, genre, pages]) => ({ channel, genre, pages })),
+    ...(channelIds.length ? [] : searchSources),
   ].map((source) => ({ source, page: 1 }));
   const candidates = new Map();
   const existing = new Set(base.map((clip) => clip.id));
@@ -355,12 +371,12 @@ async function verify(work, base, entries) {
 }
 
 async function main() {
-  const [mode, directory] = process.argv.slice(2);
+  const [mode, directory, ...channelIds] = process.argv.slice(2);
   if (!directory || !['collect', 'verify'].includes(mode))
     throw new Error('Укажите collect или verify и рабочий каталог.');
   const work = resolve(directory);
   const base = JSON.parse(await readFile(new URL('../site/catalog.json', import.meta.url), 'utf8'));
-  if (mode === 'collect') await collect(work, base);
+  if (mode === 'collect') await collect(work, base, channelIds);
   else await verify(work, base, await exists(join(work, 'rutube-candidates.json')));
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

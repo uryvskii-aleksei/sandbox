@@ -1,4 +1,5 @@
 const ratingsKey = 'wave:ratings';
+const bookmarksKey = 'wave:watch-later';
 const playbackKey = 'wave:playback';
 
 function readGuestSignals(key) {
@@ -38,6 +39,8 @@ export function setupAccount(onChange, onRatingError, onReset) {
   const modeButton = get('account-mode');
   const errorMessage = get('form-message');
 
+  let guestBookmarks = readGuestSignals(bookmarksKey);
+  let accountBookmarks = {};
   let guestRatings = readGuestSignals(ratingsKey);
   let guestPlayback = readGuestSignals(playbackKey);
   let username = null;
@@ -87,6 +90,7 @@ export function setupAccount(onChange, onRatingError, onReset) {
     if (csrf !== data.csrf || username !== data.username) accountPlayback = data.playback ?? {};
     username = data.username;
     accountRatings = data.ratings;
+    accountBookmarks = data.bookmarks ?? {};
     wave = data.wave ?? null;
     subscriptions = data.subscriptions ?? [];
     csrf = data.csrf;
@@ -244,6 +248,7 @@ export function setupAccount(onChange, onRatingError, onReset) {
           action: register ? 'register' : 'login',
           ...credentials,
           ratings,
+          bookmarks: guestBookmarks,
           playback,
         }),
       );
@@ -256,9 +261,11 @@ export function setupAccount(onChange, onRatingError, onReset) {
       }
       guestRatings = {};
       guestPlayback = {};
+      guestBookmarks = {};
       try {
         localStorage.removeItem(ratingsKey);
         localStorage.removeItem(playbackKey);
+        localStorage.removeItem(bookmarksKey);
       } catch {
         // Сервер уже сохранил предпочтения.
       }
@@ -304,6 +311,29 @@ export function setupAccount(onChange, onRatingError, onReset) {
     },
     get busy() {
       return busy;
+    },
+    get bookmarks() {
+      return username ? accountBookmarks : guestBookmarks;
+    },
+    async bookmark(id, saved) {
+      if (busy) return;
+      if (!username) {
+        guestBookmarks = { ...guestBookmarks };
+        if (saved) guestBookmarks[id] = 1;
+        else delete guestBookmarks[id];
+        saveGuestSignals(bookmarksKey, guestBookmarks);
+        render();
+        return;
+      }
+      busy = true;
+      render();
+      try {
+        await writes;
+        apply(await request({ action: 'bookmark', id, saved }));
+      } finally {
+        busy = false;
+        render();
+      }
     },
     async follow(slug, following) {
       if (!username || busy) return;

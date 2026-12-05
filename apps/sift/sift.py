@@ -117,6 +117,12 @@ def make_report(data, path, owner="local", defer=False):
         online=online,
     )
     with closing(connect(path)) as db, db:
+        if owner == "local":
+            local_account = db.execute(
+                "SELECT value FROM maintenance WHERE key='local_cli_owner'"
+            ).fetchone()
+            if local_account:
+                owner = local_account[0]
         db.executemany(
             "INSERT OR IGNORE INTO report_parts VALUES(?,?,?,?)",
             (

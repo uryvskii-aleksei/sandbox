@@ -744,3 +744,39 @@ output {
     padding-left: 10px;
   }
 }
+
+.account-button {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: #3934a4;
+  padding: 8px 14px;
+  font-weight: 700;
+}
+#account-dialog {
+  max-width: min(430px, calc(100vw - 24px));
+}
+#account-form {
+  display: grid;
+  gap: 14px;
+}
+#account-form .text-link {
+  justify-self: center;
+}
+#account-hint {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 880px) {
+  .bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bar nav {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .account-button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}

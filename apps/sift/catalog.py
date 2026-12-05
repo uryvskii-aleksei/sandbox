@@ -45,6 +45,14 @@ def init_db(path):
             CREATE TABLE IF NOT EXISTS watch(eco TEXT, name TEXT, version TEXT, due INTEGER DEFAULT 0,
                 PRIMARY KEY(eco,name,version));
             CREATE TABLE IF NOT EXISTS maintenance(key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS accounts(
+                id TEXT PRIMARY KEY, email TEXT NOT NULL, email_key TEXT NOT NULL UNIQUE,
+                salt BLOB NOT NULL, rounds INTEGER NOT NULL, verifier BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS sessions(
+                token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS sessions_by_expiry ON sessions(expires);
+            CREATE TABLE IF NOT EXISTS login_attempts(
+                peer TEXT, slot INTEGER, count INTEGER, PRIMARY KEY(peer,slot));
             CREATE TABLE IF NOT EXISTS bdu(
                 cve TEXT, id TEXT, title TEXT, PRIMARY KEY(cve, id));
         """

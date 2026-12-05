@@ -191,7 +191,7 @@ class SiftTests(unittest.TestCase):
                 HTTP_COOKIE=cookie,
                 CONTENT_LENGTH=str(len(raw)),
                 CONTENT_TYPE="application/json",
-                REQUEST_METHOD="POST" if data else "GET",
+                REQUEST_METHOD="POST" if data is not None else "GET",
             )
             env["wsgi.input"] = io.BytesIO(raw)
             result = []
@@ -210,18 +210,71 @@ class SiftTests(unittest.TestCase):
             "release": "1",
             "files": {"package.json": '{"dependencies":{"lib":"1.2.3"}}'},
         }
-        status, headers, r = call("/api/reports", data)
+        # Прежний закрытый журнал можно забрать только предъявив его cookie.
+        import hashlib
+
+        old_key = "1" * 64
+        earlier = make_report(
+            data, self.db, hashlib.sha256(old_key.encode()).hexdigest()
+        )
+        credentials = {"email": "Участник+Проект@команда.рф", "password": "я"}
+        self.assertTrue(call("/api/reports", data)[0].startswith("401"))
+        status, headers, user = call("/api/auth/register", credentials)
         self.assertTrue(status.startswith("201"))
         cookie = headers["Set-Cookie"].split(";")[0]
+        self.assertIn("HttpOnly", headers["Set-Cookie"])
+        self.assertIn("Secure", headers["Set-Cookie"])
+        self.assertEqual(call("/api/auth/me", cookie=cookie)[2], user)
+        self.assertEqual(call("/api/reports", cookie=cookie)[2], [])
+        self.assertTrue(call("/api/auth/register", credentials)[0].startswith("409"))
+        self.assertTrue(
+            call("/api/auth/login", {**credentials, "password": "wrong"})[0].startswith(
+                "401"
+            )
+        )
+        self.assertTrue(
+            call("/api/reports", data, cookie, origin="https://example.org")[
+                0
+            ].startswith("403")
+        )
+        self.assertTrue(
+            call("/api/auth/login", credentials, origin="https://example.org")[
+                0
+            ].startswith("403")
+        )
+        status, _, r = call("/api/reports", data, cookie)
+        self.assertTrue(status.startswith("201"))
         route = "/api/reports/" + r["id"]
-        self.assertTrue(call(route)[0].startswith("404"))
         self.assertEqual(call(route, cookie=cookie)[2]["product"], "Тест")
         self.assertEqual(
             call(route + "/sbom", cookie=cookie)[2]["bomFormat"], "CycloneDX"
         )
-        self.assertEqual(call("/api/reports")[2], [])
-        self.assertTrue(
-            call("/api/reports", data, origin="https://example.org")[0].startswith(
-                "403"
+        second = call(
+            "/api/auth/register", {"email": "другой@локальный", "password": " "}
+        )[1]["Set-Cookie"].split(";")[0]
+        for suffix in ("", "/sbom", "/review"):
+            self.assertTrue(
+                call(
+                    route + suffix,
+                    {"decision": "accepted"} if suffix == "/review" else None,
+                    second,
+                )[0].startswith("404")
             )
+        self.assertEqual(call("/api/reports", cookie=second)[2], [])
+        # Вход на другом устройстве восстанавливает тот же журнал.
+        status, headers, user2 = call(
+            "/api/auth/login", {**credentials, "email": credentials["email"].upper()}
+        )
+        self.assertTrue(status.startswith("200"))
+        other_device = headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(user2, user)
+        self.assertEqual(call(route, cookie=other_device)[2]["id"], r["id"])
+        self.assertTrue(call("/api/auth/logout", {}, cookie)[0].startswith("200"))
+        self.assertTrue(call(route, cookie=cookie)[0].startswith("401"))
+        self.assertEqual(call(route, cookie=other_device)[2]["id"], r["id"])
+        call("/api/auth/login", credentials, "sift_space=" + old_key)
+        self.assertEqual(len(call("/api/reports", cookie=other_device)[2]), 2)
+        self.assertEqual(
+            call("/api/reports/" + earlier["id"], cookie=other_device)[2]["id"],
+            earlier["id"],
         )

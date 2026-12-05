@@ -38,6 +38,7 @@ test('массовый импорт RUTUBE отбирает отдельные �
   assert.deepEqual(clip.aliases, ['Линкин Парк']);
   for (const changed of [
     { title: 'Linkin Park — Numb (Karaoke)' },
+    { title: 'Linkin Park — Numb (Lyric Video)' },
     { title: 'Muse — Numb (Official Music Video)' },
     { duration: 25 },
     { is_paid: true },
@@ -46,6 +47,20 @@ test('массовый импорт RUTUBE отбирает отдельные �
   ]) {
     assert.equal(parseClip({ ...item, ...changed }, source), null);
   }
+  const band = { channel: 25833818, genre: 'rock' };
+  const upload = { ...item, author: { id: band.channel, name: 'Мумий Тролль' } };
+  for (const title of [
+    'Лучи — Дворец спорта. Минск. 2010 — Мумий Тролль',
+    'Vitamins — Mumiy Troll',
+    'Nevesta? Palace of Sports — Minsk — 2010. Mumiy Troll',
+  ]) {
+    assert.equal(parseClip({ ...upload, title }, band), null);
+  }
+  assert.equal(
+    parseClip({ ...upload, title: 'Илья Лагутенко &amp; Кудамир Катица — Раковина' }, band).clip
+      .artist,
+    'Илья Лагутенко & Кудамир Катица',
+  );
   const options = { effective_video: id, acl_access: { allowed: true }, has_video: true };
   assert.equal(permitsPlayback(options, id), true);
   assert.equal(permitsPlayback({ ...options, acl_access: { allowed: false } }, id), false);
@@ -327,4 +342,28 @@ test('в стартовом каталоге только клипы RUTUBE с �
     assert.equal(new URL(clip.poster).origin, 'https://pic.rtbcdn.ru');
     assert.equal(clip.video, undefined);
   }
+});
+
+test('подбор от клипа учитывает теги, пропускает копию песни и уважает дизлайки', () => {
+  const anchor = { ...seed, title: 'Song' };
+  const copy = { ...anchor, id: 'copy' };
+  const options = { seed: anchor, calibration: ['seed'], random: () => 0 };
+  const station = [anchor, copy, similar, unrelated];
+  assert.equal(pickClip(station, {}, options), similar);
+  assert.equal(pickClip(station, { similar: -1 }, options), unrelated);
+});
+
+test('концертная запись другого жанра не вытесняет клипы в духе выбранной песни', () => {
+  const anchor = { ...seed, tags: ['pop', 'live'] };
+  const otherLive = { ...unrelated, tags: ['metal', 'live'] };
+  const station = [otherLive, anchor, similar];
+  assert.equal(pickClip(station, {}, { seed: anchor, random: () => 0 }), similar);
+});
+
+test('режим открытий предпочитает новых исполнителей и продолжает знакомыми, когда новых нет', () => {
+  const duet = { ...similar, artist: 'A feat. B' };
+  const station = [seed, duet, unrelated];
+  const options = { discoveries: true, playback: { seed: 1 }, random: () => 0 };
+  assert.equal(pickClip(station, {}, options), unrelated);
+  assert.equal(pickClip(station, { unrelated: -1 }, options), seed);
 });

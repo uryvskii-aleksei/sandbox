@@ -98,6 +98,8 @@ export function pickClip(
     unavailable = new Set(),
     playback = {},
     afterDislike,
+    seed,
+    discoveries = false,
     calibration = [],
     waveGenres = [],
     random = Math.random,
@@ -140,6 +142,17 @@ export function pickClip(
     .filter((song) => available.has(song));
   const excluded = new Set([...new Set(recentSongs)].slice(0, cooldown));
   let candidates = [...available.values()].filter(({ song }) => !excluded.has(song));
+  const anchor = seed && byId.get(seed.id);
+  if (anchor) {
+    const alternatives = candidates.filter((track) => track.song !== anchor.song);
+    if (alternatives.length) candidates = alternatives;
+    const related = candidates.filter(
+      (track) =>
+        sharesArtist(track, anchor) ||
+        [...track.tags].some((tag) => tag !== 'live' && anchor.tags.has(tag)),
+    );
+    if (related.length) candidates = related;
+  }
   const rejected = byId.get(afterDislike);
   if (rejected) {
     const otherArtists = candidates.filter((track) => !sharesArtist(track, rejected));
@@ -156,7 +169,17 @@ export function pickClip(
     else if (otherArtists.length) candidates = otherArtists;
   }
 
-  if (calibration.length && calibration.length < 5) {
+  if (discoveries) {
+    const familiar = new Set();
+    for (const track of [...ratedClips, ...watchedClips, ...recent.map((id) => byId.get(id))]) {
+      if (track) for (const artist of track.artists) familiar.add(artist);
+    }
+    const unheard = candidates.filter((track) =>
+      [...track.artists].every((artist) => !familiar.has(artist)),
+    );
+    if (unheard.length) candidates = unheard;
+  }
+  if (!anchor && calibration.length && calibration.length < 5) {
     const heard = new Set(calibration.map((id) => byId.get(id)?.genre));
     const differentGenre = candidates.filter(({ genre }) => genre !== 'other' && !heard.has(genre));
     if (differentGenre.length) candidates = differentGenre;
@@ -200,6 +223,7 @@ export function pickClip(
     const genreRank = waveGenres.indexOf(track.genre);
     const affinity =
       preference(track, ratedClips, watchedClips, tagWeights) +
+      (anchor ? similarity(track, anchor, tagWeights) * 2 : 0) +
       (genreRank < 0 ? 0 : 1.75 - genreRank * 0.35);
     const ranked = Math.exp(affinity);
     const familiar = affinity >= 0.7 ? ranked : 0;

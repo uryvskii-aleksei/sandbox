@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 const RUTUBE_CHANNELS = [
+    24052749 => ['pop', 'folk'],       // HALID PRODUCTION
+    25833818 => ['rock'],              // Мумий Тролль
     13190847 => ['folk', 'pop'],       // OTYKEN
     30287277 => ['jazz'],              // Butman Music
     23894382 => ['rock', 'pop'],       // Союз Мьюзик
@@ -181,9 +183,9 @@ function cachedClips(PDO $db, bool $refresh = false): array
     }
     $merged = array_column($fresh, null, 'id') + array_column($previous, null, 'id');
     $latest = array_slice($merged, 0, 300, true);
-    // Старые видео с оценками остаются доступны в личном кабинете.
-    $rated = array_fill_keys($db->query('SELECT DISTINCT clip_id FROM ratings')->fetchAll(PDO::FETCH_COLUMN), true);
-    $clips = array_values($latest + array_intersect_key($merged, $rated));
+    // Старые видео с оценками или закладками остаются доступны в личном кабинете.
+    $retained = array_fill_keys($db->query('SELECT clip_id FROM ratings UNION SELECT clip_id FROM watch_later')->fetchAll(PDO::FETCH_COLUMN), true);
+    $clips = array_values($latest + array_intersect_key($merged, $retained));
     $db->prepare('UPDATE catalog_cache SET clips = ?, next_refresh = ? WHERE id = 1')
         ->execute([json_encode($clips, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $now + 3600]);
     return $clips;

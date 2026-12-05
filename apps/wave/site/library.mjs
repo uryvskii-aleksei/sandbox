@@ -1,4 +1,4 @@
-import { clipGenre, isRutubeClipId, normalizeName } from './selection.mjs?v=9';
+import { clipGenre, isRutubeClipId, normalizeName } from './selection.mjs?v=10';
 
 const genreNames = {
   pop: 'Поп',
@@ -58,7 +58,7 @@ export function searchClips(catalog, query) {
 
 const searchText = new WeakMap();
 
-export function setupLibrary(account, selectClip, getStation) {
+export function setupLibrary(account, selectClip, getStation, queueClip) {
   const query = get('search-query');
   const search = get('header-search');
   const searchButton = get('search-button');
@@ -101,7 +101,13 @@ export function setupLibrary(account, selectClip, getStation) {
       label.textContent = genre;
       button.append(label);
     }
-    row.append(button);
+    const queue = clipButton('Играть следующим', () => {
+      queueClip(clip);
+      closeSearch(true);
+    });
+    queue.className = 'text-button queue-clip';
+    queue.setAttribute('aria-label', 'Играть следующим: ' + clip.artist + ' — ' + clip.title);
+    row.append(button, queue);
     return row;
   }
 
@@ -126,7 +132,10 @@ export function setupLibrary(account, selectClip, getStation) {
     searchResults.replaceChildren(...matches.slice(0, limit).map(searchResult));
   }
 
-  function ratedClipRow(id, clip) {
+  const later = get('later-dialog');
+  let previousLater;
+
+  function clipRow(id, clip, saved = false) {
     const row = document.createElement('li');
     row.className = 'rated-clip';
     row.dataset.clipId = id;
@@ -134,7 +143,8 @@ export function setupLibrary(account, selectClip, getStation) {
     if (clip) {
       row.append(
         clipButton(title, () => {
-          profile.close();
+          if (later.open) later.close();
+          if (profile.open) profile.close();
           selectClip(clip);
         }),
       );
@@ -149,25 +159,30 @@ export function setupLibrary(account, selectClip, getStation) {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'text-button remove-rating';
-    remove.title = 'Снять оценку';
-    remove.setAttribute('aria-label', 'Снять оценку: ' + title);
+    remove.title = saved ? 'Удалить из списка' : 'Снять оценку';
+    remove.setAttribute('aria-label', remove.title + ': ' + title);
     const icon = document.createElement('span');
     icon.className = 'remove-rating-icon';
     icon.setAttribute('aria-hidden', 'true');
     remove.append(icon);
     remove.setAttribute('aria-disabled', String(account.busy));
     remove.addEventListener('click', () => {
-      if (!account.busy) void account.rate(id, 0);
+      if (account.busy) return;
+      if (saved) {
+        void account.bookmark(id, false).catch(() => {
+          get('later-status').textContent = 'Не удалось удалить клип. Попробуйте снова.';
+        });
+      } else void account.rate(id, 0);
     });
     row.append(remove);
     return row;
   }
 
-  function renderRatings(list, ids, byId) {
+  function renderClips(list, ids, byId, saved = false) {
     const active = document.activeElement;
     const focusedRow = list.contains(active) ? active.closest('li') : null;
     const previousIndex = focusedRow ? Array.from(list.children).indexOf(focusedRow) : -1;
-    const rows = ids.map((id) => ratedClipRow(id, byId.get(id)));
+    const rows = ids.map((id) => clipRow(id, byId.get(id), saved));
     list.replaceChildren(...rows);
     if (!focusedRow) return;
 
@@ -177,8 +192,28 @@ export function setupLibrary(account, selectClip, getStation) {
     const target =
       same?.querySelector(selector) ??
       next?.querySelector('.remove-rating') ??
-      list.closest('details').querySelector('summary');
+      list.closest('details')?.querySelector('summary') ??
+      later.querySelector('.close');
     target.focus();
+  }
+
+  function renderLater() {
+    if (!later.open) return;
+    const { catalog } = getStation();
+    const state = [catalog, account.bookmarks, account.busy];
+    if (previousLater?.every((value, i) => value === state[i])) return;
+    previousLater = state;
+    const ids = Object.keys(account.bookmarks);
+    const byId = new Map(catalog.map((clip) => [clip.id, clip]));
+    get('later-status').textContent = ids.length ? '' : 'Вы пока не отложили ни одного клипа.';
+    renderClips(get('later-clips'), ids, byId, true);
+  }
+  for (const id of ['open-later', 'profile-later']) {
+    get(id).addEventListener('click', () => {
+      previousLater = null;
+      later.showModal();
+      renderLater();
+    });
   }
 
   function renderProfile() {
@@ -204,7 +239,7 @@ export function setupLibrary(account, selectClip, getStation) {
       }
       get(kind + '-count').textContent = String(ids.length);
       get(kind + '-empty').textContent = ids.length ? '' : 'Здесь появятся ваши оценки.';
-      renderRatings(get(kind + '-clips'), ids, byId);
+      renderClips(get(kind + '-clips'), ids, byId);
     }
     get('subscriptions-count').textContent = String(account.subscriptions.length);
     get('subscriptions-empty').textContent = account.subscriptions.length
@@ -347,6 +382,7 @@ export function setupLibrary(account, selectClip, getStation) {
     render() {
       renderShared();
       renderProfile();
+      renderLater();
       if (!search.hidden) renderSearch();
     },
   };

@@ -514,3 +514,40 @@ test('сброс удаляет оценки и сигналы только те
     [first.id]: 1,
   });
 });
+
+test('отложенные клипы переносятся из гостя, приватны и переживают сброс реакций', async (t) => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'wave-later-'));
+  const root = await startPreview(t, temp, { dbPath: path.join(temp, 'wave.sqlite3') });
+  const visit = client(root + '/wave/api.php');
+  await visit();
+  const save = { action: 'bookmark', id: second.id, saved: true };
+  await visit(save, 401);
+  const credentials = { login: 'later@example.invalid', password: 'test' };
+  const member = await visit({
+    action: 'register',
+    ...credentials,
+    bookmarks: { [first.id]: 1, [second.id]: -1 },
+  });
+  assert.deepEqual(member.bookmarks, { [first.id]: 1 });
+  await visit({ ...save, csrf: 'invalid' }, 403);
+  await visit({ ...save, id: 'unknown' }, 400);
+  await visit({ ...save, id: 'rutube-' + '0'.repeat(32) }, 400);
+  await visit({ ...save, saved: 'true' }, 400);
+  await visit(save);
+  assert.deepEqual((await visit(save)).bookmarks, { [first.id]: 1, [second.id]: 1 });
+  assert.deepEqual(await (await fetch(root + '/wave/api.php?wave=' + member.wave)).json(), {
+    genres: [],
+  });
+  assert.deepEqual((await visit({ action: 'reset-reactions' })).bookmarks, {
+    [first.id]: 1,
+    [second.id]: 1,
+  });
+  assert.deepEqual((await visit({ action: 'logout' })).bookmarks, {});
+  assert.deepEqual((await visit({ action: 'login', ...credentials })).bookmarks, {
+    [first.id]: 1,
+    [second.id]: 1,
+  });
+  const remove = { ...save, saved: false };
+  await visit(remove);
+  assert.deepEqual((await visit(remove)).bookmarks, { [first.id]: 1 });
+});

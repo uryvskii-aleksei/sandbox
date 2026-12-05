@@ -1,4 +1,7 @@
 export const channels = [
+  [24052749, 'pop', 40], // HALID PRODUCTION
+  [56355807, 'pop', 40], // integration.media
+  [25833818, 'rock', 40], // Мумий Тролль
   [25844501, 'rock', 180], // Rock Live!
   [47474493, 'rock', 180], // Музач
   [82443, 'rock', 120], // Navigator Records

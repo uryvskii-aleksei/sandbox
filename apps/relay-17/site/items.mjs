@@ -20,7 +20,9 @@ export const items = {
   untreatedWater: {
     label: 'Некипячёная вода',
     action: 'Прокипятить у огня',
-    description: 'Её можно вскипятить на костре.',
+    effects: { water: 38 },
+    poisonChance: 0.25,
+    description: 'Можно выпить сразу с риском отравления или прокипятить у огня.',
   },
   rawMeat: {
     shelfDays: 1,
@@ -386,6 +388,12 @@ export function itemCommands(game, key) {
       disabled: Boolean(
         game.vehicle && (items[key].melee || items[key].ranged || key === 'bedroll'),
       ),
+    });
+  if (key === 'untreatedWater')
+    commands.push({
+      id: 'drink-untreated',
+      label: `Выпить без кипячения · риск отравления ${items[key].poisonChance * 100}%`,
+      disabled: game.player.water >= 100,
     });
   if (recipes[key]) {
     const reason = craftBlock(game, key);

@@ -1560,8 +1560,8 @@ export function travel(game, destination, { sprint = false, target = null, actio
   game.order = { route, index: 0, sprint, target, action };
 }
 
-export function useItem(game, key) {
-  if (game.sendCommand) return game.sendCommand({ name: 'use', key });
+export function useItem(game, key, action = 'use') {
+  if (game.sendCommand) return game.sendCommand({ name: action, key });
   if (game.phase !== 'playing' || !game.inventory[key] || game.player.climb || game.sleep) return;
   const { player, equipment, inventory } = game;
   if (key === 'radio')
@@ -1575,7 +1575,7 @@ export function useItem(game, key) {
       return interactGround(game, source, 'collect-rain');
     return report(game, 'Подойдите к берегу или дождитесь дождя под открытым небом.');
   }
-  if (key === 'untreatedWater') {
+  if (key === 'untreatedWater' && action !== 'drink-untreated') {
     const fire = allFires(game).find(
       (f) => !f.job && fireLit(f, game.elapsed) && canApproach(player, f, game.blocked),
     );
@@ -1673,18 +1673,17 @@ export function useItem(game, key) {
   }
   const expires = takePortion(game, key);
   const condition = expires === undefined ? 100 : freshness(key, expires, gameMinute(game));
-  const poisoned = condition < 35 && game.random() < (35 - condition) / 45;
+  const poisonChance = items[key].poisonChance ?? Math.max(0, (35 - condition) / 45);
   inventory[key]--;
   for (const [stat, amount] of restore) player[stat] = limit(player[stat] + amount);
-  if (key === 'water') {
-    inventory.bottle++;
-    return report(game, 'Вода выпита. Пустая бутылка осталась в рюкзаке.', 'good');
-  }
-  if (poisoned) {
+  const drankWater = key === 'water' || key === 'untreatedWater';
+  if (drankWater) inventory.bottle++;
+  if (poisonChance > 0 && game.random() < poisonChance) {
     player.foodPoisoned = true;
     report(game, 'Пищевое отравление. Нужны таблетки от отравления.', 'danger');
     return;
   }
+  if (drankWater) return report(game, 'Вода выпита. Пустая бутылка осталась в рюкзаке.', 'good');
   if (medical && player.bleeding) {
     player.bleeding = 0;
     report(game, 'Кровотечение остановлено.', 'good');

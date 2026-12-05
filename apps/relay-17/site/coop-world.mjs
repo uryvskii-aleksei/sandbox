@@ -142,6 +142,9 @@ function execute(game, command) {
     case 'use':
       if (Object.hasOwn(items, key)) useItem(game, key);
       break;
+    case 'drink-untreated':
+      if (key === 'untreatedWater') useItem(game, key, name);
+      break;
     case 'transfer':
       transferItem(game, target, key, action);
       break;

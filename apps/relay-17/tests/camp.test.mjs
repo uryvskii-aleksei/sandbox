@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { groundCommands, rainAt, waterStands } from '../site/camp.mjs';
-import { hotbarItem, bindItem, bagCapacity, bagUsed } from '../site/items.mjs';
+import { hostWorld, guestWorld } from '../site/coop-world.mjs';
+import { hotbarItem, bindItem, bagCapacity, bagUsed, itemCommands } from '../site/items.mjs';
 import { captureGame, restoreGame } from '../site/save-game.mjs';
 import {
   createGame,
@@ -120,6 +121,64 @@ test('полная сумка сохраняет бутылку и её быст
   assert.equal(game.inventory.untreatedWater, 1);
   assert.equal(game.inventory.bottle, 0);
   assert.equal(bagUsed(game), bagCapacity(game));
+});
+
+test('некипячёная вода утоляет жажду и возвращает бутылку при обоих исходах', () => {
+  for (const [roll, poisoned] of [
+    [0.249, true],
+    [0.25, false],
+  ]) {
+    const game = play();
+    game.inventory.untreatedWater = 1;
+    const empty = game.inventory.bottle;
+    game.player.water = 100;
+    const command = () =>
+      itemCommands(game, 'untreatedWater').find((c) => c.id === 'drink-untreated');
+    assert.ok(command().disabled);
+    useItem(game, 'untreatedWater', command().id);
+    assert.equal(game.inventory.untreatedWater, 1);
+    game.player.water = 40;
+    game.random = () => roll;
+    assert.equal(command().disabled, false);
+    useItem(game, 'untreatedWater', command().id);
+    assert.equal(game.inventory.untreatedWater, 0);
+    assert.equal(game.inventory.bottle, empty + 1);
+    assert.equal(game.player.water, 78);
+    assert.equal(game.player.foodPoisoned, poisoned);
+    const saved = roundtrip(game);
+    assert.equal(saved.player.foodPoisoned, poisoned);
+    saved.inventory.charcoal = 1;
+    useItem(saved, 'charcoal');
+    assert.equal(saved.player.foodPoisoned, false);
+    assert.equal(saved.inventory.charcoal, poisoned ? 0 : 1);
+    saved.random = () => 0;
+    useItem(saved, 'water');
+    assert.equal(saved.player.foodPoisoned, false);
+  }
+});
+
+test('гость пьёт некипячёную воду один раз при повторной доставке команды', () => {
+  const game = play();
+  const frame = { world: captureGame(game), members: {} };
+  const room = hostWorld(frame);
+  const peer = { id: 2, login: 'Гость', input: { token: 'visit', commands: [] } };
+  room.exchange([peer], true);
+  const start = room.snapshot();
+  start.members[2].save.inventory.untreatedWater = 2;
+  start.members[2].save.player.water = 10;
+  const host = hostWorld(start);
+  host.game.random = () => 0;
+  const guest = guestWorld(start, 2, 'Хозяин');
+  guest.sendCommand = (command) => peer.input.commands.push({ ...command, seq: 1 });
+  useItem(guest, 'untreatedWater', 'drink-untreated');
+  host.exchange([peer], true);
+  host.exchange([peer], true);
+  const result = guestWorld(host.snapshot(), 2, 'Хозяин');
+  assert.equal(result.player.foodPoisoned, true);
+  assert.equal(result.player.water, 48);
+  assert.equal(result.inventory.untreatedWater, 1);
+  assert.equal(result.inventory.bottle, guest.inventory.bottle + 1);
+  assert.equal(host.game.player.foodPoisoned, false);
 });
 
 test('дождевую воду нельзя собрать в помещении, а лук не стреляет сквозь стены', () => {

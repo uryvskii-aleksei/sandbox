@@ -866,3 +866,46 @@ main.wrap {
     margin-bottom: 6px;
   }
 }
+
+.release-tools,
+.decision-form form {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+.release-tools button,
+.decision-form button {
+  justify-self: start;
+}
+.release-tools label,
+.decision-form label,
+.snippet-card label {
+  display: grid;
+  gap: 5px;
+}
+.decision-form {
+  margin-top: 12px;
+}
+.decision-form textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px;
+  font: inherit;
+}
+.source-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.source-columns pre {
+  max-height: 24rem;
+  overflow: auto;
+  background: #f5f4ff;
+  padding: 8px;
+}
+@media (max-width: 720px) {
+  .source-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

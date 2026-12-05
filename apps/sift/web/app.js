@@ -18,6 +18,7 @@ const date = (s) =>
     : '';
 const roles = {
   snippet: 'Подтверждённый фрагмент',
+  sbom: 'Импорт из CycloneDX',
   direct: 'Прямая',
   transitive: 'Транзитивная',
   locked: 'Из lock-файла',
@@ -108,6 +109,8 @@ function detail(i) {
     el('p', c.licenses.join(' / ') || 'Не установлена'),
     el('p', policies[c.policy] || 'Требует проверки', 'pill'),
   );
+  if (c.policyEvidence?.matched.length)
+    box.append(el('p', 'Совпавшие условия: ' + c.policyEvidence.matched.join(', ')));
   if (c.licenseSource) {
     const u = new URL(c.licenseSource);
     if (['https:', 'http:'].includes(u.protocol))
@@ -134,6 +137,7 @@ function detail(i) {
     el('h3', 'Проверка уязвимостей', 'detail-label'),
     el('p', stateLabel(c) + (c.checkedAt ? ' · OSV, ' + date(c.checkedAt) : '')),
   );
+  if (report.id !== 'example') box.append(pathsControl(report.id, i));
   for (const a of c.advisories) box.append(vulnerability(a, c));
   $('detail').showModal();
 }
@@ -143,6 +147,21 @@ function vulnerability(a, c) {
   h.append(link(a.id, 'https://osv.dev/vulnerability/' + encodeURIComponent(a.id)));
   d.append(h, el('p', `${c.name} ${c.version}${a.severity ? ' · ' + a.severity : ''}`, 'code'));
   if (a.summary) d.append(el('p', a.summary));
+  for (const fix of a.fixes || [])
+    d.append(
+      el(
+        'p',
+        'Исправлено в ' +
+          fix.version +
+          ' · ' +
+          (fix.branch === 'same-major'
+            ? 'текущая основная ветка'
+            : 'переход на новую основную версию') +
+          ' · опубликовано в npm',
+        'pill',
+      ),
+    );
+  if (report.id !== 'example') d.append(triageForm(report.id, c, a));
   if (a.aliases.length) d.append(el('p', a.aliases.join(' · '), 'minor'));
   for (const [id, title] of Object.entries(a.bdu || {}))
     d.append(
@@ -181,7 +200,7 @@ function contents() {
     out.append(el('p', 'Проверено файлов C/C++: ' + (report.cppFiles || 0), 'space-sub'));
     out.append(
       ...(items.length
-        ? items.map(snippetCard)
+        ? snippetGroups(items)
         : [
             empty(
               'Совпадений в отчёте нет',
@@ -215,7 +234,10 @@ function contents() {
     out.append(
       el(
         'p',
-        'Запрещены по правилам сканирования: ' + (report.denied?.join(', ') || 'список пуст') + '.',
+        (report.rules ? 'Редакция ' + report.rules.revision + ' · ' : '') +
+          'Запрещены по правилам сканирования: ' +
+          (report.denied?.join(', ') || 'список пуст') +
+          '.',
         'metric-note',
       ),
     );
@@ -267,6 +289,7 @@ function showReport() {
   if (report.id !== 'example')
     row.append(link('Скачать SBOM ↓', './api/reports/' + report.id + '/sbom', 'secondary'));
   d.replaceChildren(row);
+  if (report.repository && report.id !== 'example') d.append(releaseControl(report.id));
   if (report.warnings.length) {
     const details = el('details', null, 'notice');
     details.append(el('summary', 'Замечания к сканированию · ' + report.warnings.length));
@@ -306,6 +329,11 @@ async function route() {
       report = r;
       tab = ['snippets', 'policy', 'risks'].includes(section) ? section : 'components';
       $('query').value = '';
+      const ecos = [...new Set(r.components.map((c) => c.ecosystem))].sort();
+      $('eco').replaceChildren(
+        new Option('Все экосистемы', ''),
+        ...ecos.map((v) => new Option(v, v)),
+      );
       $('eco').value = '';
       $('report').hidden = false;
       showReport();
@@ -366,6 +394,7 @@ for (const id of ['folder', 'files'])
     selection = new Map();
     candidates = new Map();
     const chosen = Array.from(e.target.files);
+    if (chosen.length) $('sbom-file').value = '';
     for (const file of chosen) {
       const parts = file.webkitRelativePath
         ? file.webkitRelativePath.split('/').slice(1)
@@ -399,12 +428,24 @@ for (const id of ['folder', 'files'])
     if (!form.elements.product.value && chosen[0]?.webkitRelativePath)
       form.elements.product.value = chosen[0].webkitRelativePath.split('/')[0];
   };
+$('sbom-file').onchange = () => {
+  const file = $('sbom-file').files[0];
+  if (file) {
+    selection.clear();
+    candidates.clear();
+    $('folder').value = '';
+    $('files').value = '';
+    $('selected').textContent = 'Ведомость CycloneDX · ' + file.name;
+  } else $('selected').textContent = 'Файлы ещё не выбраны';
+};
 $('scan-form').onsubmit = async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
   if (busy) return;
   const useCpp = form.elements.includeCpp.checked;
-  if (!selection.size && !(useCpp && candidates.size)) {
+  const sbom = $('sbom-file').files[0],
+    rulesFile = $('rules-file').files[0];
+  if (!sbom && !selection.size && !(useCpp && candidates.size)) {
     $('form-message').textContent = 'Выберите папку или файлы поддерживаемого формата.';
     return;
   }
@@ -420,6 +461,18 @@ $('scan-form').onsubmit = async (e) => {
   form.querySelector('[type=submit]').disabled = true;
   $('form-message').textContent = 'Сканирование…';
   try {
+    if (sbom && (selection.size || (useCpp && candidates.size)))
+      throw new Error('Выберите один вид входа: ведомость или исходные файлы.');
+    const extras = {};
+    if (sbom) {
+      if (sbom.size > 32 * 1024 * 1024) throw new Error('Предел SBOM — 32 МиБ.');
+      extras.sbom = JSON.parse(await sbom.text());
+      extras.filename = sbom.name;
+    }
+    if (rulesFile) {
+      if (rulesFile.size > 65536) throw new Error('Файл правил слишком велик.');
+      extras.rules = JSON.parse(await rulesFile.text());
+    }
     const cpp = Object.create(null);
     if (useCpp) for (const [name, f] of candidates) cpp[name] = await f.text();
     const files = Object.create(null);
@@ -428,6 +481,7 @@ $('scan-form').onsubmit = async (e) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        ...extras,
         product: form.elements.product.value,
         release: form.elements.release.value,
         online: form.elements.online.checked,
@@ -452,6 +506,9 @@ $('scan-form').onsubmit = async (e) => {
   }
 };
 const pageNames = {
+  search: 'Поиск по релизам',
+  compare: 'Сравнение релизов',
+  events: 'Изменения рисков',
   products: 'Продукты',
   components: 'Компоненты',
   risks: 'Уязвимости',
@@ -479,6 +536,7 @@ function snippetCard(m) {
     ),
     el('p', `${m.tokens} токенов · ${m.reference.license} · ${decisions[m.decision]}`, 'minor'),
   );
+  d.append(snippetLines(m));
   const actions = el('div', null, 'actions');
   for (const [value, label] of [
     ['accepted', 'Подтвердить источник'],
@@ -665,6 +723,8 @@ function workspaceRender(page) {
     out.append(
       el('p', 'Обзор включает последние 50 сканирований. Остальные доступны в журнале.', 'minor'),
     );
+  if (['components', 'risks'].includes(page))
+    out.append(link('Найти пакет, CVE или БДУ по всей истории →', '#search', 'text-link'));
   if (page === 'snippets' && workspaceSource) appendCatalog(out, workspaceSource[1]);
 }
 function appendCatalog(out, docs) {
@@ -687,6 +747,12 @@ function appendCatalog(out, docs) {
 async function workspace(page, token) {
   $('workspace').hidden = false;
   $('workspace-title').textContent = pageNames[page];
+  if (['search', 'compare', 'events'].includes(page)) {
+    $('workspace-tools').hidden = true;
+    $('msg').textContent = '';
+    await releaseWorkspace(page, token);
+    return;
+  }
   $('workspace-tools').hidden = page === 'sources';
   $('workspace-query').value = '';
   $('workspace-list').replaceChildren();

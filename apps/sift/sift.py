@@ -1,12 +1,15 @@
 """Локальный сервис и командная строка Sift."""
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import sqlite3
 import time
-from policy import apply
+from policy import apply, failed, rules
+from sbom import inventory as import_sbom, normalized, purl
+from release_store import index_report
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
@@ -63,7 +66,11 @@ def make_report(data, path, owner="local", defer=False):
     if size > 4 * 1024 * 1024:
         raise ValueError("За один раз можно проверить до 4 МиБ кода C/C++.")
     files = data.get("files", {})
-    if not isinstance(files, dict) or len(files) > MAX_FILES or (not files and not cpp):
+    if (
+        not isinstance(files, dict)
+        or len(files) > MAX_FILES
+        or (not files and not cpp and "sbom" not in data)
+    ):
         raise ValueError(f"Выберите от 1 до {MAX_FILES} манифестов.")
     manifest_bytes = 0
     for filename, content in files.items():
@@ -87,7 +94,32 @@ def make_report(data, path, owner="local", defer=False):
         or any(not isinstance(v, str) or len(v) > 140 for v in denied)
     ):
         raise ValueError("Проверьте список лицензий.")
-    report = scan(files)
+    import_key = ""
+    if "sbom" in data:
+        if cpp or files:
+            raise ValueError("Импортируйте ведомость отдельно от исходных файлов.")
+        filename = data.get("filename", "bom.cdx.json")
+        if not isinstance(filename, str) or not 0 < len(filename) <= 240:
+            raise ValueError("Некорректное имя ведомости.")
+        if len(compact(data["sbom"]).encode()) > MAX_BYTES:
+            raise ValueError("Предел SBOM — 32 МиБ.")
+        report = import_sbom(data["sbom"], filename)
+        import_key = hashlib.sha256(
+            json.dumps(
+                [
+                    data["sbom"],
+                    filename,
+                    data.get("repository"),
+                    data.get("revision"),
+                    online,
+                    denied,
+                    data.get("rules"),
+                ],
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+    else:
+        report = scan(files)
     report["snippets"], cut = inspect(cpp)
     report["cppFiles"] = len(cpp)
     if cpp and not files:
@@ -105,6 +137,11 @@ def make_report(data, path, owner="local", defer=False):
         if not isinstance(val, str) or len(val) > 240:
             raise ValueError("Проверьте имя репозитория и ревизию.")
         report[key] = val.strip()
+    if "rules" in data:
+        if denied:
+            raise ValueError("Выберите файл правил или список запретов.")
+        report["rules"] = rules(data["rules"])
+        denied = report["rules"]["deny"]
     report["denied"] = sorted(set(denied))
     immediate = online and (not defer or len(report["components"]) <= 8)
     enrich(report, path, immediate)
@@ -117,19 +154,29 @@ def make_report(data, path, owner="local", defer=False):
         online=online,
     )
     with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         if owner == "local":
             local_account = db.execute(
                 "SELECT value FROM maintenance WHERE key='local_cli_owner'"
             ).fetchone()
             if local_account:
                 owner = local_account[0]
+        if import_key:
+            previous = db.execute(
+                """SELECT body FROM scan_meta JOIN owners USING(id) JOIN reports USING(id)
+                WHERE owner=? AND product=? AND release=? AND import_key=?""",
+                (owner, report["product"], report["release"], import_key),
+            ).fetchone()
+            if previous:
+                return json.loads(previous[0])
+        index_report(db, report, import_key)
         db.executemany(
             "INSERT OR IGNORE INTO report_parts VALUES(?,?,?,?)",
             (
                 (
                     report["id"],
                     c["ecosystem"],
-                    c["name"] if c["ecosystem"] == "Go" else c["name"].lower(),
+                    normalized(c["ecosystem"], c["name"]),
                     c["version"],
                 )
                 for c in report["components"]
@@ -158,24 +205,24 @@ def make_report(data, path, owner="local", defer=False):
     return report
 
 
-def purl(c):
-    return (
-        "pkg:"
-        + {"Go": "golang", "Packagist": "composer", "PyPI": "pypi"}.get(
-            c["ecosystem"], c["ecosystem"].lower()
-        )
-        + "/"
-        + quote(c["name"] if c["ecosystem"] == "Go" else c["name"].lower(), safe="/")
-        + "@"
-        + quote(c["version"], safe=".-")
-    )
-
-
 def bom(report):
     components = []
     findings = {}
+    refs = {}
+    edges = {}
+    imported = "sbomGraph" in report
+    reserved_refs = {
+        n["ref"] for c in report["components"] for n in c.get("sbomNodes", [])
+    }
+    serial = report["id"]
+    root_ref = report.get("sbomRoot") or "sift-product-" + serial
+    while root_ref in reserved_refs:
+        root_ref += "-"
     for i, c in enumerate(report["components"]):
         ref = purl(c) if c["exact"] else f"sift-declaration-{i}"
+        refs.setdefault((c["ecosystem"], c["name"] + "@" + c["version"]), set()).add(
+            ref
+        )
         props = [
             {"name": "sift:verification", "value": c["status"]},
             {"name": "sift:ecosystem", "value": c["ecosystem"]},
@@ -189,15 +236,42 @@ def bom(report):
             "properties": props,
             "evidence": {
                 "occurrences": [
-                    {"location": p} for p in sorted({e["path"] for e in c["evidence"]})
+                    {"location": p}
+                    for p in sorted(
+                        {
+                            (
+                                e["repository"] + "@" + e["revision"] + "/"
+                                if "repository" in e
+                                else ""
+                            )
+                            + e["path"]
+                            for e in c["evidence"]
+                        }
+                    )
                 ]
             },
         }
         if c["exact"]:
             item.update(version=c["version"], purl=ref)
+        if not c["exact"] and c.get("purl"):
+            item["purl"] = c["purl"]
         if c["licenses"]:
             item["licenses"] = [{"license": {"name": lic}} for lic in c["licenses"]]
-        components.append(item)
+        if imported:
+            emitted = []
+            for j, node in enumerate(c["sbomNodes"]):
+                alias = node["ref"] or f"sift-{serial}-{i}-{j}"
+                while not node["ref"] and alias in reserved_refs:
+                    alias += "-"
+                emitted.append(alias)
+                copy = {**item, "bom-ref": alias, "name": node["name"]}
+                for field in ("group", "version"):
+                    if node[field]:
+                        copy[field] = node[field]
+                components.append(copy)
+        else:
+            emitted = [ref]
+            components.append(item)
         for a in c["advisories"]:
             record = findings.setdefault(
                 a["id"],
@@ -211,8 +285,24 @@ def bom(report):
                     "affects": [],
                 },
             )
-            record["affects"].append({"ref": ref})
+            record["affects"].extend({"ref": r} for r in emitted)
+    if imported:
+        edges = report["sbomGraph"]
+    for c, item in [] if imported else zip(report["components"], components):
+        ref = item["bom-ref"]
+        for e in c["evidence"]:
+            if e["role"] == "direct":
+                edges.setdefault(root_ref, set()).add(ref)
+            if e.get("parent"):
+                parents = refs.get(
+                    (e.get("parentEco", c["ecosystem"]), e["parent"]), set()
+                )
+                if len(parents) == 1:
+                    edges.setdefault(next(iter(parents)), set()).add(ref)
     return {
+        "dependencies": [
+            {"ref": k, "dependsOn": sorted(v)} for k, v in sorted(edges.items())
+        ],
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
         "version": 1,
@@ -221,6 +311,7 @@ def bom(report):
             "timestamp": report["createdAt"],
             "component": {
                 "type": "application",
+                "bom-ref": root_ref,
                 "name": report["product"],
                 "version": report["release"],
             },
@@ -294,7 +385,8 @@ def directory_files(folder, include_cpp=False):
                         "Выберите меньший каталог. Предел — 32 МиБ и 3000 файлов."
                     )
                 target = cpp if path.suffix.lower() in EXT else result
-                target[relative] = path.read_text(encoding="utf-8-sig")
+                with path.open(encoding="utf-8-sig", newline="") as stream:
+                    target[relative] = stream.read()
     return result, cpp
 
 
@@ -314,6 +406,12 @@ def main():
     cli.add_argument("--product", required=True)
     cli.add_argument("--release", required=True)
     cli.add_argument("--online", action="store_true")
+    cli.add_argument("--policy", type=Path, help="Версионируемые правила в JSON")
+    cli.add_argument(
+        "--check",
+        action="store_true",
+        help="Завершить с кодом 3 при нарушении политики",
+    )
     cli.add_argument("--format", choices=("sift", "cyclonedx"), default="sift")
     bdu = sub.add_parser("import-bdu")
     bdu.add_argument("xml", type=Path)
@@ -340,9 +438,24 @@ def main():
     elif args.command == "import-bdu":
         print(f"Связей CVE и БДУ: {import_bdu(args.db, args.xml)}")
     else:
-        files, cpp = directory_files(args.directory, args.cpp)
+        options = {}
+        if args.policy:
+            if args.policy.stat().st_size > 65536:
+                raise ValueError("Файл правил слишком велик.")
+            options["rules"] = json.loads(args.policy.read_text(encoding="utf-8-sig"))
+        if args.directory.is_file():
+            if args.directory.stat().st_size > MAX_BYTES:
+                raise ValueError("Предел SBOM — 32 МиБ.")
+            options.update(
+                sbom=json.loads(args.directory.read_text(encoding="utf-8-sig")),
+                filename=args.directory.name,
+            )
+            files, cpp = {}, {}
+        else:
+            files, cpp = directory_files(args.directory, args.cpp)
         report = make_report(
             dict(
+                **options,
                 files=files,
                 cpp=cpp,
                 product=args.product,
@@ -361,6 +474,15 @@ def main():
                 indent=2,
             )
         )
+        if args.check and failed(report):
+            for c in failed(report):
+                evidence = c["policyEvidence"]
+                applied = ", ".join(evidence["matched"]) or "неизвестная лицензия"
+                print(
+                    f"{evidence['revision'] or 'CLI'} · {applied} · {c['name']}@{c['version']} · {c['policy']} · {', '.join(c['licenses']) or '?'} · {c['evidence'][0]['path']}",
+                    file=sys.stderr,
+                )
+            raise SystemExit(3)
 
 
 if __name__ == "__main__":

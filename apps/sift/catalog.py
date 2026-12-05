@@ -5,6 +5,7 @@ import os
 from contextlib import closing
 import re
 import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.client import HTTPException
@@ -15,6 +16,8 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 from inventory import xml
+from release_store import SCHEMA, migrate, record_changes
+from sbom import normalized
 
 
 def now():
@@ -56,11 +59,18 @@ def init_db(path):
             CREATE TABLE IF NOT EXISTS bdu(
                 cve TEXT, id TEXT, title TEXT, PRIMARY KEY(cve, id));
         """
+            + SCHEMA
         )
+        migrate(db)
 
 
 def import_bdu(path, source):
     with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        # Сравниваем лишь связи бюллетеней, для которых уже известны координаты пакетов.
+        bindings = """SELECT DISTINCT k.source,k.eco,k.name,k.version,b.id AS issue
+            FROM issue_keys k JOIN bdu b ON b.cve=k.alias"""
+        db.execute("CREATE TEMP TABLE previous_bindings AS " + bindings)
         db.execute("DELETE FROM bdu")
         for _, node in ET.iterparse(source, events=("end",)):
             if node.tag.split("}")[-1] != "vul":
@@ -78,6 +88,17 @@ def import_bdu(path, source):
         count = db.execute("SELECT count(*) FROM bdu").fetchone()[0]
         if not count:
             raise ValueError("В выгрузке отсутствуют пары БДУ и CVE.")
+        db.execute("CREATE TEMP TABLE current_bindings AS " + bindings)
+        for left, right, kind in [
+            ("current_bindings", "previous_bindings", "bdu-linked"),
+            ("previous_bindings", "current_bindings", "bdu-unlinked"),
+        ]:
+            db.execute(
+                f"""INSERT INTO risk_changes(source,eco,name,version,issue,change,observed)
+                SELECT source,eco,name,version,issue,?,? FROM (
+                SELECT * FROM {left} EXCEPT SELECT * FROM {right})""",
+                (kind, now()),
+            )
     return count
 
 
@@ -131,6 +152,82 @@ def get_license(c, request):
     return {"license": value[:300] if isinstance(value, str) else None, "source": url}
 
 
+def published_fixes(component, record, request, published):
+    """Проверяем границы стабильных npm SEMVER-интервалов и публикацию в реестре."""
+    if component["ecosystem"] != "npm":
+        return []
+
+    def numeric(value):
+        if isinstance(value, str) and re.fullmatch(
+            r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", value
+        ):
+            return tuple(map(int, value.split(".")))
+        return None
+
+    installed = numeric(component["version"])
+    if installed is None:
+        return []
+    intervals, candidates, explicitly_affected = [], set(), set()
+    for entry in record.get("affected", []):
+        pkg = entry.get("package", {})
+        if pkg.get("ecosystem") != "npm" or pkg.get("name") != component["name"]:
+            continue
+        explicitly_affected.update(entry.get("versions", []))
+        for r in entry.get("ranges", []):
+            if r.get("type") != "SEMVER":
+                return []
+            start = None
+            for event in r.get("events", []):
+                if "introduced" in event:
+                    start = (
+                        (0, 0, 0)
+                        if event["introduced"] == "0"
+                        else numeric(event["introduced"])
+                    )
+                    if start is None:
+                        return []
+                elif "fixed" in event and start is not None:
+                    end = numeric(event["fixed"])
+                    if end is None or end <= start:
+                        return []
+                    intervals.append((start, end))
+                    if start <= installed < end:
+                        candidates.add(event["fixed"])
+                    start = None
+                else:
+                    return []
+            if start is not None:
+                intervals.append((start, None))
+    fixes = []
+    for candidate in sorted(candidates, key=numeric):
+        version = numeric(candidate)
+        if candidate in explicitly_affected or any(
+            lo <= version and (hi is None or version < hi) for lo, hi in intervals
+        ):
+            continue
+        if candidate not in published:
+            if len(published) >= 8:
+                continue
+            base = os.getenv("SIFT_NPM_URL", "https://registry.npmjs.org").rstrip("/")
+            url = f"{base}/{quote(component['name'], safe='')}/{candidate}"
+            try:
+                entry = request(url)
+                published[candidate] = (
+                    entry.get("name") == component["name"]
+                    and entry.get("version") == candidate
+                )
+            except (OSError, HTTPException, ValueError, AttributeError):
+                published[candidate] = False
+        if published[candidate]:
+            fixes.append(
+                {
+                    "version": candidate,
+                    "branch": "same-major" if installed[0] == version[0] else "major",
+                }
+            )
+    return fixes
+
+
 def get_advisories(c, request):
     base = os.getenv("SIFT_OSV_URL", "https://api.osv.dev").rstrip("/")
     query = {
@@ -139,12 +236,15 @@ def get_advisories(c, request):
     }
     advisories = {}
     tokens = set()
+    withdrawn = set()
+    published = {}
     while True:
         page = request(f"{base}/v1/query", payload=query)
         if not isinstance(page, dict) or not isinstance(page.get("vulns", []), list):
             raise ValueError("Некорректный ответ OSV")
         for record in page.get("vulns", []):
             if record.get("withdrawn"):
+                withdrawn.add(record["id"])
                 continue
             ident = record["id"]
             if not isinstance(ident, str) or not ident:
@@ -155,10 +255,11 @@ def get_advisories(c, request):
                 aliases=record.get("aliases") or [],
                 summary=(record.get("summary") or "")[:1000],
                 severity=str(severity).upper(),
+                fixes=published_fixes(c, record, request, published),
             )
         token = page.get("next_page_token")
         if not token:
-            return list(advisories.values())
+            return list(advisories.values()), withdrawn
         if token in tokens or len(tokens) >= 100:
             raise ValueError("Не удалось получить все страницы OSV")
         tokens.add(token)
@@ -193,7 +294,7 @@ def enrich(report, path, online, request=fetch):
             (
                 key,
                 c["ecosystem"],
-                (c["name"] if c["ecosystem"] == "Go" else c["name"].lower()),
+                normalized(c["ecosystem"], c["name"]),
                 c["version"],
             ),
         ).fetchone()
@@ -216,22 +317,43 @@ def enrich(report, path, online, request=fetch):
             results.append((key, value))
         return results
 
+    started = time.time_ns()
     exact = [c for c in components if c["exact"]]
     with closing(connect(path)) as db, db, ThreadPoolExecutor(max_workers=10) as pool:
         network = pool.map(retrieve, exact) if online else ([] for _ in exact)
         for c, values in zip(exact, network):
             for key, value in values:
                 if value is not None:
+                    if key == osv_source:
+                        if not db.in_transaction:
+                            db.execute("BEGIN IMMEDIATE")
+                        _, previous = cached(db, key, c)
+                        value, withdrawn = value
+                        coord = (
+                            key,
+                            c["ecosystem"],
+                            normalized(c["ecosystem"], c["name"]),
+                            c["version"],
+                        )
+                        newer = db.execute(
+                            "SELECT started FROM osv_requests WHERE source=? AND eco=? AND name=? AND version=?",
+                            coord,
+                        ).fetchone()
+                        if newer and newer[0] > started:
+                            continue
+                        db.execute(
+                            "INSERT OR REPLACE INTO osv_requests VALUES(?,?,?,?,?)",
+                            (*coord, started),
+                        )
+                        record_changes(
+                            db, coord, previous or [], value, withdrawn, now()
+                        )
                     db.execute(
                         "INSERT OR REPLACE INTO cache VALUES(?,?,?,?,?,?)",
                         (
                             key,
                             c["ecosystem"],
-                            (
-                                c["name"]
-                                if c["ecosystem"] == "Go"
-                                else c["name"].lower()
-                            ),
+                            normalized(c["ecosystem"], c["name"]),
                             c["version"],
                             now(),
                             json.dumps(value, ensure_ascii=False),

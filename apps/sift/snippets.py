@@ -90,6 +90,7 @@ def matches(path, source, index):
         found.append(
             dict(
                 id=ident,
+                region=f"{path}:{begin}:{end}",
                 path=path,
                 first=src_start,
                 last=src_end,
@@ -126,6 +127,9 @@ def inspect(files):
     truncated = False
     for path, text in files.items():
         hits = matches(path, text, catalog())
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        for hit in hits[:40]:
+            hit["digest"] = digest
         out.extend(hits[:40])
         truncated |= len(hits) > 40
         if len(out) > 400:

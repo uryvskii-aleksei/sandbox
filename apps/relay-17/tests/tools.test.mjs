@@ -28,8 +28,7 @@ test('молоток и гвозди усиливают биту, экипиро
   const [zombie] = game.zombies;
   game.zombies = [zombie];
   Object.assign(zombie, { x: game.player.x + 1.5, y: game.player.y });
-  game.inventory.bat = 1;
-  useItem(game, 'bat');
+  assert.equal(game.inventory.bat, 1);
   assert.equal(game.equipment.weapon, 'bat');
   assert.ok(itemCommands(game, 'bat').find(({ id }) => id === 'item-craft').disabled);
   craftItem(game, 'bat');

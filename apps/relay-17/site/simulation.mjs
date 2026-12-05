@@ -1,5 +1,6 @@
 import {
   blocked as terrainBlocks,
+  buildings,
   cutsToFell,
   directions,
   districts,
@@ -16,6 +17,7 @@ import {
   openingsNear,
   zombieSpawns,
 } from './world.mjs';
+import { indoorSpawn } from './spawn.mjs';
 import { canApproach, distance, routeTo } from './navigation.mjs';
 import {
   canUseCar,
@@ -145,14 +147,14 @@ export function createGame({ random = Math.random } = {}) {
       climb: null,
     },
     inventory: Object.fromEntries(
-      Object.keys(items).map((key) => [key, Number(['water', 'food', 'med'].includes(key))]),
+      Object.keys(items).map((key) => [key, Number(['water', 'food', 'med', 'bat'].includes(key))]),
     ),
     equipment: {
       flashlight: false,
       gloves: false,
       pack: 'satchel',
       coat: 'scoutcoat',
-      weapon: null,
+      weapon: 'bat',
     },
     pickups: new Set(looseItems),
     alarms: [],
@@ -208,25 +210,14 @@ export function createGame({ random = Math.random } = {}) {
 
 export function newShift(options) {
   const game = createGame(options);
-  const first = Math.floor(game.random() * districts.length);
-  const offset = Math.floor(game.random() * 8);
-  for (let i = 0; i < districts.length; i++) {
-    const district = districts[(first + i) % districts.length];
-    for (let j = 0; j < 8; j++) {
-      const angle = ((j + offset) * Math.PI) / 4;
-      const x = district.x + 0.5 + Math.cos(angle) * 9;
-      const y = district.y + 0.5 + Math.sin(angle) * 9;
-      if (
-        game.blocked(x, y, 0.32) ||
-        !outdoor({ x, y }) ||
-        game.zombies.some((z) => distance(z, { x, y }) < 5)
-      )
-        continue;
-      Object.assign(game.player, { x, y });
-      game.log[0].text = 'Начало смены · ' + district.label;
-      return game;
-    }
-  }
+  const room = buildings[Math.floor(game.random() * buildings.length)];
+  const position = indoorSpawn(game, { x: room.x + room.w / 2, y: room.y + room.h / 2 });
+  if (!position) throw new Error('Не найдено свободное помещение для новой смены.');
+  Object.assign(game.player, position);
+  const district = districts.reduce((a, b) =>
+    distance(a, position) < distance(b, position) ? a : b,
+  );
+  game.log[0].text = 'Начало смены · ' + (room.service ?? district.label);
   return game;
 }
 
@@ -446,9 +437,11 @@ function shoot(game, animal) {
       ? animal
       : null
     : game.zombies
-        .filter((enemy) => enemy.health && canHit(enemy))
+        .filter(
+          (enemy) => enemy.health && canHit(enemy) && inFront(player, enemy, Math.cos(Math.PI / 8)),
+        )
         .sort((a, b) => distance(player, a) - distance(player, b))[0];
-  if (!target) {
+  if (animal && !target) {
     report(game, 'Цель слишком далеко или за препятствием.');
     return;
   }
@@ -456,14 +449,26 @@ function shoot(game, animal) {
   player.stamina -= weapon.cost;
   player.swing = weapon.cooldown;
   inventory[weapon.ammo] -= rounds;
-  turnActor(player, target.x - player.x, target.y - player.y);
+  if (animal) turnActor(player, target.x - player.x, target.y - player.y);
+  let impact = target;
+  if (!impact) {
+    const forward = lookDirection(player.heading);
+    impact = { x: player.x, y: player.y };
+    for (let step = 0.125; step <= weapon.range; step += 0.125) {
+      const x = player.x + step * forward.x;
+      const y = player.y + step * forward.y;
+      if (game.blocked(x, y, 0)) break;
+      impact = { x, y };
+    }
+  }
   game.shot = {
     from: { x: player.x, y: player.y },
-    to: { x: target.x, y: target.y },
+    to: { x: impact.x, y: impact.y },
     until: elapsed + 0.18,
   };
   if (weapon.noise) soundAt(game, player, weapon.noise, 2.4, 'gunshot');
-  else soundAt(game, target, 4, 1.2, 'bow');
+  else soundAt(game, impact, 4, 1.2, 'bow');
+  if (!target) return;
   if (animal) {
     target.returnAt = elapsed + 105;
     leavePickup(game, 'rawMeat', target);
@@ -877,11 +882,11 @@ function interactWindow(
       report(game, 'Окно закрыто.');
       break;
     case 'break':
-      if (player.stamina < 8) {
+      if (player.stamina < 4) {
         report(game, 'Нужно восстановить силы.');
         return;
       }
-      player.stamina -= 8;
+      player.stamina -= 4;
       game.windows.set(window, { mode: 'broken', rattleAt: 0 });
       shatter(game, window);
       report(game, 'Стекло разбилось. На раме остались осколки.', 'danger');
@@ -904,7 +909,7 @@ function interactWindow(
       report(game, 'Створка зафиксирована. Ветер её больше не раскачивает.');
       break;
     case 'climb':
-      if (player.stamina < 12) {
+      if (player.stamina < 6) {
         report(game, 'Нужно восстановить силы, чтобы перелезть.');
         return;
       }
@@ -912,7 +917,7 @@ function interactWindow(
         report(game, 'На подоконнике заражённый.', 'danger');
         return;
       }
-      player.stamina -= 12;
+      player.stamina -= 6;
       beginClimb(
         player,
         window,
@@ -926,11 +931,11 @@ function interactWindow(
 function startAxeSwing(game, target) {
   const { player } = game;
   if (!game.inventory.axe || player.swing > 0) return false;
-  if (player.stamina < 12) {
+  if (player.stamina < 6) {
     report(game, 'Не хватает сил для удара.');
     return false;
   }
-  player.stamina -= 12;
+  player.stamina -= 6;
   player.swing = 0.42;
   game.equipment.weapon = 'axe';
   turnActor(player, target.x - player.x, target.y - player.y);
@@ -954,7 +959,7 @@ function wake(game, message, kind) {
 
 const sleepReserve = 5;
 const sleepFoodPerMinute = 0.005;
-const sleepWaterPerMinute = 0.008;
+const sleepWaterPerMinute = 0.004;
 
 function advanceSleep(game, delta, previousHealth, actorOnly) {
   const { player, sleep } = game;
@@ -1215,11 +1220,11 @@ function interactCar(game, car, action = 'car-open') {
       break;
     case 'car-break':
       if (inside || car.glassBroken || car.glassOpen) return;
-      if (player.stamina < 8) {
+      if (player.stamina < 4) {
         report(game, 'Нужно восстановить силы.');
         return;
       }
-      player.stamina -= 8;
+      player.stamina -= 4;
       car.glassBroken = true;
       shatter(game, car);
       report(game, 'Стекло машины разбилось. Заражённые услышали звон.', 'danger');
@@ -1504,6 +1509,18 @@ export function dropItem(game, key) {
   report(game, `Предмет на земле. ${dropped.name}.`);
 }
 
+function lookDirection(heading) {
+  const angle = ((heading - 1) * Math.PI) / 4;
+  return { x: Math.cos(angle), y: Math.sin(angle) };
+}
+
+function inFront(player, target, minCosine) {
+  const forward = lookDirection(player.heading);
+  const dx = target.x - player.x,
+    dy = target.y - player.y;
+  return dx * forward.x + dy * forward.y >= minCosine * Math.hypot(dx, dy);
+}
+
 function turnActor(actor, dx, dy) {
   if (Math.abs(dx) + Math.abs(dy) < 0.004) return;
   const direction = Math.round((Math.atan2(dx + dy, dx - dy) * 4) / Math.PI);
@@ -1518,40 +1535,37 @@ function move(actor, dx, dy, blocked) {
   actor.moving = Math.hypot(actor.x - x, actor.y - y) > 0.0001;
 }
 
-export function swing(game) {
-  if (game.sendCommand) return game.sendCommand({ name: 'hit' });
+export function swing(game, look = game.player.heading) {
   const { player } = game;
+  if (!Number.isInteger(look) || look < 0 || look > 7) return;
+  game.order = null;
+  if (game.sendCommand) return game.sendCommand({ name: 'hit', look });
+  if (game.phase !== 'playing' || game.vehicle || player.climb || game.sleep) return;
+  player.heading = look;
   if (items[game.equipment.weapon]?.ranged) {
     shoot(game);
     return;
   }
   const {
-    cost = 14,
+    cost = 7,
     power = 1,
     range = 1.35,
     noise: loudness = 8,
   } = items[game.equipment.weapon]?.melee ?? {};
-  if (
-    game.phase !== 'playing' ||
-    game.vehicle ||
-    player.climb ||
-    game.sleep ||
-    player.swing > 0 ||
-    player.stamina < cost
-  )
-    return;
+  if (player.swing > 0 || player.stamina < cost) return;
   player.stamina -= cost;
   player.swing = 0.42;
   soundAt(game, player, loudness, 1.25, 'swing');
   const hitPower = woundEffects(player).hitPower * power;
-  let closest = Infinity;
   for (const zombie of game.zombies) {
     const reach = distance(player, zombie);
-    if (!zombie.health || reach > range || !visible(player, zombie, 0, game.blocked)) continue;
-    if (reach < closest) {
-      closest = reach;
-      turnActor(player, zombie.x - player.x, zombie.y - player.y);
-    }
+    if (
+      !zombie.health ||
+      reach > range ||
+      !inFront(player, zombie, 0.5) ||
+      !visible(player, zombie, 0, game.blocked)
+    )
+      continue;
     zombie.health = Math.max(0, zombie.health - hitPower);
     zombie.recoil = 0.28 * hitPower;
     zombie.alerted = true;
@@ -1841,6 +1855,7 @@ export function tick(game, delta, input, actorOnly = false) {
   const previousHealth = player.health;
   const onFoot = !player.climb && !game.vehicle && !game.sleep;
   const crouching = onFoot && Boolean(input.crouch);
+  const validLook = Number.isInteger(input.look) && input.look >= 0 && input.look < 8;
   const strength = onFoot ? Math.hypot(input.x, input.y) : 0;
   if (strength) game.order = null;
   const inMotion = onFoot && (strength || game.order);
@@ -1881,20 +1896,20 @@ export function tick(game, delta, input, actorOnly = false) {
       report(game, 'Осколки порезали вас. Используйте бинт.', 'danger');
     } else if (crossed) report(game, 'Вы перелезли через окно.');
   } else if (strength) {
-    const speed = (pace * delta) / (Math.max(1, strength) * Math.SQRT2);
-    move(player, (input.x + input.y) * speed, (input.y - input.x) * speed, game.blocked);
+    const heading = validLook ? input.look : player.heading;
+    const forward = lookDirection(heading);
+    const speed = (pace * delta) / Math.max(1, strength);
+    move(
+      player,
+      (-input.y * forward.x - input.x * forward.y) * speed,
+      (-input.y * forward.y + input.x * forward.x) * speed,
+      game.blocked,
+    );
+    player.heading = heading;
   } else if (game.order) {
     advanceOrder(game, pace * delta);
   }
-  if (
-    onFoot &&
-    !player.climb &&
-    !game.sleep &&
-    Number.isInteger(input.look) &&
-    input.look >= 0 &&
-    input.look < 8
-  )
-    player.heading = input.look;
+  if (onFoot && !player.climb && !game.sleep && validLook) player.heading = input.look;
   game.crouching = crouching && !player.climb && !game.vehicle && !game.sleep;
   if (!actorOnly) advanceWildlife(game, delta);
   if (!game.sleep)
@@ -1903,7 +1918,7 @@ export function tick(game, delta, input, actorOnly = false) {
     );
   if (!player.climb && !game.sleep) {
     const tired = player.fatigue / 100;
-    const change = running ? -23 * (1 + tired) : (inMotion ? 8 : 14) * (1 - 0.55 * tired);
+    const change = running ? -11.5 * (1 + tired) : (inMotion ? 8 : 14) * (1 - 0.55 * tired);
     player.stamina = limit(player.stamina + delta * change);
   }
   const warmth = player.warmth;
@@ -1914,10 +1929,10 @@ export function tick(game, delta, input, actorOnly = false) {
   const { food, water } = player;
   if (!game.sleep) {
     player.food = limit(food - delta * 0.46);
-    player.water = limit(water - delta * (running ? 1.24 : 0.65));
+    player.water = limit(water - delta * (running ? 0.62 : 0.325));
   }
   if (player.foodPoisoned) {
-    if (!game.sleep) player.water = limit(player.water - delta * 0.6);
+    if (!game.sleep) player.water = limit(player.water - delta * 0.3);
     player.stamina = Math.min(player.stamina, 65);
   }
   if (!game.sleep && (!player.food || !player.water)) {

@@ -76,7 +76,7 @@ const events = byId('events');
 const touchSprint = byId('touch-sprint');
 const touchControls = document.querySelector('.touch-controls');
 const directionButtons = [...touchControls.querySelectorAll('[data-direction]')];
-const footControls = { up: 'Вверх', down: 'Вниз', left: 'Влево', right: 'Вправо' };
+const footControls = { up: 'Вперёд', down: 'Назад', left: 'Шаг влево', right: 'Шаг вправо' };
 const carControls = {
   up: 'Газ',
   down: 'Тормоз и задний ход',
@@ -861,17 +861,18 @@ function installMapControls(view) {
       return;
     }
     const position = view.worldAt(event.clientX, event.clientY);
-    const target = view.objectAt(game, position);
     if (game.vehicle) {
       showMapMenu(scene, event.clientX, event.clientY, position, game.vehicle);
       return;
     }
     scene.focus({ preventScroll: true });
     if (game.movingFurniture) {
+      const target = view.objectAt(game, position);
       pressAction((state) => placeFurniture(state, position, target));
       return;
     }
-    pressAction((state) => travel(state, target || position, { target, sprint: event.detail > 1 }));
+    const look = view.lookHeading(game.player, { x: event.clientX, y: event.clientY });
+    pressAction((state) => swing(state, look));
   });
 
   scene.addEventListener('pointerleave', () => {

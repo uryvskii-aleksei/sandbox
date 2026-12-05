@@ -16,8 +16,8 @@ import {
 import { captureGame, captureSurvivor, restoreGame, savedBed } from './save-game.mjs';
 import { distance } from './navigation.mjs';
 import { roomFurniture, originalFurniture, furnitureAt } from './furniture.mjs';
-import { size, supplies, openingsNear, treesNear, visible } from './world.mjs';
-import { carStances } from './vehicles.mjs';
+import { size, supplies, openingsNear, treesNear } from './world.mjs';
+import { indoorSpawn } from './spawn.mjs';
 import { bindItem, items } from './items.mjs';
 
 const fields = [
@@ -127,7 +127,7 @@ function execute(game, command) {
         tick(game, 0.07, { x: command.x, y: command.y }, true);
       break;
     case 'hit':
-      swing(game);
+      swing(game, command.look);
       break;
     case 'use':
       if (Object.hasOwn(items, key)) useItem(game, key);
@@ -159,38 +159,6 @@ function execute(game, command) {
       game.movingFurniture = null;
       break;
   }
-}
-
-function arrivalBeside(game, occupied) {
-  const host = game.player;
-  const origin = game.vehicle
-    ? carStances(game.vehicle).filter((p) => !game.blocked(p.x, p.y))
-    : [host];
-  for (const radius of [0.85, 1.45, 2.1]) {
-    for (const stand of origin) {
-      for (let step = 0; step < 8; step++) {
-        const angle = (step * Math.PI) / 4;
-        const p = { x: stand.x + Math.cos(angle) * radius, y: stand.y + Math.sin(angle) * radius };
-        if (
-          !game.blocked(p.x, p.y, 0.25) &&
-          visible(stand, p, 0, game.blocked) &&
-          occupied.every((other) => distance(p, other) > 0.5)
-        )
-          return p;
-      }
-    }
-  }
-  if (origin.length) return { x: origin[0].x, y: origin[0].y };
-  // У зажатой машины ищем свободное место за внешней границей кузова.
-  for (let radius = 1; radius <= 5; radius += 0.5)
-    for (let i = 0; i < 16; i++) {
-      const p = {
-        x: host.x + radius * Math.cos((i * Math.PI) / 8),
-        y: host.y + radius * Math.sin((i * Math.PI) / 8),
-      };
-      if (!game.blocked(p.x, p.y)) return p;
-    }
-  return null;
 }
 
 function restoreMember(world, data, game) {
@@ -227,7 +195,9 @@ export function hostWorld(frame) {
   };
   game.withCompanion = (member, fn) => asSurvivor(game, member, fn);
   function exchange(peers, playing) {
-    for (const member of members.values()) member.online = false;
+    const visitors = new Map(peers.map((peer) => [String(peer.id), peer.input.token]));
+    for (const [id, member] of members)
+      member.online = visitors.has(id) && visitors.get(id) === member.token;
     for (const { id, login, input } of peers) {
       let member = members.get(String(id));
       if (!member) {
@@ -241,7 +211,7 @@ export function hostWorld(frame) {
         const occupied = [...members.values()]
           .filter((m) => m !== member && m.online)
           .map((m) => m.state.player);
-        const spawn = arrivalBeside(game, occupied);
+        const spawn = indoorSpawn(game, game.player, [game.player, ...occupied]);
         if (!spawn) continue;
         Object.assign(member.state.player, spawn, { moving: false, climb: null });
         Object.assign(member.state, {

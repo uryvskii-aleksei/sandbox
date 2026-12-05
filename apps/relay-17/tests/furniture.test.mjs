@@ -85,7 +85,7 @@ test('шесть часов сна восстанавливают здоровь
   assert.equal(game.player.fatigue, 0);
   assert.equal(game.player.stamina, 100);
   assert.ok(Math.abs(game.player.food - 48.2) < 0.001);
-  assert.ok(Math.abs(game.player.water - 47.12) < 0.001);
+  assert.ok(Math.abs(game.player.water - 48.56) < 0.001);
 });
 
 test('голод и жажда будят спящего до истощения запасов, включая старые сохранения', () => {
@@ -118,7 +118,7 @@ test('разбор мебели освобождает проход и оста�
   Object.assign(game.player, atBed);
   interact(game, bed, 'furniture-break');
   assert.equal(game.brokenFurniture.size, 0);
-  Object.assign(game.inventory, { crowbar: 1, food: 9 });
+  Object.assign(game.inventory, { crowbar: 1, food: 8 });
   assert.equal(game.blocked(bed.x, bed.y), true);
   interact(game, bed, 'furniture-break');
   assert.equal(game.blocked(bed.x, bed.y), false);

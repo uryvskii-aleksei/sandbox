@@ -13,7 +13,7 @@ from policy import evaluate
 from service import application_for
 from sift import bom, example, make_report
 from updates import refresh
-from snippets import build, matches, with_reviews
+from snippets import CATALOG, build, catalog, matches, with_reviews
 
 
 class SiftTests(unittest.TestCase):
@@ -110,6 +110,67 @@ class SiftTests(unittest.TestCase):
         self.assertFalse(item["exact"])
         self.assertEqual(item["licenses"], ["MIT"])
         self.assertFalse(matches("short.h", "int x = 10;", index))
+
+    def test_numeric_tables_do_not_identify_a_library(self):
+        ref = dict(
+            name="Codec",
+            repo="fixture/codec",
+            commit="1" * 40,
+            files=["reader.c"],
+            license="MIT",
+            version="1",
+        )
+        # Такие таблицы встречаются у независимых реализаций одного стандарта.
+        numbers = ", ".join(f"0x{n:02x}u, {n}" for n in range(110))
+        source = (
+            "int read_code(int offset) { return offset + 1; }\nstatic const int length[] = {"
+            + numbers
+            + "};"
+        )
+        index = build([ref], lambda _: source.encode())
+        self.assertFalse(
+            matches("other.c", "unsigned map[] = {" + numbers + "}; static", index)
+        )
+        # Настоящий общий участок сохраняет атрибуцию вместе с таблицей.
+        self.assertTrue(matches("vendored.c", source, index))
+
+    def test_bundled_snippet_catalog_matches_manifest(self):
+        manifest = json.loads((CATALOG / "sources.json").read_text())
+        expected = [
+            (
+                lib["name"],
+                lib["repo"],
+                lib["commit"],
+                lib["version"],
+                lib["license"],
+                path,
+            )
+            for lib in manifest
+            for path in lib["files"]
+        ]
+        docs = catalog()["documents"]
+        self.assertEqual(
+            [
+                (
+                    d["name"],
+                    d["repo"],
+                    d["commit"],
+                    d["version"],
+                    d["license"],
+                    d["path"],
+                )
+                for d in docs
+            ],
+            expected,
+        )
+        self.assertEqual(len(set(expected)), len(docs))
+        for doc in docs:
+            self.assertRegex(doc["commit"], r"^[0-9a-f]{40}$")
+            self.assertRegex(doc["sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(
+            {v[0] for postings in catalog()["hashes"].values() for v in postings},
+            set(range(len(docs))),
+        )
 
     def test_spdx_policy(self):
         for expr, status in [

@@ -46,5 +46,167 @@
     "repo": "Cyan4973/xxHash",
     "commit": "bbb27a5efb85b92a0486cf361a8635715a53f6ba",
     "files": ["xxhash.h"]
+  },
+  {
+    "name": "LZ4",
+    "version": "1.10.0",
+    "license": "BSD-2-Clause",
+    "repo": "lz4/lz4",
+    "commit": "ebb370ca83af193212df4dcbadcc5d87bc0de2f0",
+    "licenseFile": "lib/LICENSE",
+    "files": ["lib/lz4.c", "lib/lz4hc.c"]
+  },
+  {
+    "name": "Zstandard",
+    "version": "1.5.6",
+    "license": "BSD-3-Clause OR GPL-2.0-only",
+    "repo": "facebook/zstd",
+    "commit": "794ea1b0afca0f020f4e57b6732332231fb23c70",
+    "licenseFile": "LICENSE",
+    "files": ["lib/decompress/zstd_decompress_block.c", "lib/compress/zstd_fast.c"]
+  },
+  {
+    "name": "Brotli",
+    "version": "1.1.0",
+    "license": "MIT",
+    "repo": "google/brotli",
+    "commit": "ed738e842d2fbdf2d6459e39267a633c4a9b2f5d",
+    "licenseFile": "LICENSE",
+    "files": ["c/dec/decode.c", "c/dec/huffman.c"]
+  },
+  {
+    "name": "libpng",
+    "version": "1.6.43",
+    "license": "libpng-2.0",
+    "repo": "pnggroup/libpng",
+    "commit": "ed217e3e601d8e462f7fd1e04bed43ac42212429",
+    "licenseFile": "LICENSE",
+    "files": ["pngread.c", "pngrtran.c"]
+  },
+  {
+    "name": "libuv",
+    "version": "1.49.2",
+    "license": "MIT",
+    "repo": "libuv/libuv",
+    "commit": "e1095c7a4373ce00cd8874d8e820de5afb25776e",
+    "licenseFile": "LICENSE",
+    "files": ["src/threadpool.c", "src/timer.c"]
+  },
+  {
+    "name": "stb_image",
+    "version": "2.34",
+    "license": "MIT OR Unlicense",
+    "repo": "nothings/stb",
+    "commit": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+    "licenseFile": "LICENSE",
+    "files": ["stb_image.h"]
+  },
+  {
+    "name": "stb_rect_pack",
+    "version": "1.02",
+    "license": "MIT OR Unlicense",
+    "repo": "nothings/stb",
+    "commit": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+    "licenseFile": "LICENSE",
+    "files": ["stb_rect_pack.h"]
+  },
+  {
+    "name": "stb_textedit",
+    "version": "1.16",
+    "license": "MIT OR Unlicense",
+    "repo": "nothings/stb",
+    "commit": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+    "licenseFile": "LICENSE",
+    "files": ["stb_textedit.h"]
+  },
+  {
+    "name": "stb_truetype",
+    "version": "1.28",
+    "license": "MIT OR Unlicense",
+    "repo": "nothings/stb",
+    "commit": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+    "licenseFile": "LICENSE",
+    "files": ["stb_truetype.h"]
+  },
+  {
+    "name": "meshoptimizer",
+    "version": "0.22",
+    "license": "MIT",
+    "repo": "zeux/meshoptimizer",
+    "commit": "4affad044571506a5724c9a6f15424f43e86f731",
+    "licenseFile": "LICENSE.md",
+    "files": ["src/vcacheoptimizer.cpp", "src/vertexcodec.cpp"]
+  },
+  {
+    "name": "double-conversion",
+    "version": "3.3.0",
+    "license": "BSD-3-Clause",
+    "repo": "google/double-conversion",
+    "commit": "4f7a25d8ced8c7cf6eee6fd09d6788eaa23c9afe",
+    "licenseFile": "LICENSE",
+    "files": ["double-conversion/bignum-dtoa.cc", "double-conversion/strtod.cc"]
+  },
+  {
+    "name": "RapidJSON",
+    "version": "1.1.0",
+    "license": "MIT",
+    "repo": "Tencent/rapidjson",
+    "commit": "f54b0e47a08782a6131cc3d60f94d038fa6e0a51",
+    "licenseFile": "license.txt",
+    "files": ["include/rapidjson/reader.h", "include/rapidjson/writer.h"]
+  },
+  {
+    "name": "pugixml",
+    "version": "1.14",
+    "license": "MIT",
+    "repo": "zeux/pugixml",
+    "commit": "db78afc2b7d8f043b4bc6b185635d949ea2ed2a8",
+    "licenseFile": "LICENSE.md",
+    "files": ["src/pugixml.cpp"]
+  },
+  {
+    "name": "TinyXML-2",
+    "version": "10.0.0",
+    "license": "Zlib",
+    "repo": "leethomason/tinyxml2",
+    "commit": "321ea883b7190d4e85cae5512a12e5eaa8f8731f",
+    "licenseFile": "LICENSE.txt",
+    "files": ["tinyxml2.cpp"]
+  },
+  {
+    "name": "utf8proc",
+    "version": "2.9.0",
+    "license": "MIT",
+    "repo": "JuliaStrings/utf8proc",
+    "commit": "34db3f7954e9298e89f42641ac78e0450f80a70d",
+    "licenseFile": "LICENSE.md",
+    "files": ["utf8proc.c"]
+  },
+  {
+    "name": "miniz",
+    "version": "3.0.2",
+    "license": "MIT",
+    "repo": "richgel999/miniz",
+    "commit": "293d4db1b7d0ffee9756d035b9ac6f7431ef8492",
+    "licenseFile": "LICENSE",
+    "files": ["miniz_tinfl.c", "miniz_tdef.c"]
+  },
+  {
+    "name": "Lua",
+    "version": "5.4.7",
+    "license": "MIT",
+    "repo": "lua/lua",
+    "commit": "1ab3208a1fceb12fca8f24ba57d6e13c5bff15e3",
+    "licenseFile": "lua.h",
+    "files": ["lparser.c", "lvm.c"]
+  },
+  {
+    "name": "stb.h",
+    "version": "2.37",
+    "license": "MIT OR Unlicense",
+    "repo": "nothings/stb",
+    "commit": "6b5799bae8a1fe3792691ef4b72ae26434c3e799",
+    "licenseFile": "LICENSE",
+    "files": ["deprecated/stb.h"]
   }
 ]

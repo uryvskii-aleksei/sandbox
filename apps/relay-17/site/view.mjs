@@ -294,6 +294,18 @@ function paintDoor(ctx, door, game) {
     line(ctx, at(0.43, 0), at(0.89, 6), '#766047', 2.8);
   }
   paintBoards(ctx, at, barricadeHits(game, door), 8);
+  if (door.alarmed) {
+    const until = game.shopAlarms.get(door);
+    const ringing = until > game.elapsed;
+    const light =
+      ringing && Math.floor(game.elapsed * 4) % 2
+        ? '#fff0a3'
+        : until === undefined || ringing
+          ? '#e85c44'
+          : '#615756';
+    box(ctx, x + 0.28, y - 0.06, 0.24, 0.15, 36, 6, '#51494a');
+    oval(ctx, ...at(0.91, 40), 2.4, 1.8, light);
+  }
 }
 
 function paintWall(ctx, wall, game) {
@@ -1087,6 +1099,19 @@ function paintProp(ctx, prop, game) {
       break;
     case 'crate':
     case 'cabinet':
+      if (prop.fridge) {
+        block(0.72, 0.62, 0, 37, '#93aaa4');
+        block(0.62, 0.06, 4, 29, '#577775', 0, 0.32);
+        line(ctx, p(-0.22, 0.36, 10), p(-0.22, 0.36, 21), '#d6e3db', 2);
+        oval(
+          ctx,
+          ...p(0.19, 0.36, 32),
+          2,
+          1.3,
+          game.fridgePower.get(prop)?.powered === false ? '#505652' : '#a2edc1',
+        );
+        break;
+      }
       if (prop.specialty) {
         const stockColors = {
           supermarket: ['#b16343', '#9b9b60', '#b9975a'],

@@ -3,6 +3,7 @@ import { fireLit, outdoor, rainAt } from './camp.mjs';
 const tau = Math.PI * 2;
 const noise = () => Math.random() * 2 - 1;
 const samples = {
+  siren: [1.05, (t) => 0.46 * Math.sin(tau * 780 * t - 30 * Math.sin(tau * 2 * t))],
   glass: [
     0.31,
     (t) => 0.3 * Math.sin(t * 17000) * Math.exp(-t * 34) + 0.65 * noise() * Math.exp(-t * 14),

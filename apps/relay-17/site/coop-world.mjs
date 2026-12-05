@@ -150,7 +150,7 @@ function execute(game, command) {
         wound &&
         wound.type === command.type &&
         wound.part === command.part &&
-        ['antiseptic', 'med', 'medkit', 'unbandage'].includes(key)
+        ['antiseptic', 'med', 'medkit', 'sterileBandage', 'unbandage'].includes(key)
       )
         applyTreatment(game, wound, key);
       break;

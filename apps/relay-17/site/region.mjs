@@ -185,8 +185,26 @@ for (const district of districts) {
     if (y + h >= riverbank(x) && y <= riverbank(x + w) + 3) continue;
     const specialty = services[label]?.[lot];
     const service = specialties[specialty];
-    regionalBuildings.push({ x, y, w, h, kind, door, service: service?.label });
+    regionalBuildings.push({
+      x,
+      y,
+      w,
+      h,
+      kind,
+      door,
+      service: service?.label,
+      alarmed: ['supermarket', 'hardware', 'gunshop'].includes(specialty),
+    });
     if (service) {
+      if (specialty === 'supermarket')
+        regionalSupplies.push({
+          x: x + w - 1.4,
+          y: y + h - 1.4,
+          kind: 'cabinet',
+          fridge: true,
+          name: 'Холодильник супермаркета',
+          items: { rawMeat: 2, apple: 2 },
+        });
       regionalSupplies.push({
         x: x + 2.6,
         y: y + 1.5,

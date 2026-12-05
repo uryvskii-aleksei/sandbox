@@ -114,24 +114,50 @@ test('будильник звенит с задержкой, ведёт зара
   );
 });
 
-test('герой выбирает одно из восьми направлений по движению и сохраняет его в покое', () => {
+test('восемь направлений взгляда определяют движение вперёд, назад и боком', () => {
   const { game } = start();
-  const inputs = [
-    [1, 0],
-    [1, 1],
-    [0, 1],
-    [-1, 1],
-    [-1, 0],
-    [-1, -1],
-    [0, -1],
-    [1, -1],
-  ];
-  for (const [heading, [x, y]] of inputs.entries()) {
-    tick(game, 0.05, { x, y });
-    assert.equal(game.player.heading, heading);
+  game.zombies = [];
+  for (let heading = 0; heading < 8; heading++) {
+    const angle = ((heading - 1) * Math.PI) / 4;
+    for (const [x, y] of [
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [1, -1],
+    ]) {
+      Object.assign(game.player, { x: 14.5, y: 14.5, heading });
+      tick(game, 0.05, { x, y });
+      const scale = (2.65 * 0.05) / Math.hypot(x, y);
+      assert.ok(
+        Math.abs(game.player.x - 14.5 - scale * (-y * Math.cos(angle) - x * Math.sin(angle))) <
+          1e-6,
+      );
+      assert.ok(
+        Math.abs(game.player.y - 14.5 - scale * (-y * Math.sin(angle) + x * Math.cos(angle))) <
+          1e-6,
+      );
+      assert.equal(game.player.heading, heading);
+    }
   }
-  tick(game, 0.05, idle);
+});
+
+test('бита бьёт только перед персонажем и промах отменяет маршрут', () => {
+  const { game, zombie } = start();
+  const rear = { ...zombie, x: game.player.x - 0.7, y: game.player.y };
+  Object.assign(zombie, { x: game.player.x + 0.7, y: game.player.y });
+  game.zombies = [rear, zombie];
+  swing(game, 1);
+  assert.equal(rear.health, 2);
+  assert.ok(zombie.health < 2);
+  game.player.swing = 0;
+  game.order = {};
+  const before = zombie.health;
+  swing(game, 7);
+  assert.equal(game.order, null);
   assert.equal(game.player.heading, 7);
+  assert.equal(zombie.health, before);
+  assert.equal(rear.health, 2);
 });
 
 test('герой и заражённый поворачиваются друг к другу при атаке', () => {

@@ -47,12 +47,13 @@ export async function checkRoom(origin) {
     host.call({ op: 'publish', room, revision, frame: active.snapshot(), playing: true });
   const first = await publish(open.revision);
   active.exchange(first.peers, true);
+  const start = active.snapshot().members[guest.id].save.player;
   for (let i = 0; i < 6; i++) active.advance(0.05, { x: 0, y: 0 });
   const second = await publish(first.revision);
   const update = await guest.call(commands);
   assert.equal(update.playing, true);
   const visitor = guestWorld(update.frame, guest.id, host.login);
-  assert.ok(visitor.player.x > game.player.x);
+  assert.ok(visitor.player.y > start.y);
   assert.equal(visitor.companions[0].login, host.login);
   assert.equal((await publish(first.revision)).revision, second.revision);
   await guest.call({ op: 'publish', room, revision: second.revision, frame }, 403);

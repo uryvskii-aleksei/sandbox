@@ -93,7 +93,7 @@
       <canvas
         id="scene"
         tabindex="0"
-        aria-label="Игровое поле. Левый клик для движения, правый клик или Shift+F10 для меню"
+        aria-label="Игровое поле. Левый клик для удара, правый клик или Shift+F10 для меню"
       >
         Для игры нужен браузер с поддержкой Canvas.
       </canvas>
@@ -154,9 +154,9 @@
 
       <div class="touch-controls" role="group" aria-label="Экранное управление" hidden>
         <div class="dpad" role="group" aria-label="Движение">
-          <button type="button" data-direction="up" aria-label="Вверх">↑</button>
+          <button type="button" data-direction="up" aria-label="Вперёд">↑</button>
           <button type="button" data-direction="left" aria-label="Влево">←</button>
-          <button type="button" data-direction="down" aria-label="Вниз">↓</button>
+          <button type="button" data-direction="down" aria-label="Назад">↓</button>
           <button type="button" data-direction="right" aria-label="Вправо">→</button>
         </div>
         <div class="touch-actions">
@@ -175,7 +175,7 @@
     <footer class="footer">
       <div class="survival-time">Время выживания <b id="survival-time">0:00</b></div>
       <div class="keyboard-guide" aria-label="Основные клавиши управления">
-        <span><kbd>ЛКМ</kbd> Движение / обыск</span>
+        <span><kbd>ЛКМ</kbd> Удар</span>
         <span><kbd>ПКМ</kbd> Действия</span>
         <span><kbd>WASD</kbd> Движение</span>
         <span><kbd>M</kbd> Карта</span>
@@ -315,7 +315,7 @@
         <p class="account-feedback" id="result-status" role="status" hidden></p>
         <dl class="control-list" id="control-list" hidden>
           <div>
-            <dt>Движение и обыск мышью</dt>
+            <dt>Удар в сторону курсора</dt>
             <dd><kbd>ЛКМ</kbd></dd>
           </div>
           <div>
@@ -323,7 +323,7 @@
             <dd><kbd>ПКМ</kbd> или <kbd>Shift</kbd> + <kbd>F10</kbd></dd>
           </div>
           <div>
-            <dt>Движение с клавиатуры</dt>
+            <dt>Движение относительно взгляда</dt>
             <dd><kbd>WASD</kbd> или стрелки</dd>
           </div>
           <div>

@@ -134,13 +134,49 @@ test('оружие наносит урон, расходует свой боез
     }
   }
 });
+test('при беге вода и силы расходуются медленнее, отдых возвращает выносливость', () => {
+  const walking = play();
+  const running = play();
+  for (const game of [walking, running]) {
+    game.player.water = 50;
+    tick(game, 1, { x: 0, y: -1, sprint: game === running });
+  }
+  assert.ok(Math.abs(walking.player.water - 49.675) < 0.001);
+  assert.ok(Math.abs(running.player.water - 49.38) < 0.001);
+  assert.ok(Math.abs(running.player.stamina - 88.5) < 0.02);
+  const before = running.player.stamina;
+  tick(running, 0.5, idle);
+  assert.ok(running.player.stamina > before);
+});
+
+test('хозяин карты выполняет удар гостя в переданном направлении', () => {
+  const game = play();
+  Object.assign(game.player, { x: 18.5, y: 8.5 });
+  const room = hostWorld({ world: captureGame(game), members: {} });
+  const send = (commands) =>
+    room.exchange([{ id: 7, login: 'Гость', input: { token: 'visit', look: 1, commands } }], true);
+  send([]);
+  const player = room.snapshot().members[7].save.player;
+  const enemies = createGame().zombies.slice(0, 2);
+  enemies.forEach((enemy, index) =>
+    Object.assign(enemy, { x: player.x + (index ? 0.5 : -0.5), y: player.y }),
+  );
+  room.game.zombies = enemies;
+  send([{ seq: 1, name: 'hit', look: 5 }]);
+  assert.ok(enemies[0].health < 2);
+  assert.equal(enemies[1].health, 2);
+  assert.equal(room.snapshot().members[7].save.player.heading, 5);
+});
+
 test('общие часы ускоряются один раз, когда все спят, и возвращаются к обычному ходу после пробуждения', () => {
   const game = play();
-  game.bedrolls = [makeBedroll(14.5, 14.5), makeBedroll(15.7, 14.5)];
+  Object.assign(game.player, { x: 18.5, y: 8.5 });
   const room = hostWorld({ world: captureGame(game), members: {} });
   const send = (commands = []) =>
     room.exchange([{ id: 7, login: 'Гость', input: { token: 'visit', commands } }], true);
   send();
+  const guest = room.snapshot().members[7].save.player;
+  room.game.bedrolls = [makeBedroll(18.5, 8.5), makeBedroll(guest.x, guest.y)];
   interact(room.game, room.game.bedrolls[0], 'bed-sleep');
   room.advance(0.05, idle);
   assert.equal(room.game.sleepMinutes, 0);
@@ -166,7 +202,8 @@ test('общие часы ускоряются один раз, когда вс�
 });
 test('совместный обыск: нельзя дважды забрать один предмет или переложить его издалека', () => {
   const game = play();
-  const c = supplies[0];
+  const c = supplies.find((prop) => prop.name === 'Кухонный шкаф');
+  game.containerItems.set(c, { food: 1, boards: 2 });
   Object.assign(game.player, { x: c.x - 0.82, y: c.y });
   const room = hostWorld({ world: captureGame(game), members: {} });
   const cmd = (seq, name, action) => ({ seq, name, ref: targetRef(c), action, key: 'food' });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { advanceExposure, fuelDuration } from '../site/camp.mjs';
+import { advanceExposure, fuelDuration, outdoor } from '../site/camp.mjs';
 import { captureGame, restoreGame } from '../site/save-game.mjs';
 import { branchCommand, createGame, interact, newShift, tick } from '../site/simulation.mjs';
 import { hostWorld } from '../site/coop-world.mjs';
@@ -13,6 +13,9 @@ test('новая смена выбирает проходимые точки в 
     const game = newShift({ random: () => seed });
     const { x, y } = game.player;
     starts.add([x, y].join(','));
+    assert.equal(outdoor(game.player), false);
+    assert.equal(game.equipment.weapon, 'bat');
+    assert.equal(game.inventory.bat, 1);
     assert.ok(
       !game.blocked(x, y, 0.25) && game.zombies.every((z) => distance(game.player, z) >= 5),
     );
@@ -37,8 +40,10 @@ test('гость при входе и повторном приглашённо�
   assert.deepEqual(host.snapshot().members[7].save.player, first.player);
   host.exchange(peer('return'), true);
   const back = host.snapshot().members[7].save;
+  assert.equal(outdoor(back.player), false);
+  assert.equal(back.equipment.weapon, 'bat');
   assert.ok(
-    distance(back.player, host.game.player) < 2 && !game.blocked(back.player.x, back.player.y),
+    distance(back.player, host.game.player) <= 5 && !game.blocked(back.player.x, back.player.y),
   );
   assert.deepEqual(back.inventory, first.inventory);
 });

@@ -101,13 +101,15 @@ test('дождевую воду нельзя собрать в помещени�
   const [zombie] = createGame().zombies;
   Object.assign(zombie, { x: 8.5, y: 3.5 });
   game.zombies = [zombie];
-  Object.assign(game.inventory, { huntingBow: 1, arrows: 1 });
+  Object.assign(game.inventory, { huntingBow: 1, arrows: 2 });
   useItem(game, 'huntingBow');
-  swing(game);
+  swing(game, 7);
   assert.equal(game.inventory.arrows, 1);
   assert.equal(zombie.health, 2);
+  assert.ok(game.shot.to.y > zombie.y);
+  tick(game, 0.6, { x: 0, y: 0 });
   Object.assign(zombie, { x: 8.5, y: 5.5 });
-  swing(game);
+  swing(game, 7);
   assert.equal(game.inventory.arrows, 0);
   assert.equal(zombie.health, 0);
 });

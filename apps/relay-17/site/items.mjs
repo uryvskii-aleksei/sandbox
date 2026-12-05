@@ -114,12 +114,12 @@ export const items = {
   axe: {
     label: 'Топор',
     color: '#a27857',
-    melee: { power: 1.8, range: 1.55, cost: 20, noise: 10 },
+    melee: { power: 1.8, range: 1.55, cost: 10, noise: 10 },
     description: 'Рубит деревья и ломает закрытые или заколоченные двери.',
   },
   hammer: {
     label: 'Молоток',
-    melee: { range: 1.25, power: 1.4, cost: 12, noise: 7 },
+    melee: { range: 1.25, power: 1.4, cost: 6, noise: 7 },
     color: '#b88e64',
     description: 'Нужен для баррикад и улучшения биты.',
   },
@@ -131,19 +131,19 @@ export const items = {
   bat: {
     label: 'Бита',
     color: '#bc9465',
-    melee: { power: 1.45, range: 1.7, cost: 16, noise: 8 },
+    melee: { power: 1.45, range: 1.7, cost: 8, noise: 8 },
     description: 'Достаёт дальше кулаков. Улучшается молотком и гвоздями через меню.',
   },
   spikedBat: {
     label: 'Бита с гвоздями',
     color: '#bd9168',
-    melee: { power: 2.2, range: 1.7, cost: 18, noise: 8 },
+    melee: { power: 2.2, range: 1.7, cost: 9, noise: 8 },
     description: 'Наносит больше урона, чем обычная бита.',
   },
   baton: {
     label: 'Дубинка',
     color: '#596269',
-    melee: { power: 1.6, range: 1.45, cost: 13, noise: 7 },
+    melee: { power: 1.6, range: 1.45, cost: 6.5, noise: 7 },
     description: 'Табельная дубинка дежурного.',
   },
   firecoat: {
@@ -157,25 +157,25 @@ export const items = {
   machete: {
     label: 'Мачете',
     color: '#9fa38d',
-    melee: { power: 2.1, range: 1.55, cost: 18, noise: 7 },
+    melee: { power: 2.1, range: 1.55, cost: 9, noise: 7 },
     description: 'Оружие ближнего боя.',
   },
   huntingBow: {
     label: 'Охотничий лук',
     color: '#b58a57',
-    ranged: { range: 6.5, cost: 10, power: 2.4, ammo: 'arrows', cooldown: 0.55 },
+    ranged: { range: 6.5, cost: 5, power: 2.4, ammo: 'arrows', cooldown: 0.55 },
     description: 'Тратит стрелу за выстрел. Пробел стреляет по ближайшему видимому зомби.',
   },
   pistol: {
     label: 'Пистолет',
     color: '#8b9899',
-    ranged: { ammo: 'pistolAmmo', range: 8, cost: 4, power: 2.4, cooldown: 0.4, noise: 16 },
+    ranged: { ammo: 'pistolAmmo', range: 8, cost: 2, power: 2.4, cooldown: 0.4, noise: 16 },
     description: 'Одиночный выстрел. Нужны пистолетные патроны.',
   },
   shotgun: {
     label: 'Ружьё',
     color: '#967c60',
-    ranged: { ammo: 'shells', range: 5, cost: 9, power: 4.8, cooldown: 0.95, noise: 22 },
+    ranged: { ammo: 'shells', range: 5, cost: 4.5, power: 4.8, cooldown: 0.95, noise: 22 },
     description: 'Сильный выстрел на короткой дистанции. Нужны патроны для ружья.',
   },
   rifle: {
@@ -184,7 +184,7 @@ export const items = {
     ranged: {
       ammo: 'rifleAmmo',
       range: 10,
-      cost: 7,
+      cost: 3.5,
       power: 1.7,
       burst: 3,
       cooldown: 0.7,
@@ -206,7 +206,7 @@ export const items = {
   },
   saw: {
     label: 'Пила',
-    melee: { range: 1.35, power: 1.25, cost: 15, noise: 6 },
+    melee: { range: 1.35, power: 1.25, cost: 7.5, noise: 6 },
     color: '#a5a28b',
     description: 'Превращает бревно в три доски.',
   },
@@ -218,7 +218,7 @@ export const items = {
   crowbar: {
     label: 'Лом',
     color: '#a76b56',
-    melee: { power: 1.35, range: 1.55, cost: 15, noise: 8 },
+    melee: { power: 1.35, range: 1.55, cost: 7.5, noise: 8 },
     description: 'Вскрывает запертые двери и позволяет снять доски с баррикад.',
   },
   antiseptic: {

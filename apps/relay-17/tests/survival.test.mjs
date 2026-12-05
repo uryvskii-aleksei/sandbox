@@ -152,7 +152,7 @@ test('смена рюкзака учитывает фактическую заг
   const game = play();
   game.zombies = [];
   game.inventory.daypack = 1;
-  game.inventory.water = 10;
+  game.inventory.water = 9;
   useItem(game, 'daypack');
   assert.equal(bagCapacity(game), 14);
   assert.equal(game.equipment.pack, 'satchel');

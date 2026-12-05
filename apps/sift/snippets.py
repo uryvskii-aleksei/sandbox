@@ -73,7 +73,7 @@ def build(sources, read):
 
 @lru_cache(maxsize=1)
 def catalog():
-    with gzip.open(CATALOG / "fingerprints.json.gz", "rt") as handle:
+    with gzip.open(CATALOG / "fingerprints.sift", "rt") as handle:
         return json.load(handle)
 
 
@@ -173,7 +173,7 @@ if __name__ == "__main__":
             return response.read()
 
     index = build(json.loads((CATALOG / "sources.json").read_text()), read_public)
-    (CATALOG / "fingerprints.json.gz").write_bytes(
+    (CATALOG / "fingerprints.sift").write_bytes(
         gzip.compress(
             json.dumps(index, separators=(",", ":")).encode(), compresslevel=9, mtime=0
         )

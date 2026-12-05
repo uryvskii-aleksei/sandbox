@@ -29,6 +29,7 @@ with TemporaryDirectory(dir=app) as tmp:
     ):
         shutil.copy2(app / (name + ".py"), private / (name + ".py"))
     shutil.copytree(app / "corpus", private / "corpus")
+    shutil.copy2(app / "deploy" / "private.htaccess", private / ".htaccess")
     if out.exists():
         shutil.rmtree(out)
     stage.rename(out)

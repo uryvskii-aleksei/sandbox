@@ -6,8 +6,9 @@
     <meta name="theme-color" content="#4140bc" />
     <title>Sift — состав продуктов</title>
     <link rel="icon" href="./mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="./style.css?v=sidebar" />
-    <script src="./app.js?v=sidebar" defer></script>
+    <link rel="stylesheet" href="./style.css?v=releases" />
+    <script src="./release.js?v=releases" defer></script>
+    <script src="./app.js?v=releases" defer></script>
   </head>
   <body>
     <a class="skip" href="#main">К содержимому</a>
@@ -78,6 +79,29 @@
                 d="M4 6c0-4 16-4 16 0s-16 4-16 0zm0 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"
               /></svg
             ><span class="nav-label">Источники</span></a
+          >
+          <a
+            href="#search"
+            data-page="search"
+            aria-label="Поиск по релизам"
+            title="Поиск по релизам"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 15l6 6M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0" /></svg
+            ><span class="nav-label">Поиск по релизам</span></a
+          >
+          <a href="#compare" data-page="compare" aria-label="Сравнение" title="Сравнение"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h14m-4-4 4 4-4 4M21 18H7m4-4-4 4 4 4" /></svg
+            ><span class="nav-label">Сравнение</span></a
+          >
+          <a
+            href="#events"
+            data-page="events"
+            aria-label="Изменения рисков"
+            title="Изменения рисков"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 13h5l3-9 4 16 3-7h5" /></svg
+            ><span class="nav-label">Изменения рисков</span></a
           >
           <a href="#history" data-page="history" aria-label="Журнал" title="Журнал"
             ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -182,6 +206,7 @@
           <label for="history-query">Поиск по продукту или версии</label
           ><input id="history-query" type="search" />
         </div>
+        <p><a class="text-link" href="#compare">Сравнить два отчёта →</a></p>
         <div id="reports"></div>
       </section>
       <section id="workspace" hidden>
@@ -307,6 +332,18 @@
           />
           <output id="selected" aria-live="polite">Файлы ещё не выбраны</output>
         </fieldset>
+        <label
+          >Или импортировать CycloneDX JSON<input
+            type="file"
+            id="sbom-file"
+            accept=".json,application/json"
+        /></label>
+        <label
+          >Файл правил лицензий (JSON)<input
+            type="file"
+            id="rules-file"
+            accept=".json,application/json"
+        /></label>
         <label class="check"
           ><input type="checkbox" name="includeCpp" /><span
             ><strong>Искать фрагменты C/C++</strong

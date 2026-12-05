@@ -9,11 +9,19 @@ from contextlib import closing
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from socketserver import ThreadingMixIn
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from wsgiref.simple_server import WSGIServer, make_server
 
 from accounts import AuthError, authenticate, cookie_value, session
-from catalog import connect, enrich
+from catalog import connect, enrich, now
+from release_store import (
+    decision_history,
+    events,
+    index_components,
+    save_decision,
+    search,
+)
+from release_views import combined_report, compare, dependency_paths
 from snippets import catalog, with_reviews
 from policy import apply
 from updates import tick
@@ -23,6 +31,7 @@ MIME = {
     "index.html": "text/html",
     "style.css": "text/css",
     "app.js": "text/javascript",
+    "release.js": "text/javascript",
     "mark.svg": "image/svg+xml",
 }
 
@@ -41,7 +50,7 @@ def application_for(path, local=False):
             ("Referrer-Policy", "no-referrer"),
             (
                 "Content-Security-Policy",
-                "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                "default-src 'self'; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ),
         ]
 
@@ -117,6 +126,14 @@ def application_for(path, local=False):
                 if env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
                     return respond(415, {"error": "Требуется JSON-запрос."})
                 return respond(200, tick(path, route.rsplit("/", 1)[-1]))
+
+            def owned(db, ident):
+                row = db.execute(
+                    "SELECT body FROM reports JOIN owners USING(id) WHERE id=? AND owner=?",
+                    (ident, owner),
+                ).fetchone()
+                return json.loads(row[0]) if row else None
+
             if method == "GET":
                 asset = route.lstrip("/") or "index.html"
                 if asset in MIME:
@@ -128,6 +145,72 @@ def application_for(path, local=False):
                     apply(report)
                     return respond(200, report)
                 with closing(connect(path)) as db:
+                    params = parse_qs(env.get("QUERY_STRING", ""), max_num_fields=15)
+
+                    def param(key, default=""):
+                        return params.get(key, [default])[0]
+
+                    source = "osv:" + os.getenv("SIFT_OSV_URL", "https://api.osv.dev")
+                    if route == "/api/reports/due":
+                        rows = db.execute(
+                            """SELECT d.*,m.product,m.release FROM decisions d
+                            JOIN scan_meta m ON m.id=d.report JOIN owners o ON o.id=d.report
+                            WHERE o.owner=? AND d.due<>'' AND d.due<=date('now') AND d.seq=(
+                              SELECT max(latest.seq) FROM decisions latest WHERE latest.report=d.report
+                              AND latest.eco=d.eco AND latest.name=d.name AND latest.version=d.version AND latest.issue=d.issue)
+                            ORDER BY d.due,d.seq LIMIT 51 OFFSET ?""",
+                            (owner, max(0, int(param("offset", "0")))),
+                        ).fetchall()
+                        return respond(
+                            200,
+                            {
+                                "items": [dict(r) for r in rows[:50]],
+                                "more": len(rows) > 50,
+                            },
+                        )
+                    if route in ("/api/reports/search", "/api/reports/events"):
+                        offset = int(param("offset", "0"))
+                        if not 0 <= offset <= 10000000:
+                            raise ValueError("Некорректная страница.")
+                        if route.endswith("/events"):
+                            return respond(200, events(db, owner, source, offset))
+                        return respond(
+                            200, search(db, owner, source, param("q"), offset)
+                        )
+                    if route == "/api/reports/compare":
+                        left, right = owned(db, param("base")), owned(
+                            db, param("target")
+                        )
+                        if not left or not right:
+                            return respond(404, {"error": "Отчёт не найден."})
+                        return respond(
+                            200, compare(with_reviews(left), with_reviews(right))
+                        )
+                    extra = re.fullmatch(
+                        r"/api/reports/([a-f0-9-]{36})/(paths|release|release/sbom)",
+                        route,
+                    )
+                    if extra:
+                        r = owned(db, extra[1])
+                        if not r:
+                            return respond(404, {"error": "Отчёт не найден."})
+                        if extra[2] == "paths":
+                            r = with_reviews(r)
+                            index = int(param("component", "-1"))
+                            if not 0 <= index < len(r["components"]):
+                                raise ValueError("Компонент отсутствует.")
+                            return respond(200, dependency_paths(r, index))
+                        aggregate = combined_report(db, owner, r)
+                        enrich(aggregate, path, False)
+                        if extra[2].endswith("/sbom"):
+                            headers.append(
+                                (
+                                    "Content-Disposition",
+                                    'attachment; filename="release.cdx.json"',
+                                )
+                            )
+                            return respond(200, bom(aggregate))
+                        return respond(200, aggregate)
                     if route == "/api/portfolio":
                         rows = db.execute(
                             "SELECT body FROM reports JOIN owners USING(id) WHERE owner=? ORDER BY reports.rowid DESC LIMIT 51",
@@ -202,6 +285,7 @@ def application_for(path, local=False):
                             report = with_reviews(json.loads(row[0]))
                             enrich(report, path, False)
                             apply(report)
+                            decision_history(db, report)
                             db.execute(
                                 "UPDATE reports SET summary=? WHERE id=?",
                                 (compact(summary(report)), match[1]),
@@ -217,7 +301,8 @@ def application_for(path, local=False):
                                 return respond(200, bom(report))
                             return respond(200, report)
             review = re.fullmatch(r"/api/reports/([a-f0-9-]{36})/review", route)
-            if method == "POST" and (route == "/api/reports" or review):
+            triage = re.fullmatch(r"/api/reports/([a-f0-9-]{36})/decisions", route)
+            if method == "POST" and (route == "/api/reports" or review or triage):
                 origin = env.get("HTTP_ORIGIN")
                 if (origin and urlsplit(origin).netloc != host) or env.get(
                     "CONTENT_TYPE", ""
@@ -230,7 +315,7 @@ def application_for(path, local=False):
                     return respond(
                         413, {"error": "Максимальный размер манифестов — 32 МиБ."}
                     )
-                if not local and not review:
+                if not local and route == "/api/reports":
                     with closing(connect(path)) as db, db:
                         if (
                             db.execute("PRAGMA page_count").fetchone()[0]
@@ -262,6 +347,15 @@ def application_for(path, local=False):
                 data = json.loads(env["wsgi.input"].read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Ожидался объект JSON.")
+                if triage:
+                    with closing(connect(path)) as db, db:
+                        db.execute("BEGIN IMMEDIATE")
+                        r = owned(db, triage[1])
+                        if not r:
+                            return respond(404, {"error": "Отчёт не найден."})
+                        enrich(r, path, False)
+                        save_decision(db, r, data, now())
+                    return respond(201, {"saved": True})
                 if review:
                     decision = data.get("decision")
                     if decision not in ("accepted", "rejected", "pending"):
@@ -285,11 +379,25 @@ def application_for(path, local=False):
                         )
                         if hit is None:
                             return respond(404, {"error": "Совпадение не найдено."})
+
+                        def region(m):
+                            return m.get("region", (m["path"], m["first"], m["last"]))
+
+                        if decision == "accepted":
+                            for alt in report["snippets"]:
+                                if (
+                                    region(alt) == region(hit)
+                                    and alt["id"] != hit["id"]
+                                    and alt["decision"] == "accepted"
+                                ):
+                                    alt["decision"] = "pending"
                         hit["decision"] = decision
                         body = compact(report)
+                        with_reviews(report)
+                        index_components(db, report)
                         db.execute(
                             "UPDATE reports SET body=?,summary=? WHERE id=?",
-                            (body, compact(summary(with_reviews(report))), review[1]),
+                            (body, compact(summary(report)), review[1]),
                         )
                     return respond(200, {"decision": decision})
                 # Крупные списки перепроверяет планировщик частями.

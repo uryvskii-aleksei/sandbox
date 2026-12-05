@@ -12,13 +12,16 @@ with TemporaryDirectory(dir=app) as tmp:
     private = stage / "private"
     public.mkdir()
     private.mkdir()
-    for name in ("index.html", "app.js", "mark.svg", "style.css"):
+    for name in ("index.html", "app.js", "release.js", "mark.svg", "style.css"):
         shutil.copy2(app / "web" / name, public / name)
     for name in (".htaccess", "api.cgi"):
         shutil.copy2(app / "deploy" / name, public / name)
     for name in (
         "sift",
         "service",
+        "sbom",
+        "release_store",
+        "release_views",
         "accounts",
         "inventory",
         "catalog",

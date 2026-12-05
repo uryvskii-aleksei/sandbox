@@ -1,5 +1,7 @@
 """Проверка выражений SPDX по списку, который задал владелец проверки."""
 
+import hashlib
+import json
 import re
 
 
@@ -63,8 +65,61 @@ def evaluate(expression, denied):
         return "review"
 
 
+def rules(doc):
+    if not isinstance(doc, dict) or set(doc) - {"revision", "deny", "unknown"}:
+        raise ValueError("Проверьте поля файла правил: revision, deny, unknown.")
+    revision, denied, unknown = (
+        doc.get("revision"),
+        doc.get("deny"),
+        doc.get("unknown", "allow"),
+    )
+    if not isinstance(revision, str) or not 0 < len(revision.strip()) <= 140:
+        raise ValueError("Укажите редакцию политики в revision.")
+    if (
+        not isinstance(denied, list)
+        or len(denied) > 200
+        or any(not isinstance(x, str) or not 0 < len(x) <= 140 for x in denied)
+    ):
+        raise ValueError("Укажите список SPDX-идентификаторов в deny.")
+    if unknown not in ("allow", "fail"):
+        raise ValueError("Для unknown допустимы allow и fail.")
+    clean = {
+        "revision": revision.strip(),
+        "deny": sorted(set(denied)),
+        "unknown": unknown,
+    }
+    clean["sha256"] = hashlib.sha256(
+        json.dumps(clean, sort_keys=True).encode()
+    ).hexdigest()
+    return clean
+
+
+def failed(report):
+    unknown = report.get("rules", {}).get("unknown", "allow")
+    return [
+        c
+        for c in report["components"]
+        if c["policy"] == "blocked" or (unknown == "fail" and c["policy"] == "review")
+    ]
+
+
 def apply(report):
     denied = set(report.get("denied", []))
     for c in report["components"]:
         values = c["licenses"]
         c["policy"] = evaluate(values[0], denied) if len(values) == 1 else "review"
+        c["policyEvidence"] = {
+            "expression": values,
+            "matched": sorted(
+                d
+                for d in denied
+                if any(
+                    re.search(
+                        r"(?<![A-Za-z0-9.+:-])" + re.escape(d) + r"(?![A-Za-z0-9.+:-])",
+                        v,
+                    )
+                    for v in values
+                )
+            ),
+            "revision": report.get("rules", {}).get("revision", ""),
+        }

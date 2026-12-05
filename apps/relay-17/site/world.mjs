@@ -21,7 +21,7 @@ export const buildings = [
   { x: 5, y: 4, w: 6, h: 5, kind: 'house', door: 8 },
   { x: 17, y: 19, w: 5, h: 5, kind: 'house', door: 19 },
   { x: 32, y: 5, w: 7, h: 5, kind: 'shop', door: 35 },
-  { x: 42, y: 15, w: 7, h: 6, kind: 'store', door: 45 },
+  { x: 42, y: 15, w: 7, h: 6, kind: 'store', door: 45, alarmed: true },
   { x: 23, y: 26, w: 6, h: 5, kind: 'shop', door: 26 },
   { x: 30, y: 25, w: 7, h: 6, kind: 'house', door: 33 },
   ...regionalBuildings,
@@ -96,6 +96,14 @@ export const supplies = [
   },
   { x: 20.65, y: 22.3, kind: 'crate', name: 'Ящик в комнате охраны', items: { bat: 1 } },
   { x: 34.2, y: 7.05, kind: 'toolbox', name: 'Инструменты АЗС', items: { crowbar: 1, nails: 2 } },
+  {
+    x: 47.3,
+    y: 19.2,
+    kind: 'cabinet',
+    fridge: true,
+    name: 'Холодильник магазина',
+    items: { apple: 2, rawMeat: 1 },
+  },
   ...regionalSupplies,
   {
     x: 13.7,
@@ -188,8 +196,9 @@ export const directions = [
 
 const buildingTiles = Array(size.width * size.height);
 const doorTiles = new Map();
+const shopSensors = new Map();
 export const doors = [];
-for (const { x, y, w, h, kind, door } of buildings) {
+for (const { x, y, w, h, kind, door, alarmed } of buildings) {
   const entry = {
     x: door + 0.5,
     y: y + h - 0.34,
@@ -202,6 +211,12 @@ for (const { x, y, w, h, kind, door } of buildings) {
     ],
   };
   doors.push(entry);
+  if (alarmed) {
+    entry.alarmed = true;
+    const sensor = { x, y, right: x + w, bottom: y + h, door: entry };
+    for (let row = y; row < y + h; row++)
+      for (let col = x; col < x + w; col++) shopSensors.set(row * size.width + col, sensor);
+  }
   doorTiles.set((y + h - 1) * size.width + door, entry);
   for (let row = y; row < y + h; row++) {
     for (let column = x; column < x + w; column++) buildingTiles[row * size.width + column] = kind;
@@ -210,6 +225,18 @@ for (const { x, y, w, h, kind, door } of buildings) {
 
 export function doorAt(x, y) {
   return doorTiles.get(y * size.width + x);
+}
+
+export function shopAlarmAt(x, y) {
+  const room = shopSensors.get(Math.floor(y) * size.width + Math.floor(x));
+  if (
+    room &&
+    x > room.x + 0.34 &&
+    x < room.right - 0.34 &&
+    y > room.y + 0.34 &&
+    y < room.bottom - 0.34
+  )
+    return room.door;
 }
 
 export function isDoorTile(x, y) {

@@ -80,6 +80,7 @@ export function createHealthCard(dialog, getGame, onChange) {
       wounds.map((w) => [w, elapsed < w.bleedingUntil]),
       inventory.med,
       inventory.medkit,
+      inventory.sterileBandage,
       inventory.antiseptic,
     ]);
     if (signature === lastView) return;
@@ -120,6 +121,7 @@ export function createHealthCard(dialog, getGame, onChange) {
         heading.textContent = woundLabels[wound.type];
         const status = document.createElement('p');
         const statuses = [wound.bandaged ? 'Забинтовано' : 'Без повязки'];
+        if (wound.bandaged && wound.sterile) statuses.push('Стерильная повязка');
         if (!wound.bandaged && elapsed < wound.bleedingUntil) statuses.push('Кровотечение');
         if (wound.inflamed) statuses.push('Воспаление');
         else if (wound.clean) statuses.push('Обработано');
@@ -134,6 +136,10 @@ export function createHealthCard(dialog, getGame, onChange) {
           actions.append(treatment(wound, 'antiseptic', `Обработать · ${inventory.antiseptic}`));
           const dressing = inventory.med || !inventory.medkit ? 'med' : 'medkit';
           actions.append(treatment(wound, dressing, `Перевязать · ${inventory[dressing]}`));
+          if (inventory.sterileBandage)
+            actions.append(
+              treatment(wound, 'sterileBandage', `Стерильный бинт · ${inventory.sterileBandage}`),
+            );
         }
         card.append(heading, status, actions);
         return card;

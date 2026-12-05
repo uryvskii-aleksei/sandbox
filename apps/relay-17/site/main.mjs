@@ -462,17 +462,24 @@ function showMapMenu(origin, clientX, clientY, position, target) {
   walk.hidden = Boolean(game.vehicle || game.sleep || placing);
   run.hidden = walk.hidden;
   const treeAction = target?.kind === 'tree' ? treeCommand(game, target) : null;
-  const propCommands = isFurniture(target)
-    ? furnitureCommands(game, target)
-    : target?.kind === 'bedroll'
-      ? bedrollCommands(game, target)
-      : treeAction
-        ? [branchCommand(game, target), treeAction]
-        : target?.kind === 'campfire'
-          ? fireCommands(game, target)
-          : target?.kind === 'rabbit'
-            ? [huntCommand(game)]
-            : [];
+  const propCommands = target?.fridge
+    ? [
+        { id: 'interact', label: 'Открыть холодильник' },
+        game.fridgePower.get(target)?.powered === false
+          ? { id: 'fridge-on', label: 'Включить холодильник' }
+          : { id: 'fridge-off', label: 'Отключить холодильник' },
+      ]
+    : isFurniture(target)
+      ? furnitureCommands(game, target)
+      : target?.kind === 'bedroll'
+        ? bedrollCommands(game, target)
+        : treeAction
+          ? [branchCommand(game, target), treeAction]
+          : target?.kind === 'campfire'
+            ? fireCommands(game, target)
+            : target?.kind === 'rabbit'
+              ? [huntCommand(game)]
+              : [];
   const commands =
     target?.kind === 'door'
       ? doorCommands(game, target)
@@ -566,6 +573,7 @@ function renderBag() {
       Object.keys(stock)
         .filter((k) => shelfLife(k))
         .map(conditionFor),
+    openContainer?.fridge && game.fridgePower.get(openContainer)?.powered,
     openContainer?.x,
     openContainer?.y,
     stock,
@@ -584,7 +592,12 @@ function renderBag() {
     const location = [landmark.label];
     if (distanceTo(district) < distanceTo(landmark)) location[0] = district.label;
     else if (openContainer.specialty) location.push(district.label);
-    setText(byId('container-name'), openContainer.name);
+    const cooling = openContainer.fridge
+      ? game.fridgePower.get(openContainer)?.powered === false
+        ? ' · питание отключено'
+        : ' · охлаждает'
+      : '';
+    setText(byId('container-name'), openContainer.name + cooling);
     setText(
       byId('container-location'),
       `${location.join(' · ')} · ${Math.floor(openContainer.x)}, ${Math.floor(openContainer.y)}`,

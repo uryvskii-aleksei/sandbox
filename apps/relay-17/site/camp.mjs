@@ -43,8 +43,16 @@ export function advanceExposure(game, delta, minute) {
   const rate = fire ? 3 : sheltered ? 0.85 : 0.42 - cooling * (1 - coat.insulation);
   player.warmth = Math.min(100, Math.max(0, player.warmth + delta * rate));
 }
-export const cookedItems = { rawMeat: 'cookedMeat', untreatedWater: 'water' };
-export const cookLabels = { rawMeat: 'Пожарить мясо', untreatedWater: 'Вскипятить воду' };
+export const cookedItems = {
+  rawMeat: 'cookedMeat',
+  untreatedWater: 'water',
+  med: 'sterileBandage',
+};
+export const cookLabels = {
+  rawMeat: 'Пожарить мясо',
+  untreatedWater: 'Вскипятить воду',
+  med: 'Прокипятить бинт · бинт и чистая вода',
+};
 
 const shore = ({ x, y }) => {
   if (x < 1 || y < 1 || x >= size.width - 1 || y >= size.height - 1) return false;
@@ -101,7 +109,11 @@ export function fireCommands(game, fire) {
     commands.push({ id: 'fire-wait', label: 'Готовится…', disabled: true });
   } else {
     for (const [key, label] of Object.entries(cookLabels))
-      commands.push({ id: key, label, disabled: !game.inventory[key] });
+      commands.push({
+        id: key,
+        label,
+        disabled: !game.inventory[key] || (key === 'med' && !game.inventory.water),
+      });
   }
   if (game.inventory.bedroll)
     commands.push({ id: 'bedroll-by-fire', label: 'Разложить спальник у костра' });

@@ -10,6 +10,7 @@ import {
   noise,
   size,
   spawn,
+  shopAlarmAt,
   supplies,
   terrain,
   treesNear,
@@ -65,6 +66,7 @@ import {
   canLayBedroll,
   makeBedroll,
   cookedItems,
+  cookLabels,
   cookSeconds,
   fireCommands,
   fireLit,
@@ -77,7 +79,7 @@ import {
   waterStands,
 } from './camp.mjs';
 
-import { freshness, shelfLife, storePortion, takePortion } from './food.mjs';
+import { coldStorageOffset, freshness, shelfLife, storePortion, takePortion } from './food.mjs';
 
 export { items } from './items.mjs';
 
@@ -158,9 +160,11 @@ export function createGame({ random = Math.random } = {}) {
     },
     pickups: new Set(looseItems),
     alarms: [],
+    shopAlarms: new Map(),
     opened: new Set(),
     containerItems: new Map(),
     containerDates: new Map(),
+    fridgePower: new Map(),
     searchTarget: null,
     searchSerial: 0,
     windows: new Map(),
@@ -214,6 +218,8 @@ export function newShift(options) {
   const position = indoorSpawn(game, { x: room.x + room.w / 2, y: room.y + room.h / 2 });
   if (!position) throw new Error('Не найдено свободное помещение для новой смены.');
   Object.assign(game.player, position);
+  const homeAlarm = shopAlarmAt(position.x, position.y);
+  if (homeAlarm) game.shopAlarms.set(homeAlarm, 0);
   const district = districts.reduce((a, b) =>
     distance(a, position) < distance(b, position) ? a : b,
   );
@@ -354,6 +360,14 @@ function finishFireJob(game, fire, cooked) {
       : expires;
   leavePickup(game, result, fire, expiry);
   fire.job = null;
+  if (key === 'med') {
+    if (distance(game.player, fire) < 8)
+      report(
+        game,
+        cooked ? 'Стерильный бинт готов. Заберите его у костра.' : 'У костра остался обычный бинт.',
+      );
+    return;
+  }
   if (cooked && distance(game.player, fire) < 8)
     report(
       game,
@@ -391,8 +405,19 @@ function interactFire(game, fire, action) {
   } else {
     const expires = takePortion(game, action);
     game.inventory[action]--;
+    if (action === 'med') {
+      game.inventory.water--;
+      game.inventory.bottle++;
+    }
     fire.job = { key: action, readyAt: game.elapsed + cookSeconds, expires };
-    report(game, action === 'rawMeat' ? 'Мясо жарится.' : 'Вода греется.');
+    report(
+      game,
+      action === 'med'
+        ? 'Бинт кипятится. Пустая бутылка в рюкзаке.'
+        : action === 'rawMeat'
+          ? 'Мясо жарится.'
+          : 'Вода греется.',
+    );
   }
 }
 
@@ -648,7 +673,9 @@ export function quickCommand(game, target, key = 'E') {
     return game.sleep ? bedWake : sleepCommand(game, target);
   if (target?.kind === 'campfire') {
     if (!fireLit(target, game.elapsed)) return fireCommands(game, target)[0];
-    return { label: target.job ? 'На костре готовится еда или вода' : 'Костёр · действия по ПКМ' };
+    return {
+      label: target.job ? cookLabels[target.job.key] + ' · в процессе' : 'Костёр · действия по ПКМ',
+    };
   }
   if (target?.kind === 'car') {
     if (game.vehicle === target) {
@@ -753,6 +780,22 @@ export function interact(game, target = nearby(game), action) {
     return;
   }
   if (supplies.includes(target)) {
+    if (target.fridge && (action === 'fridge-on' || action === 'fridge-off')) {
+      const powered = action === 'fridge-on';
+      const prior = game.fridgePower.get(target);
+      if (powered === (prior?.powered ?? true)) return;
+      const since = gameMinute(game);
+      game.fridgePower.set(target, {
+        powered,
+        since,
+        offset: coldStorageOffset(prior, since, startMinute),
+      });
+      report(
+        game,
+        powered ? 'Холодильник включён.' : 'Питание отключено. Холодильник постепенно согреется.',
+      );
+      return;
+    }
     game.searchTarget = target;
     game.searchSerial++;
     game.order = null;
@@ -763,7 +806,7 @@ export function containerContents(game, target) {
   return game.containerItems.get(target) ?? (game.opened.has(target) ? {} : target.items);
 }
 
-export function containerPortions(game, target, key) {
+function storedPortions(game, target, key) {
   const dated = game.containerDates.get(target)?.[key];
   if (dated) return dated;
   const count = containerContents(game, target)[key] ?? 0;
@@ -775,6 +818,19 @@ export function containerPortions(game, target, key) {
       shelfLife(key) *
         (0.12 + 0.88 * noise(target.x, target.y, original - count + i + key.charCodeAt(0))),
   ).sort((a, b) => a - b);
+}
+
+function storageOffset(game, target) {
+  return target.fridge
+    ? coldStorageOffset(game.fridgePower.get(target), gameMinute(game), startMinute)
+    : 0;
+}
+
+export function containerPortions(game, target, key) {
+  const stored = storedPortions(game, target, key);
+  if (!target.fridge) return stored;
+  const offset = storageOffset(game, target);
+  return stored.map((expiry) => expiry + offset);
 }
 
 export function transferItem(game, target, key, direction) {
@@ -803,10 +859,11 @@ export function transferItem(game, target, key, direction) {
   }
   if (shelfLife(key)) {
     const dates = game.containerDates.get(target) ?? {};
-    const portions = [...containerPortions(game, target, key)];
-    if (take) storePortion(game, key, portions.shift());
+    const portions = [...storedPortions(game, target, key)];
+    const offset = storageOffset(game, target);
+    if (take) storePortion(game, key, portions.shift() + offset);
     else {
-      portions.push(takePortion(game, key));
+      portions.push(takePortion(game, key) - offset);
       portions.sort((a, b) => a - b);
     }
     if (portions.length) dates[key] = portions;
@@ -1391,6 +1448,10 @@ export function useItem(game, key) {
     applyTreatment(game, wound, key);
     return;
   }
+  if (key === 'sterileBandage') {
+    report(game, 'Нет открытой раны для перевязки.');
+    return;
+  }
   if (gear) {
     equipment[key] = !equipment[key];
     const message =
@@ -1749,7 +1810,10 @@ function updateZombie(game, zombie, delta, footsteps) {
 
   const { player } = game;
   const reach = distance(player, zombie);
-  if (reach > 24) {
+  if (
+    reach > 24 &&
+    !game.sounds.some((s) => s.kind === 'siren' && distance(zombie, s) < s.radius)
+  ) {
     zombie.alerted = false;
     zombie.lastSeen = null;
     zombie.moving = false;
@@ -1852,6 +1916,8 @@ function advanceOrder(game, allowance) {
 export function tick(game, delta, input, actorOnly = false) {
   if (game.phase !== 'playing') return;
   const { player } = game;
+  const previousX = player.x;
+  const previousY = player.y;
   const previousHealth = player.health;
   const onFoot = !player.climb && !game.vehicle && !game.sleep;
   const crouching = onFoot && Boolean(input.crouch);
@@ -1909,6 +1975,14 @@ export function tick(game, delta, input, actorOnly = false) {
   } else if (game.order) {
     advanceOrder(game, pace * delta);
   }
+  if (previousX !== player.x || previousY !== player.y) {
+    const alarm = shopAlarmAt(player.x, player.y);
+    if (alarm && !game.shopAlarms.has(alarm) && shopAlarmAt(previousX, previousY) !== alarm) {
+      game.shopAlarms.set(alarm, game.elapsed + 12);
+      soundAt(game, alarm, 20, 1.5, 'siren');
+      report(game, 'Сработала сигнализация магазина. Заражённые идут к входу.', 'danger');
+    }
+  }
   if (onFoot && !player.climb && !game.sleep && validLook) player.heading = input.look;
   game.crouching = crouching && !player.climb && !game.vehicle && !game.sleep;
   if (!actorOnly) advanceWildlife(game, delta);
@@ -1949,6 +2023,13 @@ export function tick(game, delta, input, actorOnly = false) {
   damagePlayer(game, infection, 'infection', 0.25);
   if (!actorOnly) {
     game.sounds = game.sounds.filter((sound) => sound.until > game.elapsed);
+    for (const [door, until] of game.shopAlarms) {
+      if (
+        until > game.elapsed &&
+        !game.sounds.some((s) => s.kind === 'siren' && s.x === door.x && s.y === door.y)
+      )
+        soundAt(game, door, 20, Math.min(1.5, until - game.elapsed), 'siren');
+    }
     game.alarms = game.alarms.filter((alarm) => {
       if (alarm.endsAt > game.elapsed) return true;
       game.pickups.add(pickup('alarm', alarm.x, alarm.y));

@@ -1,4 +1,10 @@
-import { createGame, deathCauses, gameMinute, maxSleepMinutes } from './simulation.mjs';
+import {
+  createGame,
+  deathCauses,
+  gameMinute,
+  maxSleepMinutes,
+  startMinute,
+} from './simulation.mjs';
 import { shelfLife } from './food.mjs';
 import { items, pickup } from './items.mjs';
 import { bracePosition, furnitureAt, originalFurniture } from './furniture.mjs';
@@ -161,8 +167,10 @@ export function captureGame(game) {
       expires === undefined ? [x, y, key] : [x, y, key, expires],
     ),
     alarms: game.alarms,
+    shopAlarms: [...game.shopAlarms].map(([door, until]) => [keyFor(door), until]),
     sounds: game.sounds,
     opened: [...game.opened].map(keyFor),
+    fridgePower: [...game.fridgePower].map(([fridge, power]) => [keyFor(fridge), power]),
     containerDates: [...game.containerDates].map(([item, dates]) => [keyFor(item), dates]),
     containerItems: [...game.containerItems].map(([item, left]) => [keyFor(item), left]),
     windows: [...game.windows].map(([item, pane]) => [keyFor(item), pane]),
@@ -305,6 +313,23 @@ export function restoreGame(save) {
   game.opened = new Set(rows(save.opened, loot.size).map((key) => restoreKey(loot, key)));
   const restoreMap = (entries, index) =>
     new Map(rows(entries, index.size).map(([key, value]) => [restoreKey(index, key), value]));
+  game.shopAlarms = restoreMap(save.shopAlarms ?? [], doorways);
+  for (const [door, until] of game.shopAlarms)
+    requireSave(door.alarmed && Number.isFinite(until) && until >= 0 && until <= game.elapsed + 12);
+  game.fridgePower = restoreMap(save.fridgePower ?? [], loot);
+  for (const [fridge, power] of game.fridgePower) {
+    requireSave(
+      fridge.fridge &&
+        plain(power) &&
+        typeof power.powered === 'boolean' &&
+        Number.isFinite(power.since) &&
+        power.since >= startMinute &&
+        power.since <= gameMinute(game) &&
+        Number.isFinite(power.offset) &&
+        power.offset >= 0 &&
+        power.offset <= power.since - startMinute,
+    );
+  }
   game.containerItems = restoreMap(save.containerItems, loot);
   for (const stock of game.containerItems.values())
     requireSave(

@@ -96,6 +96,14 @@ export const items = {
     effects: { food: 16, stamina: 34 },
     description: 'Восстанавливает 16 единиц сытости и 34 единицы выносливости.',
   },
+  sterileBandage: {
+    label: 'Стерильный бинт',
+    action: 'Наложить стерильный бинт',
+    effects: { health: 39 },
+    color: '#c4ded5',
+    description:
+      'Останавливает кровотечение и защищает от нового воспаления, пока повязка на месте.',
+  },
   medkit: {
     label: 'Аптечка',
     action: 'Оказать первую помощь',

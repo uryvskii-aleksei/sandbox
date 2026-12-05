@@ -2,6 +2,16 @@ import { items } from './items.mjs';
 
 export const shelfLife = (key) => (items[key]?.shelfDays ?? 0) * 1440;
 
+// Смещение срока годности равно времени порчи, сэкономленному холодильником.
+export function coldStorageOffset(state, minute, start) {
+  const duration = minute - (state?.since ?? start);
+  const cooling = 0.75;
+  if (state?.powered !== false) return (state?.offset ?? 0) + duration * cooling;
+  const warmup = 60;
+  const t = Math.min(duration, warmup);
+  return state.offset + cooling * t * (1 - t / (2 * warmup));
+}
+
 export function freshness(key, expires, minute) {
   return Math.max(0, Math.min(100, Math.round((100 * (expires - minute)) / shelfLife(key))));
 }

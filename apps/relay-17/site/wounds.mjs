@@ -64,19 +64,23 @@ export function canTreat(game, wound, key) {
   if (key === 'unbandage') return wound.bandaged;
   if (!game.inventory[key] || wound.bandaged) return false;
   if (key === 'antiseptic') return !wound.clean || wound.inflamed;
-  return key === 'med' || key === 'medkit';
+  return key === 'med' || key === 'medkit' || key === 'sterileBandage';
 }
 
 export function treatWound(game, wound, key) {
   if (key === 'unbandage') {
     wound.bandaged = false;
+    wound.sterile = false;
   } else {
     game.inventory[key]--;
     if (key === 'antiseptic') {
       wound.clean = true;
       wound.inflamed = false;
       wound.exposureAt = null;
-    } else wound.bandaged = true;
+    } else {
+      wound.bandaged = true;
+      wound.sterile = key === 'sterileBandage';
+    }
   }
   game.player.bleeding = Math.max(
     0,
@@ -98,7 +102,8 @@ export function advanceWounds(game, delta) {
       bloodLoss += Math.min(delta, wound.bleedingUntil - elapsed + delta) * 1.85;
       player.bleeding = Math.max(player.bleeding, wound.bleedingUntil - elapsed);
     }
-    if (!wound.clean && elapsed >= wound.inflammationAt) wound.inflamed = true;
+    if (!wound.clean && !(wound.bandaged && wound.sterile) && elapsed >= wound.inflammationAt)
+      wound.inflamed = true;
     if (wound.inflamed) inflammation += delta * 0.3;
     if (wound.exposureAt !== null && elapsed >= wound.exposureAt) {
       if (!player.infection) {

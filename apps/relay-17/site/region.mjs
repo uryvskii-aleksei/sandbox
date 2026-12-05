@@ -87,6 +87,14 @@ export function regionalSurface(x, y) {
   return surfaceTypes[surfaces[y * size.width + x]];
 }
 
+export const winterPlaces = [
+  { x: 105, y: 54, label: 'Грузовая станция' },
+  { x: 83, y: 56, label: 'Лесная сторожка' },
+  { x: 88, y: riverbank(88) + 5, label: 'Речная пойма' },
+  { x: 96, y: 55, label: 'Аптечный пункт' },
+];
+export const stoveSpot = { x: 81.5, y: 51.5 };
+export const railTile = (x, y) => y === 56 && x >= 68 && x <= 113;
 export const regionalBuildings = [];
 export const regionalSupplies = [];
 export const regionalProps = [];
@@ -232,6 +240,9 @@ for (const district of districts) {
           : lot % 2
             ? { water: 2 }
             : { food: 1, med: 1 };
+    if (lot === 0) supplies.radio = 1;
+    if (lot === 2) supplies.pot = 1;
+    if (lot === 3) supplies.sweater = 1;
     if (lot === 0) supplies[type === 'farm' ? 'bar' : 'gloves'] = 1;
     if (lot === 2) supplies[type === 'factory' ? 'flashlight' : 'alarm'] = 1;
     if (lot === 4 && type === 'village') {
@@ -331,3 +342,48 @@ for (const [index, { x, y, cabin }] of stops.entries()) {
     });
   if (index % 3 !== 1) regionalZombies.push([x - 0.5, lotY + 6.2]);
 }
+
+// Две просеки соединяют станцию со сторожкой и речной тропой.
+regionalBuildings.push(
+  { x: 80, y: 50, w: 6, h: 5, door: 83, kind: 'house' },
+  { x: 100, y: 49, w: 6, h: 5, door: 103, kind: 'shop' },
+);
+cover(68, 56, 47, 1, 2);
+cover(72, 55, 20, 1, 2);
+cover(72, riverbank(72) + 4, 1, 56 - riverbank(72) - 4, 2);
+cover(90, 50, 1, 7, 2);
+regionalProps.push(
+  { x: 81.3, y: 53.4, kind: 'bed', solid: [0.65, 1.2] },
+  { x: 104.7, y: 50.5, kind: 'barrels' },
+  { x: 87.2, y: riverbank(87) + 5.3, kind: 'logs', solid: [1.1, 0.64] },
+);
+regionalSupplies.push(
+  {
+    x: 84.5,
+    y: 51.2,
+    kind: 'cabinet',
+    name: 'Шкаф лесничего',
+    items: { pot: 1, bedroll: 1, sticks: 4, lighter: 1, sweater: 1, radio: 1 },
+  },
+  {
+    x: 102.5,
+    y: 49.4,
+    kind: 'crate',
+    name: 'Груз железной дороги',
+    items: { hammer: 1, boards: 6, hikingpack: 1 },
+  },
+  {
+    x: 94.9,
+    y: 51.4,
+    kind: 'cabinet',
+    name: 'Аптечный пункт у переправы',
+    items: { med: 3, antiseptic: 2, charcoal: 1 },
+  },
+  {
+    x: 88.6,
+    y: riverbank(88) + 5.5,
+    kind: 'crate',
+    name: 'Припасы у переправы',
+    items: { bottle: 2, pot: 1, sticks: 2 },
+  },
+);

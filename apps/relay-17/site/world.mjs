@@ -2,6 +2,7 @@ import { pickup } from './items.mjs';
 import {
   noise,
   regionalBuildings,
+  winterPlaces,
   regionalProps,
   regionalSupplies,
   regionalSurface,
@@ -129,6 +130,7 @@ export const supplies = [
 ];
 
 export const looseItems = [
+  pickup('radio', 24.1, 16.8),
   pickup('flashlight', 15.2, 13.8),
   pickup('bar', 16.7, 15.5),
   pickup('gloves', 37.25, 8.9),
@@ -138,6 +140,7 @@ export const looseItems = [
 ];
 
 export const landmarks = [
+  ...winterPlaces,
   ...regionalBuildings
     .filter((building) => building.service)
     .map(({ door, y, h, service }) => ({
@@ -198,7 +201,8 @@ const buildingTiles = Array(size.width * size.height);
 const doorTiles = new Map();
 const shopSensors = new Map();
 export const doors = [];
-for (const { x, y, w, h, kind, door, alarmed } of buildings) {
+for (const room of buildings) {
+  const { x, y, w, h, door, alarmed } = room;
   const entry = {
     x: door + 0.5,
     y: y + h - 0.34,
@@ -219,8 +223,14 @@ for (const { x, y, w, h, kind, door, alarmed } of buildings) {
   }
   doorTiles.set((y + h - 1) * size.width + door, entry);
   for (let row = y; row < y + h; row++) {
-    for (let column = x; column < x + w; column++) buildingTiles[row * size.width + column] = kind;
+    for (let column = x; column < x + w; column++) buildingTiles[row * size.width + column] = room;
   }
+}
+
+export const interiorAt = ({ x, y }) => buildingTiles[Math.floor(y) * size.width + Math.floor(x)];
+export function weatherVisibility(from, to, sight) {
+  const room = interiorAt(from);
+  return room && room === interiorAt(to) ? Infinity : sight;
 }
 
 export function doorAt(x, y) {
@@ -245,7 +255,7 @@ export function isDoorTile(x, y) {
 
 function groundType(x, y) {
   const inside = buildingTiles[y * size.width + x];
-  if (inside) return inside;
+  if (inside) return inside.kind;
   const road = roadFlags(x, y);
   const bank = riverbank(x);
   if (y >= bank && y < bank + 4) return road & 1 ? 'bridge' : 'water';

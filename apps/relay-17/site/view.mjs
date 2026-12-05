@@ -1,5 +1,6 @@
 import {
   cutsToFell,
+  weatherVisibility,
   districts,
   doors,
   isDoorTile,
@@ -15,15 +16,16 @@ import {
   walls,
   openingsNear,
 } from './world.mjs';
-import { gameMinute } from './simulation.mjs';
+import { snowOnTile, weatherAt, gridAt, gridSchedule } from './weather.mjs';
+import { fridgeStatus, gameMinute } from './simulation.mjs';
 import { daylightAt } from './daylight.mjs';
 import { windowState } from './windows.mjs';
 import { barricadeHits, doorState } from './openings.mjs';
 import { items } from './items.mjs';
 import { carHeading, carPoint } from './vehicles.mjs';
 import { woundEffects } from './wounds.mjs';
-import { roadsideStops } from './region.mjs';
-import { fireLit, outdoor, rainAt } from './camp.mjs';
+import { roadsideStops, winterPlaces, railTile } from './region.mjs';
+import { allFires, fireLit, outdoor } from './camp.mjs';
 import { originalFurniture, roomFurniture } from './furniture.mjs';
 
 const tileX = 32;
@@ -221,7 +223,7 @@ function* chunksIn({ left, top, right, bottom }) {
   }
 }
 
-function makeGroundChunk(x, y) {
+function makeGroundChunk(x, y, snow) {
   const firstX = x * chunkSize;
   const firstY = y * chunkSize;
   const [left, top] = point(firstX, firstY);
@@ -234,6 +236,19 @@ function makeGroundChunk(x, y) {
   for (let row = firstY; row < Math.min(size.height, firstY + chunkSize); row++) {
     for (let column = firstX; column < Math.min(size.width, firstX + chunkSize); column++) {
       paintTile(ctx, column, row);
+      const kind = terrain(column, row);
+      if (
+        snowOnTile(snow, column, row) &&
+        ['grass', 'field', 'bank', 'gravel', 'yard', 'road', 'bridge'].includes(kind)
+      ) {
+        const bare = kind === 'road' || kind === 'bridge';
+        rect(ctx, column, row, 1.005, 1.005, bare ? '#b9c5c547' : '#cad6d1b8');
+        if (noise(column, row) > 0.4) rect(ctx, column + 0.1, row + 0.19, 0.46, 0.07, '#f0f6eb9a');
+      }
+      if (railTile(column, row)) {
+        rect(ctx, column + 0.12, row + 0.04, 0.18, 0.92, '#655848');
+        for (const off of [0.23, 0.74]) rect(ctx, column, row + off, 1, 0.055, '#b2b6ac');
+      }
     }
   }
   return { canvas, x: left - offset, y: top - 2 };
@@ -241,9 +256,9 @@ function makeGroundChunk(x, y) {
 
 function groundCache() {
   const cache = new Map();
-  return (x, y) => {
-    const key = chunkIndex(x, y);
-    const chunk = cache.get(key) || makeGroundChunk(x, y);
+  return (x, y, snow) => {
+    const key = chunkIndex(x, y) * 5 + snow;
+    const chunk = cache.get(key) || makeGroundChunk(x, y, snow);
     cache.delete(key);
     cache.set(key, chunk);
     if (cache.size > 26) cache.delete(cache.keys().next().value);
@@ -903,6 +918,10 @@ function paintProp(ctx, prop, game) {
       ctx.restore();
       break;
     case 'campfire': {
+      if (prop.stove) {
+        block(0.7, 0.56, 0, 15, '#565951');
+        line(ctx, p(0.14, -0.1, 13), p(0.14, -0.1, 35), '#66695e', 5);
+      }
       oval(ctx, px, py + 1, 13, 5, '#302b26');
       for (let index = 0; index < 7; index++) {
         const angle = index * ((Math.PI * 2) / 7);
@@ -958,6 +977,22 @@ function paintProp(ctx, prop, game) {
         oval(ctx, ...p(0, 0, 3), 7, 4.6, '#393d30');
         oval(ctx, ...p(0, 0, 5), 5.2, 3.6, color);
         line(ctx, p(0, 0, 5), p(0.03, -0.08, 5), '#ebd2a7', 1);
+      } else if (['pot', 'snowPot', 'meltPot', 'boiledPot'].includes(prop.key)) {
+        oval(ctx, ...p(0, 0, 3), 7, 4.2, '#596362');
+        oval(ctx, ...p(0, 0, 6), 7, 3.7, '#b6c3b8');
+        const contents = {
+          pot: '#484f4f',
+          snowPot: '#e0e6de',
+          meltPot: '#728e94',
+          boiledPot: '#89aba6',
+        };
+        oval(ctx, ...p(0, 0, 6), 5.6, 2.6, contents[prop.key]);
+        line(ctx, p(-0.16, 0, 7), p(0, 0, 11), '#a3aaa1', 1);
+        line(ctx, p(0, 0, 11), p(0.16, 0, 7), '#a3aaa1', 1);
+      } else if (prop.key === 'radio') {
+        block(0.33, 0.17, 0, 7, '#596766');
+        line(ctx, p(-0.09, 0, 7), p(-0.13, 0, 15), '#bdc6bb', 1);
+        line(ctx, p(-0.06, 0.09, 4), p(0.1, 0.09, 4), '#c6be96', 1.5);
       } else if (prop.key === 'bedroll') {
         line(ctx, p(-0.2, 0, 4), p(0.18, 0, 4), '#788463', 7);
         oval(ctx, ...p(0.18, 0, 4), 3.6, 3.5, '#566246');
@@ -1043,6 +1078,10 @@ function paintProp(ctx, prop, game) {
       line(ctx, p(0, 0, 1), p(0, 0, 69), '#302d25', 4);
       line(ctx, p(0, 0, 10), p(0, 0, 68), '#a49a75', 1);
       line(ctx, p(0, 0, 68), p(0.42, 0, 68), '#292c26', 3);
+      if (gridAt(gridSchedule(prop, game.weatherSeed, game.gridSince), gameMinute(game)).down) {
+        oval(ctx, ...p(0.42, 0, 65), 5, 2, '#77796c');
+        break;
+      }
       lampGlow(ctx, ...p(0.42, 0, 65), 52, 0.32);
       oval(ctx, ...p(0.42, 0, 65), 5, 2, '#ead090');
       break;
@@ -1097,6 +1136,7 @@ function paintProp(ctx, prop, game) {
         oval(ctx, ...p(dx, dy, 18), 8, 4, '#89775f');
       }
       break;
+    case 'cache':
     case 'crate':
     case 'cabinet':
       if (prop.fridge) {
@@ -1108,7 +1148,7 @@ function paintProp(ctx, prop, game) {
           ...p(0.19, 0.36, 32),
           2,
           1.3,
-          game.fridgePower.get(prop)?.powered === false ? '#505652' : '#a2edc1',
+          fridgeStatus(game, prop) === 'охлаждает' ? '#a2edc1' : '#505652',
         );
         break;
       }
@@ -1634,7 +1674,7 @@ function makeMapRaster() {
   return map;
 }
 
-const regionPlaces = [{ ...spawn, label: 'Пост 17' }, ...districts];
+const regionPlaces = [{ ...spawn, label: 'Пост 17' }, ...winterPlaces, ...districts];
 
 function createMap(canvas, raster, detailed = false) {
   const ctx = canvas.getContext('2d');
@@ -1673,6 +1713,21 @@ function createMap(canvas, raster, detailed = false) {
 
     for (const peer of game.companions ?? []) {
       oval(ctx, ...project(peer.player.x, peer.player.y), 4, 4, '#81c9c3');
+    }
+    for (const marker of [...game.pins, ...game.caches]) {
+      if (!inBounds(marker.x, marker.y)) continue;
+      const [x, y] = project(marker.x, marker.y);
+      const tint = marker.kind === 'cache' ? '#8de2ba' : '#f0b06b';
+      polygon(
+        ctx,
+        [
+          [x, y],
+          [x - 4, y - 8],
+          [x + 4, y - 8],
+        ],
+        tint,
+        '#20251f',
+      );
     }
     const player = project(game.player.x, game.player.y);
     const radius = detailed ? 6 : 5;
@@ -1821,6 +1876,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
   function objectAt(game, position) {
     const [px, py] = point(position.x, position.y);
     const heights = {
+      cache: 17,
       cabinet: 32,
       bench: 25,
       crate: 17,
@@ -1837,7 +1893,8 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ...game.vehicles,
       ...openingsNear(position, 3),
       ...roomFurniture(game, position),
-      ...game.campfires,
+      ...allFires(game),
+      ...game.caches,
       ...game.bedrolls,
       ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
       ...treesNear(position),
@@ -1874,6 +1931,9 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
 
   function render(game, delta = 0) {
     const { player, elapsed } = game;
+    const minute = gameMinute(game);
+    const weather = weatherAt(minute, game.weatherSeed);
+    const exposure = !game.vehicle && outdoor(player);
     const cameraSpeed =
       reduced.matches || !delta || Math.hypot(player.x - camera.x, player.y - camera.y) > 12
         ? 1
@@ -1896,7 +1956,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       bottom: cameraY + (height - anchorY) / zoom,
     };
     for (const { x, y } of chunksIn(screen)) {
-      const chunk = ground(x, y);
+      const chunk = ground(x, y, weather.snowDepth);
       ctx.drawImage(chunk.canvas, chunk.x, chunk.y);
     }
     itinerary(ctx, game);
@@ -1923,7 +1983,12 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       }
     }
     for (const item of game.zombies) {
-      if (!within(item)) continue;
+      if (
+        !within(item) ||
+        Math.hypot(item.x - player.x, item.y - player.y) >
+          weatherVisibility(player, item, weather.sight)
+      )
+        continue;
       if (item.health) visibleScene.push({ x: item.x, y: item.y, item, type: 'zombie' });
       else paintActor(ctx, item, elapsed);
     }
@@ -1931,7 +1996,8 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ...game.vehicles,
       ...game.pickups,
       ...game.movedFurniture.values(),
-      ...game.campfires,
+      ...allFires(game),
+      ...game.caches,
       ...game.bedrolls,
       ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
     ]) {
@@ -1952,7 +2018,6 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
     }
     if (!game.vehicle && !game.sleep)
       visibleScene.push({ x: player.x, y: player.y, item: player, type: 'player' });
-    const minute = gameMinute(game);
     const { period, darkness, twilight } = daylightAt(minute);
     castShadows(ctx, visibleScene, minute, darkness, game.treeCuts);
     visibleScene.sort((a, b) => a.x + a.y - b.x - b.y);
@@ -2000,7 +2065,7 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ctx.fillStyle = `rgba(19, 26, 47, ${darkness * 0.48})`;
       ctx.fillRect(0, 0, width, height);
       lampGlow(ctx, anchorX, anchorY, 130, darkness * 0.11);
-      for (const fire of game.campfires) {
+      for (const fire of allFires(game)) {
         if (!fireLit(fire, elapsed) || !within(fire)) continue;
         const [x, y] = point(fire.x, fire.y, 5);
         lampGlow(
@@ -2012,7 +2077,40 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
         );
       }
     }
-    if (rainAt(minute) && outdoor(player)) {
+    if (exposure && ['snow', 'blizzard', 'fog', 'wind'].includes(weather.kind)) {
+      if (weather.kind === 'fog' || weather.kind === 'blizzard') {
+        const fog = ctx.createRadialGradient(
+          anchorX,
+          anchorY,
+          18,
+          anchorX,
+          anchorY,
+          Math.max(90, weather.sight * 48 * zoom),
+        );
+        fog.addColorStop(0, '#c2cdcd12');
+        fog.addColorStop(1, '#b6c4c4be');
+        ctx.fillStyle = fog;
+        ctx.fillRect(0, 0, width, height);
+      }
+      if (weather.kind !== 'fog') {
+        const wind = weather.kind === 'wind';
+        const count = weather.kind === 'blizzard' ? 145 : wind ? 22 : 70;
+        ctx.beginPath();
+        for (let i = 0; i < count; i++) {
+          const t = reduced.matches
+            ? 0
+            : elapsed * (wind || weather.kind === 'blizzard' ? 142 : 43);
+          const x = (i * 173 + t * (1 + (i % 3)) * 0.67) % width,
+            y = (i * 131 + t * (wind ? 0.13 : 0.74)) % height;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + (wind ? 12 : 2), y + (wind ? 1 : 2));
+        }
+        ctx.lineWidth = wind ? 1 : 1.6;
+        ctx.strokeStyle = wind ? '#e4d6ad5c' : '#f2f6f1c9';
+        ctx.stroke();
+      }
+    }
+    if (weather.kind === 'rain' && exposure) {
       ctx.fillStyle = '#51687826';
       ctx.fillRect(0, 0, width, height);
       ctx.beginPath();

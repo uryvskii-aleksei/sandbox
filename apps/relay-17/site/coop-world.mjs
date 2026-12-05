@@ -3,6 +3,7 @@ import {
   gameMinute,
   travel,
   transferItem,
+  markMap,
   placeFurniture,
   interact,
   quickInteract,
@@ -39,6 +40,8 @@ const fields = [
 const stateOf = (game) => Object.fromEntries(fields.map((key) => [key, game[key]]));
 function asSurvivor(game, member, action) {
   const previous = stateOf(game);
+  const previousName = game.actorName;
+  game.actorName = member.login;
   game.hostBed = previous.sleep?.bed;
   Object.assign(game, member.state);
   try {
@@ -46,6 +49,7 @@ function asSurvivor(game, member, action) {
   } finally {
     Object.assign(member.state, stateOf(game));
     Object.assign(game, previous);
+    game.actorName = previousName;
     game.hostBed = null;
   }
 }
@@ -83,8 +87,11 @@ function resolve(game, ref) {
     case 'bedroll':
       candidates = game.bedrolls;
       break;
+    case 'cache':
+      candidates = game.caches;
+      break;
     case 'campfire':
-      candidates = game.campfires;
+      candidates = [...game.campfires, game.stove];
       break;
     case 'car':
       candidates = game.vehicles;
@@ -109,6 +116,9 @@ function execute(game, command) {
     return;
   const target = resolve(game, ref);
   switch (name) {
+    case 'mark':
+      if (validPoint(point)) markMap(game, point, key);
+      break;
     case 'walk':
       if (validPoint(point) && (!ref || target))
         travel(game, target ?? point, { target, action, sprint: command.sprint === true });

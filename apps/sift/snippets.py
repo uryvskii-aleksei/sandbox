@@ -20,12 +20,31 @@ TOKEN = re.compile(
 )
 
 
+# Числа и синтаксис языка сами по себе не указывают происхождение реализации.
+KEYWORDS = frozenset(
+    """
+    alignas alignof and and_eq asm auto bitand bitor bool break case catch char
+    char8_t char16_t char32_t class compl concept const consteval constexpr constinit
+    const_cast continue co_await co_return co_yield decltype default delete do double
+    dynamic_cast else enum explicit export extern false float for friend goto if
+    inline int long mutable namespace new noexcept not not_eq nullptr operator or
+    or_eq private protected public register reinterpret_cast requires return short
+    signed sizeof static static_assert static_cast struct switch template this
+    thread_local throw true try typedef typeid typename union unsigned using virtual
+    void volatile wchar_t while xor xor_eq _Alignas _Alignof _Atomic _BitInt _Bool
+    _Complex _Decimal128 _Decimal32 _Decimal64 _Generic _Imaginary _Noreturn
+    _Static_assert _Thread_local NULL
+""".split()
+)
+
+
 def fingerprints(source):
     line = 1
     gram = deque(maxlen=GRAM)
     window = deque()
     last = -1
     idx = -1
+    last_identifier = -1
     for match in TOKEN.finditer(source):
         item = match[0]
         start = line
@@ -33,6 +52,12 @@ def fingerprints(source):
         if item.isspace() or item.startswith(("//", "/*")):
             continue
         idx += 1
+        if (
+            item.isidentifier()
+            and item not in KEYWORDS
+            and not (match.start() and source[match.start() - 1].isdigit())
+        ):
+            last_identifier = idx
         gram.append((item, start))
         if len(gram) < GRAM:
             continue
@@ -42,7 +67,7 @@ def fingerprints(source):
         ).hexdigest()
         while window and window[-1][0] >= key:
             window.pop()
-        window.append((key, at, gram[0][1], line))
+        window.append((key, at, gram[0][1], line, last_identifier))
         while window[0][1] <= at - WINDOW:
             window.popleft()
         if at >= WINDOW - 1 and last != window[0][1]:
@@ -61,7 +86,7 @@ def build(sources, read):
             doc.update(path=file, sha256=hashlib.sha256(source).hexdigest())
             index = len(docs)
             docs.append(doc)
-            for key, at, first, last in fingerprints(source.decode("utf-8-sig")):
+            for key, at, first, last, _ in fingerprints(source.decode("utf-8-sig")):
                 if len(entries[key]) <= 8:
                     entries[key].append([index, at, first, last])
     return {
@@ -82,9 +107,9 @@ def matches(path, source, index):
     found = []
 
     def finish(doc, span):
-        begin, end, src_start, src_end, ref_start, ref_end = span
+        begin, end, src_start, src_end, ref_start, ref_end, last_identifier = span
         length = end - begin + GRAM
-        if length < MIN_TOKENS:
+        if length < MIN_TOKENS or last_identifier < begin:
             return
         ident = hashlib.sha256(f"{path}:{doc}:{begin}:{end}".encode()).hexdigest()[:24]
         found.append(
@@ -102,16 +127,16 @@ def matches(path, source, index):
             )
         )
 
-    for key, at, first, last in fingerprints(source):
+    for key, at, first, last, last_identifier in fingerprints(source):
         for doc, ref, rfirst, rlast in index["hashes"].get(key, []):
             group = (doc, ref - at)
             span = active.get(group)
             if span and at - span[1] <= GRAM:
-                span[1], span[3], span[5] = at, last, rlast
+                span[1], span[3], span[5], span[6] = at, last, rlast, last_identifier
             else:
                 if span:
                     finish(doc, span)
-                active[group] = [at, at, first, last, rfirst, rlast]
+                active[group] = [at, at, first, last, rfirst, rlast, last_identifier]
         if len(active) > 512:
             for g, s in list(active.items()):
                 if s[1] + GRAM < at:

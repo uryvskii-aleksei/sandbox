@@ -1,0 +1,271 @@
+[
+  {
+    "repo": "godotengine/godot",
+    "ref": "4.4.1-stable",
+    "commit": "49a5bc7b616bd04689a2c89e89bda41f50241464",
+    "files": [
+      {
+        "path": "thirdparty/brotli/dec/decode.c",
+        "sha256": "4fd20d5f0c6d8afb007ddb90ce4b7015762ff881658798aad83a46766e589268",
+        "expected": "Brotli"
+      },
+      {
+        "path": "thirdparty/libpng/pngread.c",
+        "sha256": "ce070f3fac8bfd2276924bc5eaf1cf5d19684ffc643994e713a24baa348baa27",
+        "expected": "libpng"
+      },
+      {
+        "path": "thirdparty/meshoptimizer/vcacheoptimizer.cpp",
+        "sha256": "618429ef4db8ab9b16fde4e73dcf425d89452acbf103085478bc8b1761fa6689",
+        "expected": "meshoptimizer"
+      },
+      {
+        "path": "thirdparty/zstd/decompress/zstd_decompress_block.c",
+        "sha256": "f7fdc32c64dfb0246e34bc82419ab3de4b570e529fd0c0eb5d7957fe85e41f2c",
+        "expected": "Zstandard"
+      },
+      {
+        "path": "thirdparty/zstd/common/xxhash.h",
+        "sha256": "3b93d3e9d5ae536f05d25e8ff8717c105e2bcd151a802994d2e4870fde14b276",
+        "expected": "xxHash"
+      },
+      {
+        "path": "thirdparty/zlib/adler32.c",
+        "sha256": "9cd1443a24ff2a3053961695bd432035c58347386a420d3388232376ebabe211",
+        "expected": "zlib"
+      },
+      {
+        "path": "thirdparty/libtheora/decode.c",
+        "sha256": "442240a7b97ca6074d8f5e8f67aecb70c4cc2feb18bd17d5e0d49af5affd75c6",
+        "expected": null
+      },
+      {
+        "path": "core/math/aabb.cpp",
+        "sha256": "b87115135ff1a2616b25c262927b7801d0632e651fbcd82ad1bcb6e5f58797c1",
+        "expected": null
+      }
+    ]
+  },
+  {
+    "repo": "nodejs/node",
+    "ref": "v22.14.0",
+    "commit": "5d2feb257bcee090e57900eb51720171a6aa92f3",
+    "files": [
+      {
+        "path": "deps/uv/src/threadpool.c",
+        "sha256": "02b80069ab28d06259a3d69cdf3b8a4dc87b3186e4aa0700d0b9438f4f60aad5",
+        "expected": "libuv"
+      },
+      {
+        "path": "deps/uv/src/timer.c",
+        "sha256": "6c23b86920e312253888c0126611c9499e79e73c65e8d75975d5c3dbf87abec2",
+        "expected": "libuv"
+      },
+      {
+        "path": "src/node_binding.cc",
+        "sha256": "f11405c23de24ba4f8dfafab3c0999e1c1e89d01cb3323fad4aff3d548867b82",
+        "expected": null
+      },
+      {
+        "path": "src/node_realm.cc",
+        "sha256": "8e5ec58f7be5940b4b28393d826043786718b72f5251c41733ab47fc84f17c5b",
+        "expected": null
+      }
+    ]
+  },
+  {
+    "repo": "assimp/assimp",
+    "ref": "v5.4.3",
+    "commit": "c35200e38ea8f058812b83de2ef32c6093b0ece2",
+    "files": [
+      {
+        "path": "contrib/pugixml/src/pugixml.cpp",
+        "sha256": "9dd1610e73dd94c4ad20696011cd4f2d343566cc0d5a8fa7c4e6c0e36d20fcae",
+        "expected": "pugixml"
+      },
+      {
+        "path": "contrib/rapidjson/include/rapidjson/reader.h",
+        "sha256": "51e1efcefe8e55b54e31f15ba38918625916c693a900e26ce27e44202b6b599e",
+        "expected": "RapidJSON"
+      },
+      {
+        "path": "contrib/zip/src/miniz.h",
+        "sha256": "bba5c196415bda01b460d2dd8be779189bb228c2802b5b61dd20eae5c3921b06",
+        "expected": "miniz"
+      },
+      {
+        "path": "contrib/zlib/inflate.c",
+        "sha256": "f1679575fef1717d908dd09d7bfe8fff89c21941cadd7c255a2ccccfba3a287e",
+        "expected": "zlib"
+      },
+      {
+        "path": "code/Common/Importer.cpp",
+        "sha256": "18d188f6e0d4108876287f2a3cad1a4f2ef95160622faae15a93a6dd2c7a7d44",
+        "expected": null
+      },
+      {
+        "path": "contrib/stb/stb_image.h",
+        "sha256": "c54b15a689e6a1f32c75e2ec23afa442e3e0e37e894b73c1974d08679b20dd5c",
+        "expected": "stb_image"
+      }
+    ]
+  },
+  {
+    "repo": "duckdb/duckdb",
+    "ref": "v1.2.2",
+    "commit": "7c039464e452ddc3330e2691d3fa6d305521d09b",
+    "files": [
+      {
+        "path": "third_party/lz4/lz4.cpp",
+        "sha256": "c5de850467c725d3bd4fe162cfa30558eee5312a9a90d57247b40a02230081be",
+        "expected": "LZ4"
+      },
+      {
+        "path": "third_party/miniz/miniz.cpp",
+        "sha256": "2edfc7e4f6dc648431a1c19c539ad03849c6472cdb07ac4ad3f12f83e41489d3",
+        "expected": "miniz"
+      },
+      {
+        "path": "third_party/utf8proc/utf8proc.cpp",
+        "sha256": "7fa32e5e131c8d2136f8f02fb02b3caa2e2f111a45c118296859728a78589a80",
+        "expected": "utf8proc"
+      },
+      {
+        "path": "extension/icu/third_party/icu/i18n/double-conversion-bignum-dtoa.cpp",
+        "sha256": "57d495e47cfa61f6cfa8ea14808bdf4795f8605b6ad7339b6b93fd5482ea7760",
+        "expected": "double-conversion"
+      },
+      {
+        "path": "src/common/string_util.cpp",
+        "sha256": "79248dcc479b02b02d38a1025847c8154f3e5075ee12834da221bf46712b107e",
+        "expected": null
+      }
+    ]
+  },
+  {
+    "repo": "bulletphysics/bullet3",
+    "ref": "3.25",
+    "commit": "2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5",
+    "files": [
+      {
+        "path": "examples/ThirdPartyLibs/tinyxml2/tinyxml2.cpp",
+        "sha256": "b9993f043f8ec5dce19190b4487c0f783ccafcfc321a1f9aacc93bdc76999930",
+        "expected": "TinyXML-2"
+      },
+      {
+        "path": "examples/ThirdPartyLibs/lua-5.2.3/src/lparser.c",
+        "sha256": "f942f2192517110edfc6cc7cf258ff2a6305278500905a25380e3b8398a6c3e3",
+        "expected": "Lua"
+      },
+      {
+        "path": "src/LinearMath/btQuaternion.h",
+        "sha256": "4036456821c13f5d4fe93ebf1171e6d7d17ad93b14dea4b53fc0dbda27381f4e",
+        "expected": null
+      },
+      {
+        "path": "examples/ThirdPartyLibs/stb_image/stb_image.h",
+        "sha256": "7073db5a8416270bbb8bc7eda67172395e31f2fdf87cb29b44eada263458acbd",
+        "expected": "stb_image"
+      },
+      {
+        "path": "examples/ThirdPartyLibs/stb_image/stb_image.cpp",
+        "sha256": "a7971f5d2e7ba4690f82fe773b5f2b41a48463a42fc9fc21fdf6eecd77898321",
+        "expected": "stb_image"
+      }
+    ]
+  },
+  {
+    "repo": "premake/premake-core",
+    "ref": "v5.0.0-beta2",
+    "commit": "a96fe76fe35d23307420af3f6afca1295eda46ab",
+    "files": [
+      {
+        "path": "contrib/lua/src/lparser.c",
+        "sha256": "305c6895a1c587a480fb959dee635fcf83b89146b6d86955ba4a43909e2de466",
+        "expected": "Lua"
+      },
+      {
+        "path": "contrib/lua/src/lvm.c",
+        "sha256": "70b57c5a2f2ba8f19d48b0dacd1ee23ee28323ba084bef2a2686348cee5d96a4",
+        "expected": "Lua"
+      },
+      {
+        "path": "src/host/os_locate.c",
+        "sha256": "40f320e3eff9a265b488bafa390dccef6c3045f0f45a964dade3405b36cb052d",
+        "expected": null
+      }
+    ]
+  },
+  {
+    "repo": "ocornut/imgui",
+    "ref": "v1.91.8",
+    "commit": "dbb5eeaadffb6a3ba6a60de1290312e5802dba5a",
+    "files": [
+      {
+        "path": "imstb_rectpack.h",
+        "sha256": "2efa3d5f7d003c19743b15155dad9f46d9f9fc783a18893d703b431d3c990972",
+        "expected": "stb_rect_pack"
+      },
+      {
+        "path": "imstb_textedit.h",
+        "sha256": "77010e494caf72c178b573569612aec409d24380409676325a31d02de0ec64b7",
+        "expected": "stb_textedit"
+      },
+      {
+        "path": "imstb_truetype.h",
+        "sha256": "87f08919ae8e7223451d0e9d06b62829075d3e920c9e6ad436db9d7e7427ffce",
+        "expected": "stb_truetype"
+      },
+      {
+        "path": "imgui_widgets.cpp",
+        "sha256": "6c7cff645d1a317e82fd9fd2bfd636cccbb84388ea0178554ff4a6b253f10f43",
+        "expected": null
+      },
+      {
+        "path": "imgui_draw.cpp",
+        "sha256": "138849e6fb4cf8c4ab31f0ca23ea722df235e29c5496901cc7c14aec8c90c770",
+        "expected": "stb.h",
+        "originLines": [4536, 4649]
+      },
+      {
+        "path": "misc/fonts/binary_to_compressed_c.cpp",
+        "sha256": "51f8207ac1582e260467adf6d6a637ce566138bdeb6736b1e848b079bc541dd3",
+        "expected": "stb.h",
+        "originLines": [175, 424]
+      }
+    ],
+    "archiveSha256": "5df3e8d67efffaccb8a93b2db53f1fe903984931f43dd79761bd65839be7d8e2"
+  },
+  {
+    "repo": "Kitware/CMake",
+    "ref": "v3.31.5",
+    "commit": "9fe70fd76412f41ab2bec24ba42b081b48691961",
+    "files": [
+      {
+        "path": "Utilities/cmlibuv/src/threadpool.c",
+        "sha256": "50082325793151a8dd369eab97a0d238e48f0395224baa82337e8e3dbcd4574b",
+        "expected": "libuv"
+      },
+      {
+        "path": "Utilities/cmzlib/inflate.c",
+        "sha256": "34c998ce0037c0537c04b03b276f680b945f9b2c9d1e01b287605bd6879f7fd2",
+        "expected": "zlib"
+      },
+      {
+        "path": "Utilities/cmzstd/lib/decompress/zstd_decompress_block.c",
+        "sha256": "322603f4e778385cae939c32229767ceed455da217e75c90594de7c92d4e888a",
+        "expected": "Zstandard"
+      },
+      {
+        "path": "Utilities/cmexpat/lib/xmlparse.c",
+        "sha256": "3dc233eca5fa1bb7387c503f8a12d840707e4374b229e05d5657db9645725040",
+        "expected": null
+      },
+      {
+        "path": "Source/cmSystemTools.cxx",
+        "sha256": "bf8a3dd5999d15f6172469dd4fc27bfddb06ed3a427a22e5e8ab6036d6631918",
+        "expected": null
+      }
+    ]
+  }
+]

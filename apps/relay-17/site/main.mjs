@@ -741,6 +741,7 @@ function runItemAction(key, action) {
   if (game.phase === 'ready' && bag.open) bag.close();
   start();
   if (action === 'item-use') useItem(game, key);
+  else if (action === 'drink-untreated') useItem(game, key, action);
   else if (action === 'item-drop') dropItem(game, key);
   else if (action === 'item-craft') craftItem(game, key);
   accounts.changed();

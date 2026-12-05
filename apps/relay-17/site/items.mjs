@@ -1,9 +1,9 @@
 export const items = {
   water: {
-    label: 'Вода',
-    action: 'Выпить воду',
+    label: 'Кипячёная вода',
+    action: 'Выпить кипячёную воду',
     effects: { water: 38 },
-    description: 'Восстанавливает 38 единиц воды.',
+    description: 'Утоляет жажду. После питья в рюкзаке остаётся пустая бутылка.',
   },
   food: {
     shelfDays: 24,
@@ -14,12 +14,12 @@ export const items = {
   },
   bottle: {
     label: 'Пустая бутылка',
-    color: '#809f9a',
+    action: 'Наполнить бутылку',
     description: 'Наполните её у реки или соберите дождевую воду под открытым небом.',
   },
   untreatedWater: {
     label: 'Некипячёная вода',
-    color: '#7d9779',
+    action: 'Прокипятить у огня',
     description: 'Её можно вскипятить на костре.',
   },
   rawMeat: {
@@ -405,6 +405,17 @@ export function pickup(key, x, y) {
 }
 
 export const defaultHotbar = ['water', 'food', 'med', null, null, null, null, null, null];
+// Ячейка воды показывает доступное состояние бутылки, сохраняя ручные назначения.
+export function hotbarItem(game, index) {
+  const bound = game.player.hotbar[index];
+  if (bound !== 'water' || game.inventory.water) return bound;
+  return (
+    ['bottle', 'untreatedWater'].find(
+      (key) => game.inventory[key] && !game.player.hotbar.includes(key),
+    ) ?? bound
+  );
+}
+
 export function bindItem(game, key, number) {
   if (
     !Object.hasOwn(items, key) ||

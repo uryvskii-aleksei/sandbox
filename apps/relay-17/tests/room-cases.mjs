@@ -37,7 +37,12 @@ export async function checkRoom(origin) {
   const frame = { world: captureGame(game), members: {} };
   const room = host.id;
   const open = await host.call({ room, op: 'open', frame });
-  const commands = { op: 'guest', revision: -1, room, input: { x: 1, y: 0, commands: [] } };
+  const commands = {
+    op: 'guest',
+    revision: -1,
+    room,
+    input: { x: 1, y: 0, look: 4, commands: [] },
+  };
   await guest.call(commands, 403);
   await host.call({ op: 'invite', room, login: guest.login });
   assert.equal((await guest.call({ op: 'list' })).rooms[0].owner, room);
@@ -53,7 +58,8 @@ export async function checkRoom(origin) {
   const update = await guest.call(commands);
   assert.equal(update.playing, true);
   const visitor = guestWorld(update.frame, guest.id, host.login);
-  assert.ok(visitor.player.y > start.y);
+  assert.ok(visitor.player.x - visitor.player.y > start.x - start.y);
+  assert.equal(visitor.player.heading, 4);
   assert.equal(visitor.companions[0].login, host.login);
   assert.equal((await publish(first.revision)).revision, second.revision);
   await guest.call({ op: 'publish', room, revision: second.revision, frame }, 403);

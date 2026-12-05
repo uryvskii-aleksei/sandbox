@@ -6,29 +6,105 @@
     <meta name="theme-color" content="#4140bc" />
     <title>Sift — состав продуктов</title>
     <link rel="icon" href="./mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="./style.css" />
-    <script src="./app.js" defer></script>
+    <link rel="stylesheet" href="./style.css?v=sidebar" />
+    <script src="./app.js?v=sidebar" defer></script>
   </head>
   <body>
     <a class="skip" href="#main">К содержимому</a>
-    <header class="mast">
-      <div class="wrap bar">
+    <aside class="sidebar" id="sift-sidebar" aria-label="Панель Sift">
+      <div class="sidebar-head">
         <a class="brand" href="#overview" aria-label="Sift, обзор"
           ><img src="./mark.svg" width="36" height="36" alt="" />sift</a
         >
-        <nav aria-label="Навигация">
-          <a href="#overview" data-page="overview">Обзор</a
-          ><a href="#products" data-page="products">Продукты</a
-          ><a href="#components" data-page="components">Компоненты</a
-          ><a href="#risks" data-page="risks">Уязвимости</a
-          ><a href="#licenses" data-page="licenses">Лицензии</a
-          ><a href="#snippets" data-page="snippets">Фрагменты</a
-          ><a href="#sources" data-page="sources">Источники</a
-          ><a href="#history" data-page="history">Журнал</a>
-        </nav>
-        <button class="account-button" id="account-button" type="button">Войти</button>
+        <button
+          type="button"
+          id="nav-toggle"
+          aria-controls="section-menu"
+          aria-expanded="true"
+          aria-label="Свернуть меню"
+          title="Свернуть меню"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M3 5h18v14H3zM9 5v14" />
+          </svg>
+        </button>
       </div>
-    </header>
+      <div class="sidebar-sections" id="section-menu">
+        <button
+          class="scan-shortcut"
+          type="button"
+          data-scan
+          title="Новое сканирование"
+          aria-label="Новое сканирование"
+        >
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 5v14M5 12h14" /></svg
+          ><span class="nav-label">Сканировать</span>
+        </button>
+        <nav aria-label="Разделы Sift">
+          <a href="#overview" data-page="overview" aria-label="Обзор" title="Обзор"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg
+            ><span class="nav-label">Обзор</span></a
+          >
+          <a href="#products" data-page="products" aria-label="Продукты" title="Продукты"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3 6h6l2 3h10v11H3z" /></svg
+            ><span class="nav-label">Продукты</span></a
+          >
+          <a href="#components" data-page="components" aria-label="Компоненты" title="Компоненты"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5" /></svg
+            ><span class="nav-label">Компоненты</span></a
+          >
+          <a href="#risks" data-page="risks" aria-label="Уязвимости" title="Уязвимости"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 3 2.5 20h19L12 3zM12 9v4m0 3v.5" /></svg
+            ><span class="nav-label">Уязвимости</span></a
+          >
+          <a href="#licenses" data-page="licenses" aria-label="Лицензии" title="Лицензии"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 3h9l5 5v13H5zM14 3v5h5M8 12h8m-8 4h5" /></svg
+            ><span class="nav-label">Лицензии</span></a
+          >
+          <a href="#snippets" data-page="snippets" aria-label="Фрагменты" title="Фрагменты"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16" /></svg
+            ><span class="nav-label">Фрагменты</span></a
+          >
+          <a href="#sources" data-page="sources" aria-label="Источники" title="Источники"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path
+                d="M4 6c0-4 16-4 16 0s-16 4-16 0zm0 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"
+              /></svg
+            ><span class="nav-label">Источники</span></a
+          >
+          <a href="#history" data-page="history" aria-label="Журнал" title="Журнал"
+            ><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l4 2" /></svg
+            ><span class="nav-label">Журнал</span></a
+          >
+        </nav>
+      </div>
+      <div class="sidebar-account">
+        <button id="account-button" type="button" title="Войти" aria-label="Войти">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M13 4h7v16h-7M3 12h11m-4-4 4 4-4 4" /></svg
+          ><span class="nav-label" id="account-label">Войти</span>
+        </button>
+      </div>
+      <div
+        role="separator"
+        id="nav-resize"
+        tabindex="0"
+        aria-label="Ширина левой панели"
+        aria-controls="sift-sidebar"
+        aria-orientation="vertical"
+        aria-valuemin="192"
+        aria-valuemax="340"
+        aria-valuenow="248"
+      ></div>
+    </aside>
     <main id="main" class="wrap" tabindex="-1">
       <section id="overview" hidden>
         <div class="hero">

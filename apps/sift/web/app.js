@@ -704,6 +704,68 @@ async function workspace(page, token) {
   $('workspace-query').oninput = () => workspaceRender(page);
 }
 
+const narrowMenu = window.matchMedia('(max-width: 760px)');
+const divider = $('nav-resize');
+let desktopCompact = false;
+let menuWidth = 248;
+try {
+  desktopCompact = localStorage.getItem('sift.nav.compact') === 'true';
+  const savedWidth = Number(localStorage.getItem('sift.nav.width'));
+  if (savedWidth >= 192 && savedWidth <= 340) menuWidth = savedWidth;
+} catch {}
+function sizeMenu(width) {
+  menuWidth = Math.max(192, Math.min(340, Math.round(width)));
+  document.body.style.setProperty('--sidebar-width', menuWidth + 'px');
+  divider.setAttribute('aria-valuenow', String(menuWidth));
+}
+function saveMenuWidth() {
+  try {
+    localStorage.setItem('sift.nav.width', String(menuWidth));
+  } catch {}
+}
+function collapseMenu(compact) {
+  document.body.classList.toggle('nav-compact', compact);
+  const toggle = $('nav-toggle');
+  const label = compact ? 'Развернуть меню' : 'Свернуть меню';
+  toggle.setAttribute('aria-expanded', String(!compact));
+  toggle.setAttribute('aria-label', label);
+  toggle.title = label;
+}
+$('nav-toggle').onclick = () => {
+  const compact = !document.body.classList.contains('nav-compact');
+  collapseMenu(compact);
+  if (!narrowMenu.matches) {
+    desktopCompact = compact;
+    try {
+      localStorage.setItem('sift.nav.compact', String(compact));
+    } catch {}
+  }
+};
+$('section-menu').addEventListener('click', (event) => {
+  if (narrowMenu.matches && event.target.closest('a,button')) {
+    collapseMenu(true);
+    if (event.target.closest('a')) $('main').focus();
+  }
+});
+divider.onpointerdown = (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  divider.setPointerCapture(event.pointerId);
+};
+divider.onpointermove = (event) => {
+  if (divider.hasPointerCapture(event.pointerId)) sizeMenu(event.clientX);
+};
+divider.onlostpointercapture = saveMenuWidth;
+divider.onkeydown = (event) => {
+  const widths = { ArrowLeft: menuWidth - 8, ArrowRight: menuWidth + 8, Home: 192, End: 340 };
+  if (!Object.hasOwn(widths, event.key)) return;
+  event.preventDefault();
+  sizeMenu(widths[event.key]);
+  saveMenuWidth();
+};
+narrowMenu.addEventListener('change', () => collapseMenu(narrowMenu.matches || desktopCompact));
+sizeMenu(menuWidth);
+collapseMenu(narrowMenu.matches || desktopCompact);
 document.querySelector('.skip').onclick = (e) => {
   e.preventDefault();
   $('main').focus();
@@ -713,7 +775,10 @@ let accountEmail = null,
   scanAfterLogin = false;
 function setAccount(email) {
   accountEmail = email;
-  $('account-button').textContent = email ? 'Аккаунт' : 'Войти';
+  const label = email ? 'Аккаунт' : 'Войти';
+  $('account-label').textContent = label;
+  $('account-button').title = label;
+  $('account-button').setAttribute('aria-label', label);
 }
 function openAccount(mode, scanNext = false) {
   accountMode = mode;

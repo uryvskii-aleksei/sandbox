@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { groundCommands, rainAt, waterStands } from '../site/camp.mjs';
+import { hotbarItem, bindItem, bagCapacity, bagUsed } from '../site/items.mjs';
 import { captureGame, restoreGame } from '../site/save-game.mjs';
 import {
   createGame,
@@ -87,6 +88,38 @@ test('бутылку заполняют у берега или под дождё
   interact(game, ground, 'collect-rain');
   assert.equal(game.inventory.bottle, 0);
   assert.equal(game.inventory.untreatedWater, 1);
+});
+
+test('полная сумка сохраняет бутылку и её быструю ячейку при питье, наполнении и кипячении', () => {
+  let game = play();
+  game.inventory.boards = bagCapacity(game) - bagUsed(game);
+  const river = { x: 19.5, y: 37.5, kind: 'river' };
+  Object.assign(game.player, waterStands(river, game.blocked)[0]);
+  useItem(game, hotbarItem(game, 0));
+  assert.equal(hotbarItem(game, 0), 'bottle');
+  assert.equal(bagUsed(game), bagCapacity(game));
+  game = roundtrip(game);
+  useItem(game, hotbarItem(game, 0));
+  assert.equal(game.inventory.bottle, 0);
+  assert.equal(hotbarItem(game, 0), 'untreatedWater');
+  bindItem(game, 'untreatedWater', 8);
+  assert.equal(hotbarItem(game, 0), 'water');
+  const fire = { kind: 'campfire', x: 14.85, y: 14.5, until: 60, job: null };
+  game.campfires.push(fire);
+  Object.assign(game.player, { x: 14.2, y: 14.5, water: 40 });
+  useItem(game, hotbarItem(game, 7));
+  advance(game, 6.1);
+  const boiled = [...game.pickups].find((p) => p.key === 'water');
+  assert.ok(boiled);
+  interact(game, boiled);
+  useItem(game, hotbarItem(game, 0));
+  assert.equal(game.inventory.bottle, 1);
+  game.elapsed = 30;
+  useItem(game, hotbarItem(game, 0));
+  assert.equal(hotbarItem(game, 7), 'untreatedWater');
+  assert.equal(game.inventory.untreatedWater, 1);
+  assert.equal(game.inventory.bottle, 0);
+  assert.equal(bagUsed(game), bagCapacity(game));
 });
 
 test('дождевую воду нельзя собрать в помещении, а лук не стреляет сквозь стены', () => {

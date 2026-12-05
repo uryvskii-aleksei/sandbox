@@ -39,6 +39,7 @@ import {
   bagUsed,
   bindItem,
   defaultHotbar,
+  hotbarItem,
   itemAction,
   itemCommands,
   itemDescription,
@@ -79,7 +80,7 @@ const events = byId('events');
 const touchSprint = byId('touch-sprint');
 const touchControls = document.querySelector('.touch-controls');
 const directionButtons = [...touchControls.querySelectorAll('[data-direction]')];
-const footControls = { up: 'Вперёд', down: 'Назад', left: 'Шаг влево', right: 'Шаг вправо' };
+const footControls = { up: 'Вверх', down: 'Вниз', left: 'Влево', right: 'Вправо' };
 const carControls = {
   up: 'Газ',
   down: 'Тормоз и задний ход',
@@ -109,6 +110,7 @@ const directions = {
 };
 const keyboard = {
   KeyW: 'up',
+  KeyV: 'up',
   ArrowUp: 'up',
   KeyA: 'left',
   ArrowLeft: 'left',
@@ -229,7 +231,7 @@ function syncHud() {
     setText(value, current);
   }
   for (const [index, slot] of slots.entries()) {
-    const key = player.hotbar[index];
+    const key = hotbarItem(game, index);
     slot.hidden = !key;
     if (!key) continue;
     if (slot.dataset.item !== key) {
@@ -669,7 +671,7 @@ function renderBag() {
       : game.equipment[key] || weapon === key
         ? `×${count} · В использовании`
         : `×${count}`;
-    const slot = game.player.hotbar.indexOf(key);
+    const slot = game.player.hotbar.findIndex((_, index) => hotbarItem(game, index) === key);
     detail.textContent = [detail.textContent, foodLabel(key), slot >= 0 && `[${slot + 1}]`]
       .filter(Boolean)
       .join(' · ');

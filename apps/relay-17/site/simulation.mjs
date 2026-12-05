@@ -1566,6 +1566,23 @@ export function useItem(game, key) {
   const { player, equipment, inventory } = game;
   if (key === 'radio')
     return report(game, radioBulletin(gameMinute(game), game.weatherSeed, player, game.gridSince));
+  if (key === 'bottle') {
+    if (game.vehicle) return report(game, 'Выйдите из машины, чтобы набрать воду.');
+    const source = { kind: 'ground', x: player.x, y: player.y };
+    const bank = waterStands(source, game.blocked).some((stand) => distance(player, stand) <= 0.65);
+    if (bank) return interactGround(game, source, 'collect-river');
+    if (outdoor(player) && rainAt(gameMinute(game), game.weatherSeed))
+      return interactGround(game, source, 'collect-rain');
+    return report(game, 'Подойдите к берегу или дождитесь дождя под открытым небом.');
+  }
+  if (key === 'untreatedWater') {
+    const fire = allFires(game).find(
+      (f) => !f.job && fireLit(f, game.elapsed) && canApproach(player, f, game.blocked),
+    );
+    if (game.vehicle || !fire)
+      return report(game, 'Для кипячения подойдите к свободному горящему костру или печи.');
+    return interact(game, fire, key);
+  }
   if (key === 'boiledPot') {
     if (!inventory.bottle) return report(game, 'Для кипячёной воды нужна пустая бутылка.');
     inventory.boiledPot--;
@@ -1658,8 +1675,11 @@ export function useItem(game, key) {
   const condition = expires === undefined ? 100 : freshness(key, expires, gameMinute(game));
   const poisoned = condition < 35 && game.random() < (35 - condition) / 45;
   inventory[key]--;
-  if (key === 'water') inventory.bottle++;
   for (const [stat, amount] of restore) player[stat] = limit(player[stat] + amount);
+  if (key === 'water') {
+    inventory.bottle++;
+    return report(game, 'Вода выпита. Пустая бутылка осталась в рюкзаке.', 'good');
+  }
   if (poisoned) {
     player.foodPoisoned = true;
     report(game, 'Пищевое отравление. Нужны таблетки от отравления.', 'danger');
@@ -1758,11 +1778,11 @@ function turnActor(actor, dx, dy) {
   actor.heading = (direction + 8) % 8;
 }
 
-function move(actor, dx, dy, blocked) {
+function move(actor, dx, dy, blocked, faceMovement = true) {
   const { x, y } = actor;
   if (!blocked(actor.x + dx, actor.y)) actor.x += dx;
   if (!blocked(actor.x, actor.y + dy)) actor.y += dy;
-  turnActor(actor, dx, dy);
+  if (faceMovement) turnActor(actor, dx, dy);
   actor.moving = Math.hypot(actor.x - x, actor.y - y) > 0.0001;
 }
 
@@ -2140,16 +2160,8 @@ export function tick(game, delta, input, actorOnly = false) {
       report(game, 'Осколки порезали вас. Используйте бинт.', 'danger');
     } else if (crossed) report(game, 'Вы перелезли через окно.');
   } else if (strength) {
-    const heading = validLook ? input.look : player.heading;
-    const forward = lookDirection(heading);
-    const speed = (pace * delta) / Math.max(1, strength);
-    move(
-      player,
-      (-input.y * forward.x - input.x * forward.y) * speed,
-      (-input.y * forward.y + input.x * forward.x) * speed,
-      game.blocked,
-    );
-    player.heading = heading;
+    const speed = (pace * delta) / (Math.max(1, strength) * Math.SQRT2);
+    move(player, (input.x + input.y) * speed, (input.y - input.x) * speed, game.blocked, false);
   } else if (game.order) {
     advanceOrder(game, pace * delta);
   }

@@ -114,30 +114,28 @@ test('будильник звенит с задержкой, ведёт зара
   );
 });
 
-test('восемь направлений взгляда определяют движение вперёд, назад и боком', () => {
+test('шаг идёт по экрану при любом взгляде, диагональ сохраняет скорость', () => {
   const { game } = start();
   game.zombies = [];
-  for (let heading = 0; heading < 8; heading++) {
-    const angle = ((heading - 1) * Math.PI) / 4;
+  for (let look = 0; look < 8; look++) {
     for (const [x, y] of [
       [0, -1],
-      [1, 0],
       [-1, 0],
       [0, 1],
+      [1, 0],
       [1, -1],
     ]) {
-      Object.assign(game.player, { x: 14.5, y: 14.5, heading });
+      Object.assign(game.player, { x: 14.5, y: 14.5, heading: (look + 3) % 8 });
+      tick(game, 0.05, { x, y, look });
+      const dx = game.player.x - 14.5,
+        dy = game.player.y - 14.5;
+      const length = Math.hypot(x, y);
+      const stride = 2.65 * 0.05;
+      assert.ok(Math.abs((dx - dy) / Math.SQRT2 - (stride * x) / length) < 1e-8);
+      assert.ok(Math.abs((dx + dy) / Math.SQRT2 - (stride * y) / length) < 1e-8);
+      assert.equal(game.player.heading, look);
       tick(game, 0.05, { x, y });
-      const scale = (2.65 * 0.05) / Math.hypot(x, y);
-      assert.ok(
-        Math.abs(game.player.x - 14.5 - scale * (-y * Math.cos(angle) - x * Math.sin(angle))) <
-          1e-6,
-      );
-      assert.ok(
-        Math.abs(game.player.y - 14.5 - scale * (-y * Math.sin(angle) + x * Math.cos(angle))) <
-          1e-6,
-      );
-      assert.equal(game.player.heading, heading);
+      assert.equal(game.player.heading, look);
     }
   }
 });

@@ -967,6 +967,8 @@ function paintProp(ctx, prop, game) {
         bar: '#b09250',
         medkit: '#8b574c',
         water: '#7b9c94',
+        bottle: '#b8c7be',
+        untreatedWater: '#7d9779',
         food: '#a08a5a',
         med: '#b3a087',
         antiseptic: '#80a68c',
@@ -977,6 +979,10 @@ function paintProp(ctx, prop, game) {
         oval(ctx, ...p(0, 0, 3), 7, 4.6, '#393d30');
         oval(ctx, ...p(0, 0, 5), 5.2, 3.6, color);
         line(ctx, p(0, 0, 5), p(0.03, -0.08, 5), '#ebd2a7', 1);
+      } else if (['water', 'bottle', 'untreatedWater'].includes(prop.key)) {
+        block(0.16, 0.16, 0, 6, color);
+        block(0.08, 0.08, 6, 2, color);
+        block(0.1, 0.1, 8, 1.5, '#d4d9ce');
       } else if (['pot', 'snowPot', 'meltPot', 'boiledPot'].includes(prop.key)) {
         oval(ctx, ...p(0, 0, 3), 7, 4.2, '#596362');
         oval(ctx, ...p(0, 0, 6), 7, 3.7, '#b6c3b8');

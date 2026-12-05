@@ -464,7 +464,9 @@ button.slot:disabled {
   height: 1.52rem;
   margin-top: 0.22rem;
 }
-.item-water {
+.item-water,
+.item-bottle,
+.item-untreatedWater {
   width: 0.9rem;
   height: 1.37rem;
   border: 1px solid #9db8ae;
@@ -473,7 +475,15 @@ button.slot:disabled {
   background: linear-gradient(#a7c4b6 45%, #739792 45%);
   box-shadow: inset -3px 0 #4e716e55;
 }
-.item-water::before {
+.item-bottle {
+  background: transparent;
+}
+.item-untreatedWater {
+  background: linear-gradient(transparent 20%, #888160 20%);
+}
+.item-water::before,
+.item-bottle::before,
+.item-untreatedWater::before {
   content: '';
   position: absolute;
   inset: -0.19rem 0.12rem auto;

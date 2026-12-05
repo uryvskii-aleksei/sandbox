@@ -19,8 +19,8 @@ function walk(game, waypoints) {
       const dx = x - game.player.x;
       const dy = y - game.player.y;
       if (Math.hypot(dx, dy) <= 0.03) break;
-      const pace = 2.65 * step;
-      tick(game, step, { x: dy / pace, y: -dx / pace, look: 1 });
+      const pace = 2.65 * step * Math.SQRT2;
+      tick(game, step, { x: (dx - dy) / pace, y: (dx + dy) / pace });
     }
     assert.ok(
       Math.hypot(x - game.player.x, y - game.player.y) <= 0.03,

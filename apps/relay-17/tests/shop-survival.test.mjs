@@ -18,7 +18,7 @@ import { buildings, doors, shopAlarmAt, supplies, windows } from '../site/world.
 import { addWound } from '../site/wounds.mjs';
 
 const idle = { x: 0, y: 0 };
-const enter = { x: 0, y: -1, look: 7 };
+const enter = { x: 1, y: -1, look: 0 };
 const door = doors.find((d) => d.alarmed);
 const fridge = supplies.find((s) => s.fridge);
 const roundtrip = (game) => restoreGame(JSON.parse(JSON.stringify(captureGame(game))));

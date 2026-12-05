@@ -152,9 +152,9 @@ test('смена рюкзака учитывает фактическую заг
   const game = play();
   game.zombies = [];
   game.inventory.daypack = 1;
-  game.inventory.water = 9;
+  game.inventory.water = 23;
   useItem(game, 'daypack');
-  assert.equal(bagCapacity(game), 14);
+  assert.equal(bagCapacity(game), 28);
   assert.equal(game.equipment.pack, 'satchel');
 
   const crate = supplies[0];
@@ -163,7 +163,7 @@ test('смена рюкзака учитывает фактическую заг
   assert.equal(game.searchTarget, crate);
   assert.equal(transferItem(game, crate, 'food', 'take'), true);
   assert.equal(transferItem(game, crate, 'boards', 'take'), false);
-  assert.equal(bagUsed(game), 14);
+  assert.equal(bagUsed(game), 28);
   assert.deepEqual(game.containerItems.get(crate), { boards: 2 });
   assert.equal(game.opened.has(crate), false);
 
@@ -172,7 +172,7 @@ test('смена рюкзака учитывает фактическую заг
   useItem(game, 'hikingpack');
   assert.equal(game.equipment.pack, 'hikingpack');
   assert.equal(game.inventory.satchel, 1);
-  assert.equal(bagCapacity(game), 23);
+  assert.equal(bagCapacity(game), 46);
   interact(game, crate);
   transferItem(game, crate, 'boards', 'take');
   transferItem(game, crate, 'boards', 'take');

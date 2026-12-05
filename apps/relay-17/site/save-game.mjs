@@ -5,6 +5,7 @@ import {
   maxSleepMinutes,
   startMinute,
 } from './simulation.mjs';
+import { indoorSpawn } from './spawn.mjs';
 import { shelfLife } from './food.mjs';
 import { items, pickup } from './items.mjs';
 import { bracePosition, furnitureAt, originalFurniture } from './furniture.mjs';
@@ -92,6 +93,20 @@ function plain(value) {
   return value && typeof value === 'object' && !Array.isArray(value);
 }
 
+const validWetness = (n) => Number.isFinite(n) && n >= 0 && n <= 100;
+function checkWetCoats(data, stock) {
+  requireSave(
+    plain(data) &&
+      Object.entries(data).every(
+        ([key, amounts]) =>
+          items[key]?.slot === 'coat' &&
+          Array.isArray(amounts) &&
+          amounts.length <= (stock?.[key] ?? 0) &&
+          amounts.every(validWetness),
+      ),
+  );
+}
+
 function worldPoint(value) {
   return (
     plain(value) &&
@@ -161,16 +176,25 @@ export function captureGame(game) {
     version,
     elapsed: game.elapsed,
     nextArrival: game.nextArrival,
+    weatherSeed: game.weatherSeed,
+    gridSince: game.gridSince,
+    pins: game.pins,
+    caches: game.caches.map(({ x, y, author, minute }) => ({ x, y, author, minute })),
     retiredKills: game.retiredKills,
     sleepMinutes: game.sleepMinutes,
-    pickups: [...game.pickups].map(({ x, y, key, expires }) =>
-      expires === undefined ? [x, y, key] : [x, y, key, expires],
+    pickups: [...game.pickups].map(({ x, y, key, expires, wetness }) =>
+      wetness
+        ? [x, y, key, null, wetness]
+        : expires === undefined
+          ? [x, y, key]
+          : [x, y, key, expires],
     ),
     alarms: game.alarms,
     shopAlarms: [...game.shopAlarms].map(([door, until]) => [keyFor(door), until]),
     sounds: game.sounds,
     opened: [...game.opened].map(keyFor),
     fridgePower: [...game.fridgePower].map(([fridge, power]) => [keyFor(fridge), power]),
+    containerCoats: [...game.containerCoats].map(([item, coats]) => [keyFor(item), coats]),
     containerDates: [...game.containerDates].map(([item, dates]) => [keyFor(item), dates]),
     containerItems: [...game.containerItems].map(([item, left]) => [keyFor(item), left]),
     windows: [...game.windows].map(([item, pane]) => [keyFor(item), pane]),
@@ -187,7 +211,13 @@ export function captureGame(game) {
       hits,
     ]),
     bedrolls: game.bedrolls.map(({ x, y }) => [x, y]),
-    campfires: game.campfires.map(({ x, y, until, job }) => [x, y, until, job]),
+    campfires: [...game.campfires, game.stove].map(({ x, y, until, job, garment }) => [
+      x,
+      y,
+      until,
+      job,
+      garment ?? null,
+    ]),
     wildlife: game.wildlife.map(({ x, y, returnAt }) => [x, y, returnAt]),
     vehicles: game.vehicles.map((car, index) => [vehicleKeys[index], pack(car, vehicleFields)]),
     hordes: game.hordes,
@@ -227,6 +257,47 @@ export function restoreGame(save) {
   );
   game.sleepMinutes = save.sleepMinutes ?? 0;
   requireSave(Number.isFinite(game.sleepMinutes) && game.sleepMinutes >= 0);
+  game.weatherSeed = save.weatherSeed ?? 0;
+  game.gridSince = save.gridSince ?? gameMinute(game);
+  requireSave(
+    Number.isInteger(game.weatherSeed) &&
+      game.weatherSeed >= 0 &&
+      game.weatherSeed <= 65535 &&
+      Number.isSafeInteger(game.gridSince) &&
+      game.gridSince >= startMinute &&
+      game.gridSince <= gameMinute(game),
+  );
+  const validAnnotation = (p) =>
+    worldPoint(p) &&
+    typeof p.author === 'string' &&
+    p.author.length <= 80 &&
+    Number.isSafeInteger(p.minute) &&
+    p.minute >= startMinute &&
+    p.minute <= gameMinute(game);
+  game.pins = rows(save.pins ?? [], 96);
+  requireSave(
+    game.pins.every(
+      (p) =>
+        validAnnotation(p) &&
+        typeof p.label === 'string' &&
+        p.label.length > 0 &&
+        p.label.length <= 48,
+    ),
+  );
+  game.caches = rows(save.caches ?? [], 48).map((p) => {
+    requireSave(validAnnotation(p));
+    return {
+      kind: 'cache',
+      name: 'Тайник',
+      x: p.x,
+      y: p.y,
+      author: p.author,
+      minute: p.minute,
+      items: {},
+    };
+  });
+  const containers = new Map([...loot, ...locate(game.caches)]);
+  requireSave(containers.size === loot.size + game.caches.length);
   if (save.deathCause != null) {
     requireSave(
       phase === 'lost' &&
@@ -282,11 +353,13 @@ export function restoreGame(save) {
   }
   game.equipment = {
     pack: save.equipment.pack,
+    under: save.equipment.under ?? 'shirt',
     coat: save.equipment.coat,
     flashlight: Boolean(save.equipment.flashlight),
     gloves: Boolean(save.equipment.gloves),
     weapon: save.equipment.weapon ?? null,
   };
+  requireSave(items[game.equipment.under]?.slot === 'under');
   const { weapon } = game.equipment;
   requireSave(
     weapon === null ||
@@ -297,20 +370,24 @@ export function restoreGame(save) {
   );
 
   game.pickups = new Set(
-    rows(save.pickups, 2500).map(([x, y, key, expires]) => {
+    rows(save.pickups, 2500).map(([x, y, key, expires, wetness]) => {
       requireSave(
         worldPoint({ x, y }) &&
           Object.hasOwn(items, key) &&
-          (expires === undefined || (shelfLife(key) > 0 && Number.isFinite(expires))),
+          (expires == null || (shelfLife(key) > 0 && Number.isFinite(expires))) &&
+          (wetness === undefined || (items[key]?.slot === 'coat' && validWetness(wetness))),
       );
       const p = pickup(key, x, y);
-      if (expires !== undefined) p.expires = expires;
+      if (expires != null) p.expires = expires;
+      if (wetness) p.wetness = wetness;
       return p;
     }),
   );
   game.alarms = rows(save.alarms, 500);
   game.sounds = rows(save.sounds, 12);
-  game.opened = new Set(rows(save.opened, loot.size).map((key) => restoreKey(loot, key)));
+  game.opened = new Set(
+    rows(save.opened, containers.size).map((key) => restoreKey(containers, key)),
+  );
   const restoreMap = (entries, index) =>
     new Map(rows(entries, index.size).map(([key, value]) => [restoreKey(index, key), value]));
   game.shopAlarms = restoreMap(save.shopAlarms ?? [], doorways);
@@ -322,6 +399,10 @@ export function restoreGame(save) {
       fridge.fridge &&
         plain(power) &&
         typeof power.powered === 'boolean' &&
+        (power.warmMinutes === undefined ||
+          (Number.isFinite(power.warmMinutes) &&
+            power.warmMinutes >= 0 &&
+            power.warmMinutes <= 60)) &&
         Number.isFinite(power.since) &&
         power.since >= startMinute &&
         power.since <= gameMinute(game) &&
@@ -330,7 +411,7 @@ export function restoreGame(save) {
         power.offset <= power.since - startMinute,
     );
   }
-  game.containerItems = restoreMap(save.containerItems, loot);
+  game.containerItems = restoreMap(save.containerItems, containers);
   for (const stock of game.containerItems.values())
     requireSave(
       plain(stock) &&
@@ -339,7 +420,11 @@ export function restoreGame(save) {
           ([k, n]) => Object.hasOwn(items, k) && Number.isSafeInteger(n) && n >= 0 && n <= 65536,
         ),
     );
-  game.containerDates = restoreMap(save.containerDates ?? [], loot);
+  checkWetCoats(game.player.wetCoats, game.inventory);
+  game.containerCoats = restoreMap(save.containerCoats ?? [], containers);
+  for (const [container, coats] of game.containerCoats)
+    checkWetCoats(coats, game.containerItems.get(container));
+  game.containerDates = restoreMap(save.containerDates ?? [], containers);
   for (const [container, dates] of game.containerDates) {
     requireSave(plain(dates) && !Array.isArray(dates));
     for (const [key, portions] of Object.entries(dates))
@@ -353,10 +438,20 @@ export function restoreGame(save) {
   game.windows = restoreMap(save.windows, panes);
   game.doors = restoreMap(save.doors, doorways);
   game.barricades = restoreMap(save.barricades, openings);
-  game.gatheredBranches = restoreMap(save.gatheredBranches ?? [], treeTargets);
+  // Старые деревья под новой станцией и просекой больше не существуют.
+  const restoreTrees = (entries) => {
+    const retained = rows(entries ?? [], treeTargets.size + 96).filter(([key]) => {
+      if (treeTargets.has(key) || save.weatherSeed !== undefined || typeof key !== 'string')
+        return true;
+      const [kind, x, y] = key.split(':');
+      return !(kind === 'tree' && +x >= 68 && +x < 116 && +y >= 44 && +y < 57);
+    });
+    return restoreMap(retained, treeTargets);
+  };
+  game.gatheredBranches = restoreTrees(save.gatheredBranches);
   for (const day of game.gatheredBranches.values())
     requireSave(Number.isSafeInteger(day) && day >= 0);
-  game.treeCuts = restoreMap(save.treeCuts ?? [], treeTargets);
+  game.treeCuts = restoreTrees(save.treeCuts);
   for (const cuts of game.treeCuts.values()) {
     requireSave(Number.isInteger(cuts) && cuts > 0 && cuts <= cutsToFell);
   }
@@ -396,9 +491,17 @@ export function restoreGame(save) {
     game.doorBraces.set(door, { prop, hits });
     bracing.add(prop);
   }
-  game.campfires = rows(save.campfires ?? [], maxCampfires).map((row) => {
-    requireSave(Array.isArray(row) && row.length === 4);
-    const [x, y, until, job] = row;
+  game.campfires = rows(save.campfires ?? [], maxCampfires + 1).map((row) => {
+    requireSave(Array.isArray(row) && (row.length === 4 || row.length === 5));
+    const [x, y, until, job, garment] = row;
+    requireSave(
+      garment == null ||
+        (items[garment.key]?.slot === 'coat' &&
+          garment.key !== 'noCoat' &&
+          Number.isFinite(garment.wetness) &&
+          garment.wetness >= 0 &&
+          garment.wetness <= 100),
+    );
     requireSave(
       worldPoint({ x, y }) &&
         Number.isFinite(until) &&
@@ -414,8 +517,14 @@ export function restoreGame(save) {
           job.readyAt > game.elapsed &&
           job.readyAt <= game.elapsed + cookSeconds),
     );
-    return { kind: 'campfire', name: 'Костёр', x, y, until, job };
+    return { kind: 'campfire', name: 'Костёр', x, y, until, job, ...(garment && { garment }) };
   });
+  const stoveIndex = game.campfires.findIndex((f) => f.x === game.stove.x && f.y === game.stove.y);
+  if (stoveIndex >= 0) {
+    const [restored] = game.campfires.splice(stoveIndex, 1);
+    Object.assign(game.stove, restored, { name: 'Печь лесничего' });
+  }
+  requireSave(game.campfires.length <= maxCampfires);
   if (save.wildlife !== undefined) {
     const wildlife = rows(save.wildlife, game.wildlife.length);
     requireSave(wildlife.length === game.wildlife.length);
@@ -483,5 +592,19 @@ export function restoreGame(save) {
   requireSave(log.length && log.every((entry) => plain(entry) && typeof entry.text === 'string'));
   const currentLog = legacy ? log.filter((entry) => !missionEvents.has(entry.text)) : log;
   if (currentLog.length) game.log = currentLog;
+  if (
+    save.weatherSeed === undefined &&
+    !game.vehicle &&
+    !game.sleep &&
+    !game.player.climb &&
+    game.player.x >= 68 &&
+    game.player.x < 116 &&
+    game.player.y >= 44 &&
+    game.player.y < 57 &&
+    game.blocked(game.player.x, game.player.y)
+  ) {
+    const nearby = indoorSpawn(game, game.player);
+    if (nearby) Object.assign(game.player, nearby);
+  }
   return game;
 }

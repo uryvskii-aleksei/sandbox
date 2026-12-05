@@ -1,20 +1,16 @@
 import { canApproach, distance } from './navigation.mjs';
+import { weatherAt, snowOnTile } from './weather.mjs';
 import { items } from './items.mjs';
 import { daylightAt } from './daylight.mjs';
-import { buildings, size, terrain, visible } from './world.mjs';
+import { interiorAt, size, terrain, visible } from './world.mjs';
 
 export const maxCampfires = 64;
 export const campFuelSeconds = 75;
 export const cookSeconds = 6;
-export const outdoor = ({ x, y }) =>
-  !buildings.some(
-    (house) => x >= house.x && x < house.x + house.w && y >= house.y && y < house.y + house.h,
-  );
+export const outdoor = (point) => !interiorAt(point);
 
-export function rainAt(minute) {
-  const cycle = (((minute - 1148) % 293) + 293) % 293;
-  return cycle < 65;
-}
+export const rainAt = (minute, seed = 0) => weatherAt(minute, seed).kind === 'rain';
+export const allFires = (game) => [...game.campfires, game.stove];
 
 export const fireLit = (fire, elapsed) => fire.until > elapsed;
 export const fuelItem = ({ boards, log, sticks }) =>
@@ -25,9 +21,12 @@ export function advanceExposure(game, delta, minute) {
   const { player, vehicle, equipment } = game;
   const surface = terrain(Math.floor(player.x), Math.floor(player.y));
   const sheltered = Boolean(vehicle) || ['clinic', 'shop', 'store', 'house'].includes(surface);
-  const wetOutside = !sheltered && rainAt(minute);
+  const weather = weatherAt(minute, game.weatherSeed);
+  const wetOutside =
+    !sheltered &&
+    (weather.kind === 'rain' || weather.kind === 'blizzard' || weather.kind === 'snow');
   const coat = items[equipment.coat];
-  const fire = game.campfires.some(
+  const fire = allFires(game).some(
     (f) =>
       fireLit(f, game.elapsed) &&
       distance(f, player) < 2.5 &&
@@ -39,16 +38,25 @@ export function advanceExposure(game, delta, minute) {
     100,
     Math.max(0, player.wetness + delta * (wetRate - (fire ? 3.2 : sheltered ? 0.7 : 0))),
   );
-  const cooling = night * 0.86 + player.wetness * 0.012;
-  const rate = fire ? 3 : sheltered ? 0.85 : 0.42 - cooling * (1 - coat.insulation);
+  const chill =
+    Math.max(0, 4 - weather.temperature) * 0.085 +
+    (weather.kind === 'blizzard' ? 0.6 : weather.kind === 'wind' ? 0.23 : 0);
+  const cooling = night * 0.86 + player.wetness * 0.012 + chill;
+  const insulation =
+    coat.insulation * (1 - player.wetness / 170) + items[equipment.under].insulation;
+  const rate = fire ? 3 : sheltered ? 0.85 : 0.42 - cooling * (1 - insulation);
   player.warmth = Math.min(100, Math.max(0, player.warmth + delta * rate));
 }
 export const cookedItems = {
   rawMeat: 'cookedMeat',
   untreatedWater: 'water',
   med: 'sterileBandage',
+  snowPot: 'meltPot',
+  meltPot: 'boiledPot',
 };
 export const cookLabels = {
+  snowPot: 'Растопить снег в котелке',
+  meltPot: 'Прокипятить талую воду',
   rawMeat: 'Пожарить мясо',
   untreatedWater: 'Вскипятить воду',
   med: 'Прокипятить бинт · бинт и чистая вода',
@@ -90,13 +98,31 @@ export function canLayBedroll(game, spot) {
 export function fireCommands(game, fire) {
   const lit = fireLit(fire, game.elapsed);
   const fuel = fuelItem(game.inventory);
+  const rack = fire.garment
+    ? [
+        {
+          id: 'coat-take',
+          label:
+            'Надеть с сушилки · ' +
+            items[fire.garment.key].label +
+            ' · намокание ' +
+            Math.ceil(fire.garment.wetness) +
+            '%',
+        },
+      ]
+    : game.equipment.coat !== 'noCoat' && lit
+      ? [{ id: 'coat-hang', label: 'Снять куртку и повесить сушиться' }]
+      : [];
   if (!lit)
     return [
       {
         id: 'fire-light',
-        label: 'Разжечь снова · топливо и зажигалка',
+        label: fire.stove
+          ? 'Растопить печь · топливо и зажигалка'
+          : 'Разжечь снова · топливо и зажигалка',
         disabled: !fuel || !game.inventory.lighter,
       },
+      ...rack,
     ];
   const commands = [
     {
@@ -105,6 +131,7 @@ export function fireCommands(game, fire) {
       disabled: !fuel || fire.until - game.elapsed > campFuelSeconds,
     },
   ];
+  commands.push(...rack);
   if (fire.job) {
     commands.push({ id: 'fire-wait', label: 'Готовится…', disabled: true });
   } else {
@@ -135,7 +162,13 @@ export function groundCommands(game, point, minute) {
       disabled: !bottle,
     });
   if (outdoor(point) && !game.blocked(point.x, point.y)) {
-    if (rainAt(minute))
+    if (snowOnTile(weatherAt(minute, game.weatherSeed).snowDepth, point.x, point.y))
+      commands.push({
+        id: 'collect-snow',
+        label: game.inventory.pot ? 'Набрать снег в котелок' : 'Набрать снег · нужен котелок',
+        disabled: !game.inventory.pot,
+      });
+    if (rainAt(minute, game.weatherSeed))
       commands.push({
         id: 'collect-rain',
         label: bottle ? 'Собрать дождевую воду' : 'Собрать дождь · нужна пустая бутылка',
@@ -148,6 +181,16 @@ export function groundCommands(game, point, minute) {
       disabled: !ready,
     });
   }
+  if (
+    !game.blocked(point.x, point.y) &&
+    game.caches.length < 48 &&
+    !game.caches.some((c) => distance(c, point) < 1)
+  )
+    commands.push({
+      id: 'cache-build',
+      label: 'Устроить тайник · 2 доски',
+      disabled: game.inventory.boards < 2,
+    });
   return commands;
 }
 

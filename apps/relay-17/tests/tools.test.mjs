@@ -82,7 +82,7 @@ test('надрубы сохраняются, дерево даёт одно бр
   interact(game, logs[0]);
   assert.equal(game.inventory.log, 1);
   // Пила должна освобождать место для результата перед списанием бревна.
-  game.inventory.food = 8;
+  game.inventory.food = 22;
   craftItem(game, 'log');
   assert.equal(game.inventory.log, 1);
   game.inventory.food = 1;

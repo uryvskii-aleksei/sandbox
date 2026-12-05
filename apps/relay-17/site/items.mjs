@@ -47,6 +47,41 @@ export const items = {
     color: '#bbab90',
     description: 'Из двух тряпок можно сделать один бинт.',
   },
+  radio: {
+    label: 'Радиоприёмник',
+    action: 'Послушать сводку',
+    description: 'Прогноз погоды и время отключения сети в ближайшем районе.',
+  },
+  sweater: {
+    label: 'Шерстяной свитер',
+    slot: 'under',
+    insulation: 0.35,
+    color: '#8b6d54',
+    description: 'Надевается под куртку и удерживает тепло.',
+  },
+  shirt: {
+    label: 'Рубашка',
+    slot: 'under',
+    insulation: 0,
+    color: '#8c8172',
+    description: 'Лёгкий нижний слой.',
+  },
+  noCoat: {
+    label: 'Без куртки',
+    slot: 'coat',
+    insulation: 0,
+    waterproof: 0,
+    protection: 0,
+    color: '#877462',
+  },
+  pot: { label: 'Походный котелок', description: 'Наберите снег через меню заснеженной земли.' },
+  snowPot: { label: 'Котелок со снегом', description: 'Поставьте у огня, чтобы растопить снег.' },
+  meltPot: { label: 'Котелок талой воды', description: 'Прокипятите у огня.' },
+  boiledPot: {
+    label: 'Котелок кипячёной воды',
+    action: 'Перелить в бутылку',
+    description: 'Нужна пустая бутылка.',
+  },
   lighter: {
     label: 'Зажигалка',
     color: '#ba7056',
@@ -233,9 +268,9 @@ export const items = {
     label: 'Антисептик',
     description: 'Обработайте открытую рану в карточке персонажа перед перевязкой.',
   },
-  satchel: { label: 'Полевой рюкзак', slot: 'pack', capacity: 14, color: '#3d5147' },
-  daypack: { label: 'Городской рюкзак', slot: 'pack', capacity: 9, color: '#644847' },
-  hikingpack: { label: 'Походный рюкзак', slot: 'pack', capacity: 23, color: '#566641' },
+  satchel: { label: 'Полевой рюкзак', slot: 'pack', capacity: 28, color: '#3d5147' },
+  daypack: { label: 'Городской рюкзак', slot: 'pack', capacity: 18, color: '#644847' },
+  hikingpack: { label: 'Походный рюкзак', slot: 'pack', capacity: 46, color: '#566641' },
   scoutcoat: {
     insulation: 0.21,
     waterproof: 0.18,
@@ -269,6 +304,7 @@ export const items = {
 
 const tearCoat = { label: 'Разорвать на тряпки ×3', result: 'rags', count: 3 };
 export const recipes = {
+  sweater: tearCoat,
   scoutcoat: tearCoat,
   workcoat: tearCoat,
   raincoat: tearCoat,
@@ -284,6 +320,15 @@ export const recipes = {
   log: { label: 'Распилить бревно', tool: 'saw', result: 'boards', count: 3 },
   boards: { label: 'Сделать стрелы', tool: 'saw', result: 'arrows', count: 2 },
 };
+
+export function storeWetCoat(stock, key, wetness) {
+  if (wetness > 0) (stock[key] ??= []).push(wetness);
+}
+export function takeWetCoat(stock, key) {
+  const wetness = stock[key]?.pop() ?? 0;
+  if (!stock[key]?.length) delete stock[key];
+  return wetness;
+}
 
 export function bagUsed(game) {
   return Object.values(game.inventory).reduce((total, count) => total + count, 0);

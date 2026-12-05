@@ -118,7 +118,7 @@ test('разбор мебели освобождает проход и оста�
   Object.assign(game.player, atBed);
   interact(game, bed, 'furniture-break');
   assert.equal(game.brokenFurniture.size, 0);
-  Object.assign(game.inventory, { crowbar: 1, food: 8 });
+  Object.assign(game.inventory, { crowbar: 1, food: 22 });
   assert.equal(game.blocked(bed.x, bed.y), true);
   interact(game, bed, 'furniture-break');
   assert.equal(game.blocked(bed.x, bed.y), false);

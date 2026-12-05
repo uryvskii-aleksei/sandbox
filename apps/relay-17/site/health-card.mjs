@@ -1,4 +1,5 @@
 import { applyTreatment, useItem } from './simulation.mjs';
+import { items } from './items.mjs';
 import { bodyParts, canTreat, woundLabels } from './wounds.mjs';
 
 export function createHealthCard(dialog, getGame, onChange) {
@@ -60,7 +61,13 @@ export function createHealthCard(dialog, getGame, onChange) {
     const { health, wounds, infection } = player;
     overview.textContent = [
       `Усталость ${Math.round(player.fatigue)}%`,
-      `Тепло ${Math.round(player.warmth)}% · Намокание ${Math.round(player.wetness)}%`,
+      `Тепло ${Math.round(player.warmth)}%`,
+      items[game.equipment.under].label +
+        ' · ' +
+        items[game.equipment.coat].label +
+        ' · намокание ' +
+        Math.round(player.wetness) +
+        '%',
       `Здоровье ${Math.round(health)} из 100`,
     ].join(' · ');
     const infectionText = dialog.querySelector('#health-infection');

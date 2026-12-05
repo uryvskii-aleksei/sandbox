@@ -16,6 +16,8 @@ import {
   placeFurniture,
   quickCommand,
   quickInteract,
+  markMap,
+  fridgeStatus,
   report,
   startMinute,
   swing,
@@ -46,7 +48,8 @@ import { doorCommands, isOpening } from './openings.mjs';
 import { createHealthCard } from './health-card.mjs';
 import { districts, landmarks, isFurniture, size } from './world.mjs';
 import { windowCommands } from './windows.mjs';
-import { fireCommands, groundCommands, rainAt } from './camp.mjs';
+import { weatherAt, clockText } from './weather.mjs';
+import { fireCommands, groundCommands } from './camp.mjs';
 
 const byId = (id) => document.getElementById(id);
 const scene = byId('scene');
@@ -198,18 +201,21 @@ function syncLog() {
 
 function syncHud() {
   const { phase, player, inventory } = game;
+  game.actorName = accounts?.account?.login;
   const minute = gameMinute(game);
   setText(byId('day'), `День ${String(Math.floor(minute / 1440) + 1).padStart(2, '0')}`);
   byId('clock').dateTime = timeText(minute);
   setText(byId('clock'), timeText(minute));
   const { period } = daylightAt(minute);
+  const weather = weatherAt(minute, game.weatherSeed);
   setText(
     byId('day-period'),
     [
       period,
       game.sleep && (game.cooperative && !game.fastSleep ? 'Сон' : 'Ускоренный сон'),
       player.foodPoisoned && 'Отравление',
-      rainAt(minute) && 'Дождь',
+      weather.season,
+      weather.label + ' ' + weather.temperature + ' °C',
       player.warmth < 25 && 'Холод',
       player.fatigue >= 65 && 'Усталость',
     ]
@@ -504,7 +510,11 @@ function showMapMenu(origin, clientX, clientY, position, target) {
     ]);
   } else {
     setMenuCommands(
-      !overAtlas && !target ? groundCommands(game, position, gameMinute(game)) : commands,
+      overAtlas && onMap
+        ? [{ id: 'mark-location', label: 'Оставить метку здесь' }]
+        : !overAtlas && !target
+          ? groundCommands(game, position, gameMinute(game))
+          : commands,
     );
   }
   hit.hidden = overAtlas || Boolean(game.vehicle || game.sleep || placing);
@@ -573,7 +583,7 @@ function renderBag() {
       Object.keys(stock)
         .filter((k) => shelfLife(k))
         .map(conditionFor),
-    openContainer?.fridge && game.fridgePower.get(openContainer)?.powered,
+    openContainer?.fridge && fridgeStatus(game, openContainer),
     openContainer?.x,
     openContainer?.y,
     stock,
@@ -592,11 +602,7 @@ function renderBag() {
     const location = [landmark.label];
     if (distanceTo(district) < distanceTo(landmark)) location[0] = district.label;
     else if (openContainer.specialty) location.push(district.label);
-    const cooling = openContainer.fridge
-      ? game.fridgePower.get(openContainer)?.powered === false
-        ? ' · питание отключено'
-        : ' · охлаждает'
-      : '';
+    const cooling = openContainer.fridge ? ' · ' + fridgeStatus(game, openContainer) : '';
     setText(byId('container-name'), openContainer.name + cooling);
     setText(
       byId('container-location'),
@@ -641,7 +647,7 @@ function renderBag() {
   setText(
     byId('bag-equipment'),
     `${items[pack].label} · ${bagUsed(game)} / ${bagCapacity(game)} мест
-Надето · ${items[coat].label}
+Надето · ${items[game.equipment.under].label} · ${items[coat].label}
 В руках · ${weapon ? items[weapon].label : 'Ничего'}${ammo ? ' · ' + items[ammo].label + ' ×' + game.inventory[ammo] : ''}`,
   );
   const nodes = [];
@@ -835,13 +841,71 @@ function installBagControls() {
 function installMapControls(view) {
   const scopeButtons = [...atlas.querySelectorAll('[data-map-scope]')];
   let nearbyOnly = false;
+  let pinPoint;
+  let previousNotes;
+  const pinInput = byId('pin-label');
+  function selectPoint(point) {
+    pinPoint = { x: Math.floor(point.x) + 0.5, y: Math.floor(point.y) + 0.5 };
+    setText(byId('pin-location'), '· ' + Math.floor(point.x) + ', ' + Math.floor(point.y));
+  }
+  function drawNotes() {
+    view.atlas.render(game, nearbyOnly);
+    const canMark = game.phase === 'playing' && (!coop?.active || coop.ready);
+    byId('pin-form').querySelector('button').disabled = !canMark;
+    const notes = [...game.pins, ...game.caches];
+    const signature = JSON.stringify([canMark, notes]);
+    if (previousNotes === signature) return;
+    previousNotes = signature;
+    byId('atlas-notes').replaceChildren(
+      ...notes.map((note) => {
+        const li = document.createElement('li');
+        li.textContent =
+          (note.label ?? note.name) +
+          ' · ' +
+          Math.floor(note.x) +
+          ', ' +
+          Math.floor(note.y) +
+          ' · ' +
+          note.author +
+          ' · день ' +
+          (Math.floor(note.minute / 1440) + 1) +
+          ', ' +
+          clockText(note.minute);
+        if (note.kind !== 'cache') {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.disabled = !canMark;
+          remove.className = 'secondary';
+          remove.textContent = 'Стереть';
+          remove.setAttribute('aria-label', 'Стереть метку ' + note.label);
+          remove.onclick = () => {
+            markMap(game, note, '');
+            accounts.changed();
+            drawNotes();
+          };
+          li.append(remove);
+        }
+        return li;
+      }),
+    );
+  }
+  atlas.addEventListener('world-updated', drawNotes);
+  byId('pin-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!pinInput.value.trim() || (coop?.active && !coop.ready)) return;
+    markMap(game, pinPoint, pinInput.value, accounts.account?.login);
+    pinInput.value = '';
+    accounts.changed();
+    drawNotes();
+  });
 
   function openAtlas() {
     if (dialog.open || atlas.open || bag.open) return;
     closeMapMenu();
     clearInput();
     atlas.showModal();
-    view.atlas.render(game, nearbyOnly);
+    selectPoint(game.player);
+    drawNotes();
     byId('close-atlas').focus();
   }
 
@@ -925,6 +989,12 @@ function installMapControls(view) {
     const action = event.target.closest('[data-map-action]')?.dataset.mapAction;
     if (!action || !mapSelection) return;
     const { target, position, key } = mapSelection;
+    if (action === 'mark-location') {
+      closeMapMenu();
+      selectPoint(position);
+      pinInput.focus();
+      return;
+    }
     if (key && action === 'item-bind') {
       const rect = mapMenu.getBoundingClientRect();
       const choices = game.player.hotbar.map((bound, i) => ({
@@ -951,7 +1021,16 @@ function installMapControls(view) {
       if (game.sendCommand) game.sendCommand({ name: 'cancel' });
       game.movingFurniture = null;
       syncHud();
-    } else if (['collect-river', 'collect-rain', 'fire-build', 'bedroll-lay'].includes(action)) {
+    } else if (
+      [
+        'collect-river',
+        'collect-rain',
+        'collect-snow',
+        'cache-build',
+        'fire-build',
+        'bedroll-lay',
+      ].includes(action)
+    ) {
       const spot = { ...position, kind: action === 'collect-river' ? 'river' : 'ground' };
       pressAction((state) => travel(state, spot, { action, target: spot }));
     } else if (action === 'hit') pressAction(swing);
@@ -1072,7 +1151,14 @@ function setup(view) {
       game = next;
       painted = false;
       syncHud();
-      if (bag.open) renderBag();
+      if (bag.open) {
+        if (openContainer?.kind === 'cache')
+          openContainer = game.caches.find(
+            (c) => c.x === openContainer.x && c.y === openContainer.y,
+          );
+        renderBag();
+      }
+      if (atlas.open) atlas.dispatchEvent(new Event('world-updated'));
       if (healthCard.open) showHealth.render();
       if (lost) {
         if (bag.open) bag.close();

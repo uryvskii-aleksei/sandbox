@@ -1,6 +1,7 @@
 import {
   blocked as terrainBlocks,
   buildings,
+  weatherVisibility,
   cutsToFell,
   directions,
   districts,
@@ -18,6 +19,8 @@ import {
   openingsNear,
   zombieSpawns,
 } from './world.mjs';
+import { snowOnTile, weatherAt, radioBulletin, gridAt, gridSchedule } from './weather.mjs';
+import { stoveSpot } from './region.mjs';
 import { indoorSpawn } from './spawn.mjs';
 import { canApproach, distance, routeTo } from './navigation.mjs';
 import {
@@ -42,6 +45,8 @@ import {
 import { advanceHordes, followHorde, makeHordes } from './hordes.mjs';
 
 import {
+  storeWetCoat,
+  takeWetCoat,
   bagCapacity,
   bagUsed,
   craftBlock,
@@ -62,6 +67,7 @@ import {
 import {
   fuelDuration,
   advanceExposure,
+  allFires,
   canBuildFire,
   canLayBedroll,
   makeBedroll,
@@ -131,6 +137,7 @@ export function createGame({ random = Math.random } = {}) {
       warmth: 85,
       fatigue: 0,
       foodDates: {},
+      wetCoats: {},
       hotbar: [...defaultHotbar],
       freshSince: startMinute,
       foodPoisoned: false,
@@ -156,6 +163,7 @@ export function createGame({ random = Math.random } = {}) {
       gloves: false,
       pack: 'satchel',
       coat: 'scoutcoat',
+      under: 'shirt',
       weapon: 'bat',
     },
     pickups: new Set(looseItems),
@@ -164,6 +172,7 @@ export function createGame({ random = Math.random } = {}) {
     opened: new Set(),
     containerItems: new Map(),
     containerDates: new Map(),
+    containerCoats: new Map(),
     fridgePower: new Map(),
     searchTarget: null,
     searchSerial: 0,
@@ -178,6 +187,18 @@ export function createGame({ random = Math.random } = {}) {
     doorBraces: new Map(),
     movingFurniture: null,
     campfires: [],
+    stove: {
+      ...stoveSpot,
+      kind: 'campfire',
+      name: 'Печь лесничего',
+      stove: true,
+      until: 0,
+      job: null,
+    },
+    weatherSeed: 0,
+    gridSince: startMinute,
+    pins: [],
+    caches: [],
     bedrolls: [],
     wildlife: makeWildlife(),
     hordes: makeHordes(random),
@@ -214,6 +235,7 @@ export function createGame({ random = Math.random } = {}) {
 
 export function newShift(options) {
   const game = createGame(options);
+  game.weatherSeed = Math.floor(game.random() * 65536);
   const room = buildings[Math.floor(game.random() * buildings.length)];
   const position = indoorSpawn(game, { x: room.x + room.w / 2, y: room.y + room.h / 2 });
   if (!position) throw new Error('Не найдено свободное помещение для новой смены.');
@@ -310,11 +332,50 @@ function layBedroll(game, spot) {
 function interactGround(game, target, action) {
   if (action === 'bedroll-lay') return layBedroll(game, target);
   const { player, inventory } = game;
+  if (action === 'collect-snow') {
+    if (
+      inventory.pot &&
+      snowOnTile(weatherAt(gameMinute(game), game.weatherSeed).snowDepth, target.x, target.y) &&
+      outdoor(target) &&
+      !game.blocked(target.x, target.y) &&
+      canApproach(player, target, game.blocked)
+    ) {
+      inventory.pot--;
+      inventory.snowPot++;
+      report(game, 'Котелок наполнен снегом. Растопите его у огня.');
+    }
+    return;
+  }
+  if (action === 'cache-build') {
+    if (
+      game.caches.length < 48 &&
+      inventory.boards >= 2 &&
+      !game.blocked(target.x, target.y) &&
+      canApproach(player, target, game.blocked) &&
+      !game.caches.some((c) => distance(target, c) < 1)
+    ) {
+      inventory.boards -= 2;
+      const cache = {
+        kind: 'cache',
+        name: 'Тайник',
+        x: target.x,
+        y: target.y,
+        items: {},
+        author: (game.actorName || 'Выживший').slice(0, 80),
+        minute: gameMinute(game),
+      };
+      game.caches.push(cache);
+      game.searchTarget = cache;
+      game.searchSerial++;
+      report(game, 'Тайник отмечен на карте.', 'good');
+    }
+    return;
+  }
   if (action === 'collect-river' || action === 'collect-rain') {
     const available =
       action === 'collect-river'
         ? waterStands(target, game.blocked).some((stand) => distance(player, stand) <= 0.65)
-        : rainAt(gameMinute(game)) &&
+        : rainAt(gameMinute(game), game.weatherSeed) &&
           outdoor(player) &&
           outdoor(target) &&
           canApproach(player, target, game.blocked);
@@ -360,6 +421,14 @@ function finishFireJob(game, fire, cooked) {
       : expires;
   leavePickup(game, result, fire, expiry);
   fire.job = null;
+  if (key === 'snowPot' || key === 'meltPot') {
+    if (distance(game.player, fire) < 8)
+      report(
+        game,
+        (cooked ? 'Готово · ' : 'Огонь погас · ') + items[result].label + '. Заберите котелок.',
+      );
+    return;
+  }
   if (key === 'med') {
     if (distance(game.player, fire) < 8)
       report(
@@ -380,6 +449,15 @@ function finishFireJob(game, fire, cooked) {
 
 function interactFire(game, fire, action) {
   if (!fireCommands(game, fire).some(({ id, disabled }) => id === action && !disabled)) return;
+  if (action === 'coat-hang' || action === 'coat-take') {
+    const previous = game.equipment.coat;
+    const hanging = fire.garment;
+    fire.garment = previous === 'noCoat' ? null : { key: previous, wetness: game.player.wetness };
+    game.equipment.coat = hanging?.key ?? 'noCoat';
+    game.player.wetness = hanging?.wetness ?? 0;
+    report(game, hanging ? 'Куртка с сушилки надета.' : 'Куртка висит у огня.');
+    return;
+  }
   if (action === 'bedroll-by-fire') {
     const near = [game.player];
     for (let i = 0; i < 8; i++)
@@ -397,7 +475,14 @@ function interactFire(game, fire, action) {
     const fuel = fuelItem(game.inventory);
     game.inventory[fuel]--;
     fire.until = Math.max(fire.until, game.elapsed) + fuelDuration(fuel);
-    report(game, action === 'fire-light' ? 'Костёр разгорелся.' : 'Дрова подложены.');
+    report(
+      game,
+      action === 'fire-light'
+        ? fire.stove
+          ? 'Печь растоплена.'
+          : 'Костёр разгорелся.'
+        : 'Дрова подложены.',
+    );
   } else if (action === 'fire-out') {
     fire.until = game.elapsed;
     if (fire.job) finishFireJob(game, fire, false);
@@ -456,7 +541,11 @@ function shoot(game, animal) {
     return;
   }
   const canHit = (target) =>
-    distance(player, target) <= weapon.range && visible(player, target, 0, game.blocked);
+    distance(player, target) <=
+      Math.min(
+        weapon.range,
+        weatherVisibility(player, target, weatherAt(gameMinute(game), game.weatherSeed).sight),
+      ) && visible(player, target, 0, game.blocked);
   const target = animal
     ? game.wildlife.includes(animal) && !animal.returnAt && canHit(animal)
       ? animal
@@ -534,6 +623,37 @@ export function gameMinute(game) {
   return startMinute + Math.floor(game.elapsed * worldMinutesPerSecond + game.sleepMinutes);
 }
 
+export function markMap(game, point, label, author = game.actorName) {
+  if (
+    game.phase !== 'playing' ||
+    !Number.isFinite(point?.x) ||
+    !Number.isFinite(point?.y) ||
+    point.x < 0 ||
+    point.y < 0 ||
+    point.x >= size.width ||
+    point.y >= size.height ||
+    typeof label !== 'string'
+  )
+    return;
+  const title = label.trim().slice(0, 48);
+  if (game.sendCommand) return game.sendCommand({ name: 'mark', point, key: title });
+  const near = game.pins.findIndex((p) => distance(p, point) <= 1.5);
+  if (!title) {
+    if (near >= 0) game.pins.splice(near, 1);
+    return;
+  }
+  const pin = {
+    x: point.x,
+    y: point.y,
+    label: title,
+    author: (author || 'Выживший').slice(0, 80),
+    minute: gameMinute(game),
+  };
+  if (near >= 0) game.pins[near] = pin;
+  else if (game.pins.length < 96) game.pins.push(pin);
+  else report(game, 'Карта заполнена. Сотрите одну из старых меток.');
+}
+
 export function report(game, text, kind = 'normal') {
   if (game.log.at(-1)?.text === text) return;
   game.log.push({ time: gameMinute(game), text, kind });
@@ -545,7 +665,7 @@ export function nearby(game) {
   if (game.vehicle) return game.vehicle;
   if (game.sleep) return game.sleep.bed;
   if (player.climb) return undefined;
-  const reachable = [...supplies, ...game.pickups].filter((target) =>
+  const reachable = [...supplies, ...game.caches, ...game.pickups].filter((target) =>
     canApproach(player, target, blocked),
   );
   reachable.push(
@@ -558,7 +678,7 @@ export function nearby(game) {
   );
   reachable.push(
     ...game.bedrolls.filter((b) => canApproach(player, b, blocked)),
-    ...game.campfires.filter((fire) => canApproach(player, fire, blocked)),
+    ...allFires(game).filter((fire) => canApproach(player, fire, blocked)),
     ...roomFurniture(game, player).filter(
       (prop) =>
         prop.kind === 'bed' &&
@@ -763,7 +883,7 @@ export function interact(game, target = nearby(game), action) {
     return;
   }
   if (target.kind === 'campfire') {
-    if (game.campfires.includes(target)) interactFire(game, target, action);
+    if (allFires(game).includes(target)) interactFire(game, target, action);
     return;
   }
   if (!target.items && target.kind !== 'pickup') return;
@@ -775,20 +895,26 @@ export function interact(game, target = nearby(game), action) {
     if (!game.pickups.delete(target)) return;
     if (shelfLife(target.key))
       storePortion(game, target.key, target.expires ?? startMinute + shelfLife(target.key));
+    storeWetCoat(game.player.wetCoats, target.key, target.wetness);
     game.inventory[target.key]++;
     report(game, `Подобран предмет. ${target.name}.`, 'good');
     return;
   }
-  if (supplies.includes(target)) {
+  if (supplies.includes(target) || game.caches.includes(target)) {
     if (target.fridge && (action === 'fridge-on' || action === 'fridge-off')) {
       const powered = action === 'fridge-on';
       const prior = game.fridgePower.get(target);
       if (powered === (prior?.powered ?? true)) return;
       const since = gameMinute(game);
+      const grid = fridgeGrid(game, target);
+      const circuit = gridAt(grid, since);
+      if (powered && circuit.down)
+        return report(game, 'В районе нет электричества. Время включения передают по радио.');
       game.fridgePower.set(target, {
+        warmMinutes: !powered && circuit.down ? Math.min(60, since - circuit.since) : 0,
         powered,
         since,
-        offset: coldStorageOffset(prior, since, startMinute),
+        offset: coldStorageOffset(prior, since, startMinute, grid),
       });
       report(
         game,
@@ -820,9 +946,27 @@ function storedPortions(game, target, key) {
   ).sort((a, b) => a - b);
 }
 
+function fridgeGrid(game, target) {
+  return gridSchedule(target, game.weatherSeed, game.gridSince);
+}
+
+export function fridgeStatus(game, target) {
+  const grid = fridgeGrid(game, target);
+  return gridAt(grid, gameMinute(game)).down
+    ? 'отключение в районе'
+    : game.fridgePower.get(target)?.powered === false
+      ? 'питание отключено'
+      : 'охлаждает';
+}
+
 function storageOffset(game, target) {
   return target.fridge
-    ? coldStorageOffset(game.fridgePower.get(target), gameMinute(game), startMinute)
+    ? coldStorageOffset(
+        game.fridgePower.get(target),
+        gameMinute(game),
+        startMinute,
+        fridgeGrid(game, target),
+      )
     : 0;
 }
 
@@ -870,6 +1014,13 @@ export function transferItem(game, target, key, direction) {
     else delete dates[key];
     if (Object.keys(dates).length) game.containerDates.set(target, dates);
     else game.containerDates.delete(target);
+  }
+  if (items[key].slot === 'coat') {
+    const stockCoats = game.containerCoats.get(target) ?? {};
+    const bagCoats = game.player.wetCoats;
+    storeWetCoat(take ? bagCoats : stockCoats, key, takeWetCoat(take ? stockCoats : bagCoats, key));
+    if (Object.keys(stockCoats).length) game.containerCoats.set(target, stockCoats);
+    else game.containerCoats.delete(target);
   }
   game.inventory[key] += take ? 1 : -1;
   if (!game.inventory[key]) {
@@ -1413,6 +1564,16 @@ export function useItem(game, key) {
   if (game.sendCommand) return game.sendCommand({ name: 'use', key });
   if (game.phase !== 'playing' || !game.inventory[key] || game.player.climb || game.sleep) return;
   const { player, equipment, inventory } = game;
+  if (key === 'radio')
+    return report(game, radioBulletin(gameMinute(game), game.weatherSeed, player, game.gridSince));
+  if (key === 'boiledPot') {
+    if (!inventory.bottle) return report(game, 'Для кипячёной воды нужна пустая бутылка.');
+    inventory.boiledPot--;
+    inventory.bottle--;
+    inventory.water++;
+    inventory.pot++;
+    return report(game, 'Вода перелита. Пустой котелок в рюкзаке.', 'good');
+  }
   if (key === 'bedroll') return layBedroll(game, player);
   if (key === 'charcoal') {
     if (!player.foodPoisoned) {
@@ -1432,12 +1593,18 @@ export function useItem(game, key) {
     return;
   }
   if (slot) {
+    if (slot === 'coat') {
+      const next = takeWetCoat(player.wetCoats, key);
+      if (equipment.coat !== 'noCoat')
+        storeWetCoat(player.wetCoats, equipment.coat, player.wetness);
+      player.wetness = next;
+    }
     if (capacity && bagUsed(game) > capacity) {
       report(game, 'Освободите место, чтобы сменить рюкзак.');
       return;
     }
     inventory[key]--;
-    inventory[equipment[slot]]++;
+    if (equipment[slot] !== 'noCoat') inventory[equipment[slot]]++;
     equipment[slot] = key;
     report(game, `Экипировано. ${label}.`, 'good');
     return;
@@ -1513,6 +1680,7 @@ export function craftItem(game, key) {
     return;
   }
   const { extra, result, count, required = 1, tool } = recipes[key];
+  if (items[key].slot === 'coat') takeWetCoat(game.player.wetCoats, key);
   game.inventory[key] -= required;
   if (extra) game.inventory[extra]--;
   game.inventory[result] += count;
@@ -1567,6 +1735,8 @@ export function dropItem(game, key) {
   if (!inventory[key] && items[key].gear) equipment[key] = false;
   if (!inventory[key] && equipment.weapon === key) equipment.weapon = null;
   const dropped = leavePickup(game, key, game.player, expires);
+  const wetness = takeWetCoat(game.player.wetCoats, key);
+  if (wetness) dropped.wetness = wetness;
   report(game, `Предмет на земле. ${dropped.name}.`);
 }
 
@@ -1826,7 +1996,10 @@ function updateZombie(game, zombie, delta, footsteps) {
   if (zombie.recoil) return;
   const car = game.vehicle;
   const inReach = car ? carDistance(car, zombie) < 0.54 : reach < 0.67;
-  const sightRange = game.crouching ? 3.2 : 5;
+  const sightRange = Math.min(
+    game.crouching ? 3.2 : 5,
+    weatherVisibility(zombie, player, game.weatherSight ?? 24),
+  );
   const seesPlayer =
     (inReach || reach <= sightRange) &&
     visible(zombie, player, 0, (x, y, radius) => game.sightBlocked(x, y, radius, car));
@@ -1931,7 +2104,12 @@ export function tick(game, delta, input, actorOnly = false) {
   const pace = running ? 4.25 * runPace : (crouching ? 1.5 : 2.65) * walkPace;
   if (!actorOnly) {
     game.elapsed += delta;
-    for (const fire of game.campfires) {
+    game.weatherSight = weatherAt(gameMinute(game), game.weatherSeed).sight;
+    for (const fire of allFires(game)) {
+      if (fire.garment) {
+        const burning = Math.max(0, Math.min(delta, fire.until - game.elapsed + delta));
+        fire.garment.wetness = Math.max(0, fire.garment.wetness - burning * 4);
+      }
       if (!fire.job) continue;
       if (fire.job.readyAt <= Math.min(game.elapsed, fire.until)) finishFireJob(game, fire, true);
       else if (!fireLit(fire, game.elapsed)) finishFireJob(game, fire, false);

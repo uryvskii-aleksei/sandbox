@@ -3,13 +3,32 @@ import { items } from './items.mjs';
 export const shelfLife = (key) => (items[key]?.shelfDays ?? 0) * 1440;
 
 // Смещение срока годности равно времени порчи, сэкономленному холодильником.
-export function coldStorageOffset(state, minute, start) {
+// Потерянное охлаждение интегрируется по полным отключениям и одному неполному.
+function gridLoss(minute, grid) {
+  if (!grid || minute <= grid.first) return 0;
+  const elapsed = minute - grid.first;
+  const lost = (t) => t - Math.min(t, 60) * (1 - Math.min(t, 60) / 120);
+  return (
+    0.75 *
+    (Math.floor(elapsed / grid.period) * lost(grid.duration) +
+      lost(Math.min(elapsed % grid.period, grid.duration)))
+  );
+}
+
+export function coldStorageOffset(state, minute, start, grid) {
   const duration = minute - (state?.since ?? start);
   const cooling = 0.75;
-  if (state?.powered !== false) return (state?.offset ?? 0) + duration * cooling;
+  if (state?.powered !== false)
+    return (
+      (state?.offset ?? 0) +
+      duration * cooling -
+      (gridLoss(minute, grid) - gridLoss(state?.since ?? start, grid))
+    );
   const warmup = 60;
   const t = Math.min(duration, warmup);
-  return state.offset + cooling * t * (1 - t / (2 * warmup));
+  const prior = state.warmMinutes ?? 0;
+  const remaining = Math.min(t, warmup - prior);
+  return state.offset + cooling * remaining * (1 - (prior + remaining / 2) / warmup);
 }
 
 export function freshness(key, expires, minute) {

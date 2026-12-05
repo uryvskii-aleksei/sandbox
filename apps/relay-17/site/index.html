@@ -431,6 +431,12 @@
             aria-describedby="atlas-legend"
           ></canvas>
         </div>
+        <form id="pin-form" class="atlas-annotations">
+          <label for="pin-label">Общая метка <span id="pin-location"></span></label>
+          <input id="pin-label" maxlength="48" placeholder="Например, ночлег на двоих" required />
+          <button type="submit" class="secondary">Отметить</button>
+        </form>
+        <ul id="atlas-notes" aria-label="Метки и тайники"></ul>
         <div class="atlas-legend" id="atlas-legend">
           <span><i aria-hidden="true"></i> Вы</span>
           <span class="atlas-mouse-hint">ПКМ по карте — проложить маршрут</span>

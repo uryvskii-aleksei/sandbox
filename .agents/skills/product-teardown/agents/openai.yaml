@@ -1,7 +1,7 @@
 interface:
-  display_name: "Product Teardown"
-  short_description: "external product patterns; ADOPT/ADAPT/AVOID"
-  default_prompt: "Use $product-teardown for evidence-backed product, UX, architecture, and implementation pattern analysis."
+  display_name: "Разбор и воссоздание продуктов"
+  short_description: "Разбор сценариев и проверяемая спецификация аналога"
+  default_prompt: "Используй $product-teardown, чтобы разобрать поведение продукта и предложить, как воспроизвести нужные сценарии в нашем аналоге."
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"
 policy:

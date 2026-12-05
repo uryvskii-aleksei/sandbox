@@ -1,6 +1,6 @@
 ---
 name: product-teardown
-description: Analyze external products, websites, apps, APIs, documentation, and source repositories to extract evidence-backed, transferable, implementable product and engineering patterns. Do not use for ongoing competitor monitoring/delta analysis, broad competitor dossiers, external-facing comparison pages, or a roadmap of the user's own repo. Use for teardown, product/architecture reverse-engineering, benchmarking, clean-room reconstruction maps, evidence-linked feature parity, multi-product synthesis, and source-to-target adaptation; including Polish requests such as "przeanalizuj produkt/repo", "wyciagnij wzorce", and "co warto wdrozyc".
+description: Reverse-engineer observable product behavior and specify how to recreate or adapt it in another product. Use for product teardown, clean-room reconstruction, feature parity or a reference workflow in any domain, including games, enterprise tools, APIs, devices and offline processes. Prefer a market research skill for competitor positioning alone.
 ---
 
 # Product Teardown v2
@@ -31,6 +31,8 @@ Depth — choose the smallest mode that can answer the request: `SNAPSHOT` (narr
 Do not expand scope merely because more material is available. Stop when additional inspection is unlikely to change a top-pattern verdict, a material uncertainty, a blocker, or the implementation path.
 
 ## Workflow
+
+For a request to recreate behavior, use the [paired scenario guide](references/behavior-comparison.md) to turn the highest-value flow into a repeatable comparison and an acceptance case. This works with a UI, a file, a physical action, or a service event.
 
 1. **Decision contract** — source target(s), destination context, decision question, shape and mode, whether claims must hold "as of now", requested output. If the destination is unavailable, use `SOURCE_ONLY`, mark target fit unknown, and cap action at `CANDIDATE` or `REJECT`.
 2. **Source identity and version** — record what was actually inspected before interpreting it. Never silently combine evidence from incompatible releases, plans, platforms, cohorts, or branches. Routing by authority is in `references/evidence-model.md` §10. Never send private source chunks into public search.

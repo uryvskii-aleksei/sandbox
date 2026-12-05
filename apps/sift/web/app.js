@@ -39,7 +39,9 @@ async function api(path, options) {
   const r = await fetch('./api/' + path, options);
   if (!r.ok) {
     const body = await r.json().catch(() => ({}));
-    throw new Error(body.error || `Ошибка сервера (${r.status})`);
+    const error = new Error(body.error || `Ошибка сервера (${r.status})`);
+    error.status = r.status;
+    throw error;
   }
   return r.json();
 }
@@ -308,7 +310,7 @@ async function route() {
       $('report').hidden = false;
       showReport();
     } else {
-      const data = await api('reports');
+      const data = accountEmail ? await api('reports') : [];
       if (token !== epoch) return;
       reports = data;
       $('products-count').textContent = new Set(data.map((x) => x.product)).size;
@@ -318,7 +320,13 @@ async function route() {
     }
     $('msg').textContent = '';
   } catch (e) {
-    if (token === epoch) $('msg').textContent = e.message;
+    if (token === epoch) {
+      $('msg').textContent = e.message;
+      if (e.status === 401) {
+        setAccount(null);
+        openAccount('login');
+      }
+    }
   }
 }
 for (const t of ['components', 'risks', 'policy', 'snippets'])
@@ -330,7 +338,10 @@ $('query').oninput = contents;
 $('eco').onchange = contents;
 $('history-query').oninput = history;
 for (const b of document.querySelectorAll('[data-scan]'))
-  b.onclick = () => $('scan-dialog').showModal();
+  b.onclick = () => {
+    if (accountEmail) $('scan-dialog').showModal();
+    else openAccount('login', true);
+  };
 for (const b of document.querySelectorAll('.close')) b.onclick = () => b.closest('dialog').close();
 $('folder-btn').onclick = () => $('folder').click();
 $('files-btn').onclick = () => $('files').click();
@@ -445,7 +456,7 @@ const pageNames = {
   components: 'Компоненты',
   risks: 'Уязвимости',
   licenses: 'Лицензии',
-  snippets: 'Фрагменты C/C++',
+  snippets: 'Фрагменты',
   sources: 'Источники данных',
 };
 const decisions = { pending: 'На проверке', accepted: 'Подтверждено', rejected: 'Отклонено' };
@@ -626,8 +637,16 @@ function workspaceRender(page) {
   if (!rows.length)
     out.append(
       empty(
-        q ? 'Совпадений нет' : 'Раздел пока пуст',
-        q ? 'Измените поисковый запрос.' : 'Данные появятся после подходящего сканирования.',
+        q
+          ? 'Совпадений нет'
+          : accountEmail
+            ? 'Раздел пока пуст'
+            : 'Сканирования доступны после входа',
+        q
+          ? 'Измените поисковый запрос.'
+          : accountEmail
+            ? 'Данные появятся после подходящего сканирования.'
+            : 'Войдите или создайте аккаунт, чтобы начать проверку.',
       ),
     );
   else {
@@ -673,10 +692,12 @@ async function workspace(page, token) {
   $('workspace-list').replaceChildren();
   let data = null,
     sources = null;
-  if (page !== 'sources') data = await api('portfolio');
+  if (page !== 'sources')
+    data = accountEmail ? await api('portfolio') : { reports: [], more: false };
   if (page === 'sources' || page === 'snippets')
     sources = await Promise.all([api('sources'), api('corpus')]);
   if (token !== epoch) return;
+  $('msg').textContent = '';
   overviewData = data;
   workspaceSource = sources;
   workspaceRender(page);
@@ -687,5 +708,91 @@ document.querySelector('.skip').onclick = (e) => {
   e.preventDefault();
   $('main').focus();
 };
-window.addEventListener('hashchange', route);
-route();
+let accountEmail = null,
+  accountMode = 'login',
+  scanAfterLogin = false;
+function setAccount(email) {
+  accountEmail = email;
+  $('account-button').textContent = email ? 'Аккаунт' : 'Войти';
+}
+function openAccount(mode, scanNext = false) {
+  accountMode = mode;
+  scanAfterLogin = scanNext;
+  const signed = Boolean(accountEmail);
+  const register = mode === 'register';
+  $('account-title').textContent = signed
+    ? 'Ваш аккаунт'
+    : register
+      ? 'Создать аккаунт'
+      : 'Вход в Sift';
+  $('account-hint').textContent = signed
+    ? accountEmail
+    : register
+      ? 'Введите свою почту и придумайте пароль.'
+      : 'Войдите, чтобы открыть свои сканирования.';
+  $('account-form').hidden = signed;
+  $('account-logout').hidden = !signed;
+  $('account-submit').textContent = register ? 'Зарегистрироваться' : 'Войти';
+  $('account-switch').textContent = register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт';
+  $('account-form').elements.password.autocomplete = register ? 'new-password' : 'current-password';
+  $('account-form').elements.password.value = '';
+  $('account-message').textContent = '';
+  if (!$('account-dialog').open) $('account-dialog').showModal();
+  if (!signed) $('account-form').elements.email.focus();
+}
+function accountRequest(action, data) {
+  return api('auth/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+$('account-button').onclick = () => openAccount('login');
+$('account-switch').onclick = () =>
+  openAccount(accountMode === 'register' ? 'login' : 'register', scanAfterLogin);
+$('account-dialog').addEventListener('close', () => {
+  $('account-form').elements.password.value = '';
+});
+$('account-form').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  $('account-submit').disabled = true;
+  try {
+    const user = await accountRequest(accountMode, {
+      email: form.elements.email.value,
+      password: form.elements.password.value,
+    });
+    setAccount(user.email);
+    form.reset();
+    $('account-dialog').close();
+    await route();
+    if (scanAfterLogin) $('scan-dialog').showModal();
+  } catch (err) {
+    $('account-message').textContent = err.message;
+  } finally {
+    $('account-submit').disabled = false;
+  }
+};
+$('account-logout').onclick = async () => {
+  try {
+    await accountRequest('logout', {});
+    setAccount(null);
+    $('account-dialog').close();
+    // Новый документ освобождает загруженный отчёт и выбранные файлы.
+    location.replace(location.pathname + location.search + '#overview');
+    location.reload();
+  } catch (err) {
+    $('account-message').textContent = err.message;
+  }
+};
+async function start() {
+  try {
+    const me = await api('auth/me');
+    setAccount(me.email);
+    window.addEventListener('hashchange', route);
+    await route();
+  } catch (err) {
+    $('msg').textContent = err.message;
+  }
+}
+start();

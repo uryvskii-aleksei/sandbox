@@ -22,10 +22,11 @@
           ><a href="#components" data-page="components">Компоненты</a
           ><a href="#risks" data-page="risks">Уязвимости</a
           ><a href="#licenses" data-page="licenses">Лицензии</a
-          ><a href="#snippets" data-page="snippets">Фрагменты C/C++</a
+          ><a href="#snippets" data-page="snippets">Фрагменты</a
           ><a href="#sources" data-page="sources">Источники</a
           ><a href="#history" data-page="history">Журнал</a>
         </nav>
+        <button class="account-button" id="account-button" type="button">Войти</button>
       </div>
     </header>
     <main id="main" class="wrap" tabindex="-1">
@@ -123,7 +124,7 @@
         <div id="report-heading"></div>
         <div class="tabs" aria-label="Разделы отчёта">
           <button id="show-components" aria-pressed="true">Компоненты</button
-          ><button id="show-snippets" aria-pressed="false">Фрагменты C/C++</button
+          ><button id="show-snippets" aria-pressed="false">Фрагменты</button
           ><button id="show-policy" aria-pressed="false">Лицензии</button
           ><button id="show-risks" aria-pressed="false">Уязвимости</button>
         </div>
@@ -149,6 +150,34 @@
       <p id="msg" class="message" role="status"></p>
     </main>
 
+    <dialog id="account-dialog" aria-labelledby="account-title">
+      <div class="dialog-heading">
+        <h2 id="account-title">Вход в Sift</h2>
+        <button type="button" class="close" aria-label="Закрыть">×</button>
+      </div>
+      <p id="account-hint" class="minor">
+        Войдите, чтобы сохранить сканирование и открыть отчёты на любом устройстве.
+      </p>
+      <form id="account-form">
+        <label
+          >Электронная почта<input
+            name="email"
+            type="text"
+            inputmode="email"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+        /></label>
+        <label
+          >Пароль<input name="password" type="password" autocomplete="current-password" required
+        /></label>
+        <button class="solid" id="account-submit" type="submit">Войти</button>
+        <button class="text-link" id="account-switch" type="button">Создать аккаунт</button>
+      </form>
+      <button class="secondary" id="account-logout" type="button" hidden>Выйти из аккаунта</button>
+      <p class="message" role="status" id="account-message"></p>
+    </dialog>
     <dialog id="scan-dialog" aria-labelledby="scan-title">
       <form id="scan-form">
         <div class="dialog-heading">

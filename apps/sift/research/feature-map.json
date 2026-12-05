@@ -866,9 +866,9 @@
       "id": "BD082",
       "name": "Корпоративный вход",
       "priority": "could",
-      "status": "missing",
+      "status": "partial",
       "source_evidence_ids": ["E10"],
-      "target_evidence_ids": []
+      "target_evidence_ids": ["D7"]
     },
     {
       "id": "BD083",

@@ -1,10 +1,8 @@
-"""HTTP-интерфейс. Публичный экземпляр разделяет журналы по закрытым cookie."""
+"""HTTP-интерфейс. Отчёты доступны владельцу через закрытую сессию."""
 
-import hashlib
 import json
 import os
 import re
-import secrets
 import sqlite3
 import time
 from contextlib import closing
@@ -14,6 +12,7 @@ from socketserver import ThreadingMixIn
 from urllib.parse import urlsplit
 from wsgiref.simple_server import WSGIServer, make_server
 
+from accounts import AuthError, authenticate, cookie_value, session
 from catalog import connect, enrich
 from snippets import catalog, with_reviews
 from policy import apply
@@ -34,11 +33,8 @@ def application_for(path, local=False):
         method = env["REQUEST_METHOD"]
         cookie = SimpleCookie()
         cookie.load(env.get("HTTP_COOKIE", ""))
-        token = cookie["sift_space"].value if "sift_space" in cookie else ""
-        fresh = not re.fullmatch(r"[a-f0-9]{64}", token)
-        if fresh:
-            token = secrets.token_hex(32)
-        owner = "local" if local else hashlib.sha256(token.encode()).hexdigest()
+        token = cookie["sift_session"].value if "sift_session" in cookie else ""
+        legacy = cookie["sift_space"].value if "sift_space" in cookie else ""
         headers = [
             ("Cache-Control", "no-store"),
             ("X-Content-Type-Options", "nosniff"),
@@ -48,13 +44,6 @@ def application_for(path, local=False):
                 "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ),
         ]
-        if fresh and not local:
-            headers.append(
-                (
-                    "Set-Cookie",
-                    f"sift_space={token}; Path=/sift/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict",
-                )
-            )
 
         def respond(code, value, mime="application/json"):
             body = value if isinstance(value, bytes) else compact(value).encode()
@@ -72,6 +61,58 @@ def application_for(path, local=False):
             host = env.get("HTTP_HOST", "")
             if local and host.split(":")[0] not in ("127.0.0.1", "localhost"):
                 return respond(403, {"error": "Требуется локальный адрес."})
+            if route.startswith("/api/auth/"):
+                action = route.removeprefix("/api/auth/")
+                if method == "GET" and action == "me":
+                    user = session(path, token)
+                    return respond(200, {"email": user["email"] if user else None})
+                if method != "POST" or action not in ("register", "login", "logout"):
+                    return respond(404, {"error": "Страница не найдена."})
+                origin = env.get("HTTP_ORIGIN")
+                if (origin and urlsplit(origin).netloc != host) or env.get(
+                    "CONTENT_TYPE", ""
+                ).split(";")[0] != "application/json":
+                    return respond(403, {"error": "Запрос должен исходить из Sift."})
+                length = int(env.get("CONTENT_LENGTH") or 0)
+                if not 0 < length <= 65536:
+                    return respond(413, {"error": "Превышен размер запроса."})
+                data = json.loads(env["wsgi.input"].read(length))
+                if not isinstance(data, dict):
+                    raise ValueError("Ожидался объект JSON.")
+                email, new_token = authenticate(
+                    path, action, data, token, legacy, env.get("REMOTE_ADDR", ""), local
+                )
+                headers.append(
+                    (
+                        "Set-Cookie",
+                        (
+                            cookie_value(new_token, local)
+                            if new_token
+                            else cookie_value("", local, 0)
+                        ),
+                    )
+                )
+                if legacy:
+                    headers.append(
+                        (
+                            "Set-Cookie",
+                            cookie_value("", local, 0).replace(
+                                "sift_session=", "sift_space=", 1
+                            ),
+                        )
+                    )
+                return respond(201 if action == "register" else 200, {"email": email})
+            if (
+                route == "/api/portfolio"
+                or route == "/api/reports"
+                or route.startswith("/api/reports/")
+            ):
+                user = session(path, token)
+                if not user:
+                    return respond(
+                        401, {"error": "Войдите, чтобы открыть свои сканирования."}
+                    )
+                owner = user["id"]
             if method == "POST" and route in ("/api/update/osv", "/api/update/bdu"):
                 if env.get("CONTENT_TYPE", "").split(";")[0] != "application/json":
                     return respond(415, {"error": "Требуется JSON-запрос."})
@@ -254,6 +295,8 @@ def application_for(path, local=False):
                 # Крупные списки перепроверяет планировщик частями.
                 return respond(201, make_report(data, path, owner, defer=not local))
             return respond(404, {"error": "Страница или отчёт не найдены."})
+        except AuthError as exc:
+            return respond(exc.status, {"error": str(exc)})
         except (ValueError, RecursionError) as exc:
             return respond(400, {"error": str(exc)[:600]})
         except (sqlite3.Error, OSError):

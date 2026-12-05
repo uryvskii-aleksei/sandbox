@@ -1,6 +1,8 @@
-"""Точка входа Apache mod_wsgi на виртуальном хостинге."""
+#!/usr/bin/python3
+"""Точка входа Apache CGI на виртуальном хостинге."""
 
 import sys
+from wsgiref.handlers import CGIHandler
 from pathlib import Path
 
 private = Path(__file__).resolve().parents[2] / "sift-app"
@@ -10,4 +12,4 @@ from service import application_for
 
 db = private / "data" / "sift.sqlite3"
 init_db(db)
-application = application_for(db)
+CGIHandler().run(application_for(db))

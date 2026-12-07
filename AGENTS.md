@@ -47,6 +47,7 @@ The format-touched hook uses the installed formatter owning the edited file. It 
 ## Documentation and language
 
 - Russian: replies, human documentation, useful code comments/JSDoc, commit subjects, issue and PR prose. English: agent instructions, roles, skills and their references. Identifiers and logs follow the owning toolchain.
+- Describe the completed change in commit subjects, including squash commits. Prefer a short passive participle that agrees with the subject, as in `Упрощен product-teardown и подключен к исследованиям`.
 - Keep a concise README at the root and each application/package root, explaining purpose, setup, commands and publication where relevant. Number human documentation headings hierarchically: H2 `1.`, H3 `1.1.`. Do not duplicate contracts across READMEs.
 - Lasting architecture decisions belong in `docs/designs/` or the owning app's documentation. A PR plan belongs in its `## План` section. A local task's plan and continuation state belong in chat. Do not create empty commits, issues, PRs or progress files solely to record a plan.
 - Markdown filenames use lowercase kebab-case except conventional names such as `README.md`, `AGENTS.md`, `CLAUDE.md`, `SKILL.md` and `CHANGELOG.md`. Follow the owning app's code naming conventions. Use full stops rather than semicolons in prose.

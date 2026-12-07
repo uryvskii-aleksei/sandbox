@@ -87,6 +87,10 @@ function resolve(game, ref) {
     case 'bedroll':
       candidates = game.bedrolls;
       break;
+    case 'corpse':
+      return game.zombies.find(
+        (z) => z.kind === 'corpse' && z.index === ref.index && z.x === ref.x && z.y === ref.y,
+      );
     case 'cache':
       candidates = game.caches;
       break;

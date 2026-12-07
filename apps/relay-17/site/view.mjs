@@ -1903,11 +1903,15 @@ export function createView(canvas, mapCanvas, atlasCanvas) {
       ...game.caches,
       ...game.bedrolls,
       ...game.wildlife.filter((rabbit) => !rabbit.returnAt),
+      ...game.zombies.filter((zombie) => zombie.kind === 'corpse'),
       ...treesNear(position),
     ]
       .filter((item) => {
         if (game.brokenFurniture.has(item)) return false;
         const [x, y] = point(item.x, item.y);
+        if (item.kind === 'corpse') {
+          return Math.abs(px - x) <= 17 && py >= y - 9 && py <= y + 8;
+        }
         if (item.kind === 'pickup') {
           return Math.abs(px - x) <= 12 && py >= y - 10 && py <= y + 7;
         }

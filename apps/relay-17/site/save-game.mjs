@@ -3,6 +3,7 @@ import {
   deathCauses,
   gameMinute,
   maxSleepMinutes,
+  prepareCorpse,
   startMinute,
 } from './simulation.mjs';
 import { indoorSpawn } from './spawn.mjs';
@@ -192,11 +193,13 @@ export function captureGame(game) {
     alarms: game.alarms,
     shopAlarms: [...game.shopAlarms].map(([door, until]) => [keyFor(door), until]),
     sounds: game.sounds,
-    opened: [...game.opened].map(keyFor),
+    opened: [...game.opened].filter((target) => target.kind !== 'corpse').map(keyFor),
     fridgePower: [...game.fridgePower].map(([fridge, power]) => [keyFor(fridge), power]),
     containerCoats: [...game.containerCoats].map(([item, coats]) => [keyFor(item), coats]),
     containerDates: [...game.containerDates].map(([item, dates]) => [keyFor(item), dates]),
-    containerItems: [...game.containerItems].map(([item, left]) => [keyFor(item), left]),
+    containerItems: [...game.containerItems]
+      .filter(([item]) => item.kind !== 'corpse')
+      .map(([item, left]) => [keyFor(item), left]),
     windows: [...game.windows].map(([item, pane]) => [keyFor(item), pane]),
     curtains: [...game.curtains].map(keyFor),
     doors: [...game.doors].map(([item, door]) => [keyFor(item), door]),
@@ -225,6 +228,9 @@ export function captureGame(game) {
       pack(zombie, zombiesFields),
       zombie.horde?.index ?? null,
       packClimb(zombie.climb),
+      ...(zombie.kind === 'corpse'
+        ? [game.opened.has(zombie) ? {} : (game.containerItems.get(zombie) ?? null)]
+        : []),
     ]),
   };
 }
@@ -579,13 +585,25 @@ export function restoreGame(save) {
     );
     hordes.set(group.index, group);
   }
-  game.zombies = rows(save.zombies, 2500).map(([values, group, climb]) => {
+  game.zombies = rows(save.zombies, 2500).map(([values, group, climb, stock]) => {
     const zombie = unpack(values, zombiesFields);
     requireSave(
       worldPoint(zombie) && Number.isFinite(zombie.health) && Number.isSafeInteger(zombie.index),
     );
     if (group !== null) zombie.horde = restoreKey(hordes, group);
-    if (climb) zombie.climb = unpackClimb(climb);
+    if (!zombie.health) {
+      prepareCorpse(zombie);
+      if (stock != null) {
+        requireSave(
+          plain(stock) &&
+            Object.entries(stock).every(
+              ([key, count]) => Object.hasOwn(zombie.items, key) && count === zombie.items[key],
+            ),
+        );
+        if (Object.keys(stock).length) game.containerItems.set(zombie, stock);
+        else game.opened.add(zombie);
+      }
+    } else if (climb) zombie.climb = unpackClimb(climb);
     return zombie;
   });
   const log = rows(save.log, 5);

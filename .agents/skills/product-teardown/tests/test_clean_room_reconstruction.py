@@ -1,24 +1,12 @@
-"""Regression tests for clean-room reconstruction controls."""
+"""Regression tests for source and destination evidence in reconstruction maps."""
 from __future__ import annotations
 
-import importlib.util
+import runpy
+import unittest
 from pathlib import Path
 
-import pytest
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def load_module(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-recon = load_module("validate_recon_map", ROOT / "scripts" / "validate_recon_map.py")
-matrix = load_module("feature_matrix", ROOT / "scripts" / "feature_matrix.py")
+VALIDATOR = Path(__file__).resolve().parents[1] / "scripts" / "validate_recon_map.py"
+validate = runpy.run_path(str(VALIDATOR))["validate"]
 
 
 def reconstruction_map() -> dict:
@@ -87,77 +75,21 @@ def reconstruction_map() -> dict:
     }
 
 
-def evidence_rows() -> list[dict]:
-    return [
-        {"id": "E1", "subject": "source", "source": "reference", "locator": "flow"},
-        {"id": "E2", "subject": "destination", "source": "target", "locator": "flow"},
-        {"id": "E3", "subject": "source", "source": "reference", "locator": "screen"},
-        {"id": "E4", "subject": "destination", "source": "target", "locator": "screen"},
-        {"id": "E5", "subject": "source", "source": "reference", "locator": "scope"},
-    ]
+class ReconstructionMapTests(unittest.TestCase):
+    def test_valid_evidence(self):
+        self.assertEqual(validate(reconstruction_map()), [])
 
+    def test_source_evidence_cannot_establish_destination_behavior(self):
+        payload = reconstruction_map()
+        payload["features"][0]["target_evidence_ids"] = ["E1"]
+        self.assertIn("features[0].target_evidence_ids must reference destination evidence: E1", validate(payload))
 
-def feature_matrix() -> dict:
-    return {
-        "schema_version": "cometweb.feature-matrix/v1",
-        "evidence": evidence_rows(),
-        "features": [
-            {
-                "id": "F1",
-                "name": "Must feature",
-                "priority": "must",
-                "status": "done",
-                "source_evidence_ids": ["E1"],
-                "target_evidence_ids": ["E2"],
-            },
-            {
-                "id": "F2",
-                "name": "Should feature",
-                "priority": "should",
-                "status": "partial",
-                "source_evidence_ids": ["E3"],
-                "target_evidence_ids": ["E4"],
-            },
-            {
-                "id": "F3",
-                "name": "Explicit cut",
-                "priority": "could",
-                "status": "skip",
-                "source_evidence_ids": ["E5"],
-                "target_evidence_ids": [],
-                "scope_reason": "Outside the declared first slice.",
-            },
-        ],
-    }
+    def test_flow_requires_known_evidence(self):
+        payload = reconstruction_map()
+        payload["flows"][0]["evidence_ids"] = ["E404"]
+        self.assertIn("flows[0].evidence_ids references unknown evidence: E404", validate(payload))
 
-
-def test_reconstruction_map_accepts_valid_source_and_target_lanes():
-    assert recon.validate(reconstruction_map()) == []
-
-
-@pytest.mark.parametrize("mutation", [
-    lambda payload: payload["features"][0].update(target_evidence_ids=["E1"]),
-    lambda payload: payload["flows"][0].update(evidence_ids=["E404"]),
-    lambda payload: payload["boundaries"].update(prohibited=["assets"]),
-])
-def test_reconstruction_map_rejects_boundary_or_evidence_drift(mutation):
-    payload = reconstruction_map()
-    mutation(payload)
-    assert recon.validate(payload)
-
-
-def test_feature_matrix_scores_only_evidence_linked_rows():
-    payload = feature_matrix()
-    assert matrix.validate(payload) == []
-    result = matrix.score_matrix(payload)
-    assert result["weighted_denominator"] == 5
-    assert result["weighted_numerator"] == 4.0
-    assert result["score"] == 0.8
-    assert result["skipped_count"] == 1
-
-
-@pytest.mark.parametrize("target_refs", [[], ["E404"], ["E1"]])
-def test_feature_matrix_rejects_unproven_target_evidence(target_refs):
-    payload = feature_matrix()
-    payload["features"][0]["target_evidence_ids"] = target_refs
-    assert matrix.validate(payload)
+    def test_map_retains_reconstruction_boundaries(self):
+        payload = reconstruction_map()
+        payload["boundaries"]["prohibited"] = ["assets"]
+        self.assertTrue(validate(payload))

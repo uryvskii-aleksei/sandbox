@@ -18,5 +18,3 @@ For reconstruction or a claim of parity, use [paired scenarios](references/behav
 When adaptation is requested, check how the destination handles the same scenario and what need a change would address. If its existing behavior meets that need, say so. For a demonstrated gap, describe the smallest change in the destination's own terms. Reuse source code, text or assets only when their provenance and permissions support it.
 
 Return the findings in the requested research deliverable. For a proposed adaptation, include a repeatable acceptance case with the starting state, input or action and expected result. If fit is uncertain, give the smallest check that would settle it.
-
-When updating an existing `cometweb.reconstruction-map/v1` file, check its evidence links with [validate_recon_map.py](scripts/validate_recon_map.py). From the repository root, run `python3 .agents/skills/product-teardown/scripts/validate_recon_map.py <map.json>`.

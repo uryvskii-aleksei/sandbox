@@ -288,7 +288,7 @@ function syncHud() {
     setText(contextLabel, `Подобрать · ${target.name}`);
     context.setAttribute('aria-label', `Подобрать. ${target.name}.`);
   } else if (target) {
-    setText(contextLabel, target.name);
+    setText(contextLabel, target.kind === 'corpse' ? 'Обыскать тело' : target.name);
     context.setAttribute('aria-label', `Обыскать. ${target.name}`);
   }
   setText(
@@ -561,7 +561,9 @@ function transfer(key, direction) {
     moved
       ? `${items[key].label} · ${direction === 'take' ? 'в рюкзак' : 'в контейнер'}`
       : direction === 'take' && bagUsed(game) >= bagCapacity(game)
-        ? 'Рюкзак заполнен. Переложите вещь в контейнер, чтобы освободить место.'
+        ? openContainer.kind === 'corpse'
+          ? 'Рюкзак заполнен. Освободите место через меню предмета.'
+          : 'Рюкзак заполнен. Переложите вещь в контейнер, чтобы освободить место.'
         : 'Предмет уже перемещён или контейнер слишком далеко.',
   );
   if (moved) {
@@ -572,6 +574,7 @@ function transfer(key, direction) {
 }
 function renderBag() {
   const stock = openContainer ? containerContents(game, openContainer) : null;
+  const corpse = openContainer?.kind === 'corpse';
   const conditionFor = (key) => foodLabel(key, containerPortions(game, openContainer, key)[0]);
   const snapshot = JSON.stringify([
     game.inventory,
@@ -586,6 +589,7 @@ function renderBag() {
         .filter((k) => shelfLife(k))
         .map(conditionFor),
     openContainer?.fridge && fridgeStatus(game, openContainer),
+    openContainer?.kind,
     openContainer?.x,
     openContainer?.y,
     stock,
@@ -639,7 +643,7 @@ function renderBag() {
     if (!nodes.length) {
       const empty = document.createElement('li');
       empty.className = 'bag-empty';
-      empty.textContent = 'Контейнер пуст';
+      empty.textContent = corpse ? 'На теле ничего не осталось' : 'Контейнер пуст';
       nodes.push(empty);
     }
     byId('container-items').replaceChildren(...nodes);
@@ -677,7 +681,7 @@ function renderBag() {
       .join(' · ');
     button.append(icon, label, detail);
     row.append(button);
-    if (openContainer) {
+    if (openContainer && !corpse) {
       button.draggable = true;
       row.className = 'transfer-row';
       const store = document.createElement('button');
@@ -1159,6 +1163,7 @@ function setup(view) {
           openContainer = game.caches.find(
             (c) => c.x === openContainer.x && c.y === openContainer.y,
           );
+        if (openContainer?.kind === 'corpse') openContainer = game.searchTarget;
         renderBag();
       }
       if (atlas.open) atlas.dispatchEvent(new Event('world-updated'));

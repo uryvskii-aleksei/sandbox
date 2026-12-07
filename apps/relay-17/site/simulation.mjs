@@ -267,12 +267,14 @@ function replenish(game) {
   const horde = game.hordes.reduce((a, b) =>
     distance(a.anchor, point) < distance(b.anchor, point) ? a : b,
   );
-  const candidates = [...dead.filter((z) => !unseen(z)), ...dead.filter(unseen)];
+  const candidates = dead.filter(unseen);
   for (let index = 0; index < 5 && candidates.length; index++) {
     const x = point.x + (index % 2) * 0.48;
     const y = point.y + Math.floor(index / 2) * 0.48;
     if (game.blocked(x, y)) continue;
     const zombie = candidates.pop();
+    game.opened.delete(zombie);
+    game.containerItems.delete(zombie);
     const slot = game.zombies.indexOf(zombie);
     game.zombies[slot] = {
       ...makeZombie(x, y, zombie.index),
@@ -297,6 +299,21 @@ function makeZombie(x, y, index) {
     cooldown: 0,
     recoil: 0,
   };
+}
+
+const pocketLoot = ['rags', 'bottle', 'med', 'nails', 'lighter', 'charcoal'];
+const clothingLoot = ['gloves', 'scoutcoat', 'sweater'];
+export function prepareCorpse(zombie) {
+  const { x, y, index } = zombie;
+  const common = pocketLoot[Math.floor(noise(x, y, index) * pocketLoot.length)];
+  const clothing = clothingLoot[Math.floor(noise(y, x, index + 71) * clothingLoot.length)];
+  Object.assign(zombie, {
+    kind: 'corpse',
+    name: 'Тело заражённого',
+    items: { [common]: 1, ...(noise(x, y, index + 37) < 0.15 && { [clothing]: 1 }) },
+    moving: false,
+    climb: null,
+  });
 }
 
 const limit = (value) => Math.max(0, Math.min(100, value));
@@ -594,7 +611,10 @@ function shoot(game, animal) {
     );
     target.recoil = 0.38;
     target.alerted = true;
-    if (!target.health) report(game, 'Заражённый повержен.', 'good');
+    if (!target.health) {
+      prepareCorpse(target);
+      report(game, 'Заражённый повержен.', 'good');
+    }
   }
 }
 
@@ -665,7 +685,8 @@ export function nearby(game) {
   if (game.vehicle) return game.vehicle;
   if (game.sleep) return game.sleep.bed;
   if (player.climb) return undefined;
-  const reachable = [...supplies, ...game.caches, ...game.pickups].filter((target) =>
+  const corpses = game.zombies.filter((zombie) => zombie.kind === 'corpse');
+  const reachable = [...supplies, ...game.caches, ...game.pickups, ...corpses].filter((target) =>
     canApproach(player, target, blocked),
   );
   reachable.push(
@@ -900,7 +921,11 @@ export function interact(game, target = nearby(game), action) {
     report(game, `Подобран предмет. ${target.name}.`, 'good');
     return;
   }
-  if (supplies.includes(target) || game.caches.includes(target)) {
+  if (
+    supplies.includes(target) ||
+    game.caches.includes(target) ||
+    (target.kind === 'corpse' && game.zombies.includes(target))
+  ) {
     if (target.fridge && (action === 'fridge-on' || action === 'fridge-off')) {
       const powered = action === 'fridge-on';
       const prior = game.fridgePower.get(target);
@@ -983,6 +1008,7 @@ export function transferItem(game, target, key, direction) {
     target !== game.searchTarget ||
     !Object.hasOwn(items, key) ||
     !['take', 'store'].includes(direction) ||
+    (target.kind === 'corpse' && (direction !== 'take' || !game.zombies.includes(target))) ||
     game.phase !== 'playing' ||
     game.vehicle ||
     game.sleep ||
@@ -1826,7 +1852,10 @@ export function swing(game, look = game.player.heading) {
         ((zombie.y - player.y) / reach) * 0.5 * hitPower,
         game.blocked,
       );
-    if (!zombie.health) report(game, 'Заражённый повержен.', 'good');
+    if (!zombie.health) {
+      prepareCorpse(zombie);
+      report(game, 'Заражённый повержен.', 'good');
+    }
   }
 }
 
@@ -2145,8 +2174,7 @@ export function tick(game, delta, input, actorOnly = false) {
     if (struck) {
       for (const zombie of struck) {
         zombie.health = 0;
-        zombie.moving = false;
-        zombie.climb = null;
+        prepareCorpse(zombie);
       }
       soundAt(game, car, 8.5, 1.8, 'impact');
       report(game, 'Машина сбила заражённых.', 'good');

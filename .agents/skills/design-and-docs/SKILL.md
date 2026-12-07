@@ -7,7 +7,7 @@ description: Research requirements, compare technical options, write repository 
 
 Read the requested outcome, owning code, latest issue/PR when relevant and settled decisions. Preserve human edits. Ask only about consequential ambiguity, such as a missing deployment domain or an incompatible public contract. Continue independent work.
 
-- For research and technical decisions, use [research](references/research.md).
+- For research and technical decisions, use [research](references/research.md). When the question depends on how a reference product behaves, use [product-teardown](../product-teardown/SKILL.md) for that part of the investigation.
 - For human documentation and contracts, use [writing](references/writing.md).
 - For interrupted or resumed work, use [handoff](references/handoff.md).
 

@@ -339,6 +339,16 @@ a:focus-visible {
   content: '';
 }
 
+.project-dune {
+  --project-surface: #f6edda;
+  --project-text: #4b311d;
+  --project-description: #594631;
+  --project-border: #dec7a3;
+}
+.dune-link {
+  background: #654022;
+  color: white;
+}
 .project-relay {
   --project-surface: #eef1e8;
   --project-text: #25382d;

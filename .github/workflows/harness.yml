@@ -30,9 +30,12 @@ jobs:
       - run: python3 -m unittest discover -s apps/sift/tests
       - run: node --check apps/sift/web/app.js
       - run: python3 apps/sift/deploy/build.py
+      - run: npm test --workspace=@sandbox/dune
+      - run: npm run build --workspace=@sandbox/dune
       - run: npm run build:sites
       - run: npm run build:memo
       - run: npm run test:wave:api
+      - run: npm run test:php --workspace=@sandbox/dune
       - run: npm run test:php --workspace=@sandbox/relay-17
 
   php:

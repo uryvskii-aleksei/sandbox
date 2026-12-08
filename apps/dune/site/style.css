@@ -140,6 +140,7 @@ button:hover:enabled {
   text-transform: uppercase;
 }
 .eyebrow {
+  text-transform: none;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -789,6 +790,7 @@ dialog .actions button {
 }
 .modes {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 18px;
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, cp, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, cp, rm, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -10,12 +10,14 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { assignSides, houseOrder } from '../site/data.js';
 import { mapSizes } from '../site/map.js';
-import { createGame, createSkirmish } from '../site/game.js';
+import { createGame, createSkirmish, configureMatch, restore } from '../site/game.js';
 test('Реальный PHP API: регистрация, две партии, повтор записи, вход с другого устройства и выход', async (t) => {
-  let base = process.env.DUNE_TEST_URL;
+  let base = process.env.DUNE_TEST_URL,
+    mailDir = process.env.DUNE_TEST_MAIL_DIR;
   if (!base) {
     const dir = await mkdtemp(join(tmpdir(), 'dune-api-'));
     const pub = join(dir, 'site');
+    mailDir = join(dir, 'data', 'mail');
     await mkdir(join(pub, 'api'), { recursive: true });
     await mkdir(join(dir, 'data'));
     await cp(new URL('../server/', import.meta.url), join(pub, 'api'), { recursive: true });
@@ -182,10 +184,83 @@ test('Реальный PHP API: регистрация, две партии, п�
           command: { type: 'rally', id: 1, point: { x, y: 71 } },
         });
       assert.equal((await rally(94)).status, 200);
-      assert.equal((await rally(96)).status, 400);
+      assert.equal((await rally(144)).status, 400);
       assert.equal((await api('roomEnd', { owner: id, writer }, reg.cookie)).status, 200);
     },
   );
+  await t.test('Письмо, принятие, общий старт и принадлежность приказа участнику', async (t) => {
+    if (!mailDir) return t.skip('Укажите каталог локального почтового ящика DUNE_TEST_MAIL_DIR');
+    const to = 'guest-' + randomUUID() + '@example.test';
+    const seats = [
+      ['ecaz', 'ecaz', 'host', 1],
+      ['ecaz', 'ecaz-2', 'human', 1],
+      ['vernius', 'vernius', 'ai', 2],
+    ].map(([house, side, type, team]) => ({
+      house,
+      side,
+      type,
+      team,
+      difficulty: 'hard',
+      email: type === 'human' ? to : '',
+    }));
+    const config = { width: 144, landscape: 'belt', seed: 739, seats },
+      owner = { owner: id };
+    const created = await api('lobbyCreate', { ...owner, config }, reg.cookie);
+    assert.equal(created.status, 200);
+    const args = { ...owner, code: created.data.code };
+    const world = configureMatch(
+      createSkirmish('ecaz', ['ecaz-2', 'vernius'], 739, mapSizes[5], 'belt'),
+      seats,
+    );
+    const start = { ...args, mode: 'skirmish', raw: JSON.stringify(world) };
+    assert.equal((await api('lobbyStart', start, reg.cookie)).status, 409);
+    assert.equal((await api('lobbySend', { ...args, seat: 1 }, reg.cookie)).status, 200);
+    assert.equal((await api('lobbySend', { ...args, seat: 1 }, reg.cookie)).status, 429);
+    const mails = await Promise.all(
+      (await readdir(mailDir)).map(async (f) =>
+        JSON.parse(await readFile(join(mailDir, f), 'utf8')),
+      ),
+    );
+    const ticket = new URLSearchParams(
+      new URL(mails.find((m) => m.to === to).url).hash.slice(1),
+    ).get('seat');
+    const opened = (await api('lobbyState', { ticket })).data;
+    assert.equal(opened.config.seats[1].status, 2);
+    assert.equal(opened.config.seats[1].email, undefined);
+    assert.equal((await api('lobbyAccept', { ticket })).data.config.seats[1].status, 3);
+    assert.equal((await api('lobbyState', { ticket })).data.config.seats[1].status, 3);
+    const started = await api('lobbyStart', start, reg.cookie);
+    assert.equal(started.status, 200);
+    assert.ok(started.data.starts > started.data.now);
+    assert.equal((await api('lobbyStart', start, reg.cookie)).data.starts, started.data.starts);
+    const view = restore((await api('roomPoll', { invite: ticket })).data.raw, { live: true });
+    assert.equal(view.house, 'ecaz-2');
+    assert.ok(view.objects.some((e) => e.kind === 'yard' && e.house === 'ecaz'));
+    assert.ok(!view.objects.some((e) => e.house === 'vernius'));
+    assert.ok(!view.pilots);
+    const host = (await api('roomOpen', start, reg.cookie)).data;
+    const cmd = { type: 'rally', id: 1, point: { x: 142, y: 104 } };
+    assert.equal(
+      (await api('roomOrder', { invite: ticket, nonce: randomUUID(), command: cmd })).status,
+      409,
+    );
+    await wait(Math.max(0, started.data.starts - Date.now() + 80));
+    assert.equal(
+      (await api('roomOrder', { invite: ticket, nonce: randomUUID(), command: cmd })).status,
+      200,
+    );
+    const packet = (
+      await api(
+        'roomSync',
+        { ...start, writer: host.writer, frame: 1, ack: 0, paused: false },
+        reg.cookie,
+      )
+    ).data.orders[0];
+    assert.equal(packet.side, 'ecaz-2');
+    assert.deepEqual(packet.command, cmd);
+    await api('roomEnd', { ...owner, writer: host.writer }, reg.cookie);
+    assert.equal((await api('lobbyState', { ticket })).status, 404);
+  });
   await api('logout', { owner: id }, login.cookie);
   assert.equal((await api('session', null, login.cookie)).data.account, null);
   assert.equal((await api('session', null, reg.cookie)).data.account.id, id);

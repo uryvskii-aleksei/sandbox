@@ -26,6 +26,9 @@ export const mapSizes = [
   { width: 52, height: 40, label: 'Маленькая' },
   { width: 72, height: 56, label: 'Средняя' },
   { width: 96, height: 72, label: 'Большая' },
+  { width: 112, height: 84, label: 'Обширная' },
+  { width: 128, height: 96, label: 'Огромная' },
+  { width: 144, height: 108, label: 'Гигантская' },
 ];
 export const landscapes = {
   classic: { name: 'Дюны', desc: 'Открытые пески и отдельные скальные острова.' },
@@ -33,6 +36,15 @@ export const landscapes = {
   basin: {
     name: 'Пряный бассейн',
     desc: 'Богатые залежи в центре притягивают харвестеры соперников.',
+  },
+  islands: {
+    name: 'Скальные острова',
+    desc: 'Группы плато дают место для передовых баз среди песка.',
+  },
+  belt: { name: 'Пряный пояс', desc: 'Месторождения тянутся по диагонали через весь сектор.' },
+  passes: {
+    name: 'Три перевала',
+    desc: 'Цепь скал разделяет сектор. Три широких прохода ведут на другую сторону.',
   },
 };
 function startGrid(width, height, count, rand) {
@@ -88,6 +100,25 @@ export function makeMap(seed, level, route, size = mapSizes[0], bases = 0, lands
       ];
   if (landscape === 'basin')
     shapes.push([width / 2, height / 2, width * 0.19, height * 0.16, 'spice']);
+  if (landscape === 'islands') {
+    for (let y = height * 0.16; y < height; y += height * 0.24)
+      for (let x = width * 0.12; x < width; x += width * 0.22)
+        shapes.push([x + rand() * 4, y + rand() * 4, 4 + rand() * 2, 3 + rand() * 2, 'rock']);
+  }
+  if (landscape === 'belt')
+    for (let x = 0; x < width; x += 4)
+      shapes.push([
+        x,
+        height * (0.18 + (0.65 * x) / width) + Math.sin(x * 0.15) * 2,
+        4.6,
+        3.4,
+        'spice',
+      ]);
+  if (landscape === 'passes')
+    for (let y = 0; y < height; y += 2) {
+      if ([0.18, 0.5, 0.82].every((k) => Math.abs(y - height * k) > 3.5))
+        shapes.push([width * 0.5 + Math.sin(y * 0.15) * 2, y, 2.7, 2.2, 'ridge']);
+    }
   if (level === 9) shapes.unshift([throne.x, throne.y, 5, 4.8, 'rock']);
   for (let j = 0; j < ((20 + 2 * level) * width * height) / (W * H); j++)
     shapes.push([
@@ -107,18 +138,32 @@ export function makeMap(seed, level, route, size = mapSizes[0], bases = 0, lands
         'ridge',
       ]);
   }
+  cells.length = width * height;
+  cells.fill('sand');
+  for (const [cx, cy, rx, ry, kind] of shapes) {
+    const r = 1.13;
+    for (
+      let y = Math.max(0, Math.floor(cy - ry * r));
+      y <= Math.min(height - 1, Math.ceil(cy + ry * r));
+      y++
+    )
+      for (
+        let x = Math.max(0, Math.floor(cx - rx * r));
+        x <= Math.min(width - 1, Math.ceil(cx + rx * r));
+        x++
+      ) {
+        const k = y * width + x;
+        if (cells[k] !== 'sand') continue;
+        if (
+          ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <
+          1 + 0.14 * Math.sin(2 * x + seed) + 0.12 * Math.cos(3 * y - x)
+        )
+          cells[k] = kind;
+      }
+  }
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
-      let t = 'sand';
-      for (const [cx, cy, rx, ry, kind] of shapes) {
-        const dx = (x - cx) / rx,
-          dy = (y - cy) / ry;
-        if (dx * dx + dy * dy < 1 + 0.14 * Math.sin(2 * x + seed) + 0.12 * Math.cos(3 * y - x)) {
-          t = kind;
-          break;
-        }
-      }
-      cells.push(t);
+      const t = cells[y * width + x];
       spice.push(
         t === 'spice'
           ? (landscape === 'basin' &&

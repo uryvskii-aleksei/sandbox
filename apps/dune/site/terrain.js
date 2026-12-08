@@ -131,7 +131,7 @@ export class Terrain {
         const shelf = ease(0.43, 0.59, rim),
           gravel = ease(0.25, 0.64, rim);
         heights[(row + pad) * stride + col + pad] =
-          gravel * 2.1 + shelf * (6 + 3.5 * m) + ease(0.4, 0.79, weights[3]) * 5;
+          gravel * 2.4 + shelf * (7.6 + 4.4 * m) + ease(0.4, 0.79, weights[3]) * 7.6;
         if (col < 0 || row < 0 || col >= w || row >= h) continue;
         const sx = Math.floor(x + this.seed + y * 0.13 + wave) & (TEX - 1),
           sy = Math.floor(y + this.seed + x * 0.08 + 11 * Math.sin(x / 88)) & (TEX - 1);
@@ -170,7 +170,12 @@ export class Terrain {
         const normal =
           (heights[p + 2] - heights[p - 2]) * 0.035 +
           (heights[p + 2 * stride] - heights[p - 2 * stride]) * 0.046;
-        const shade = Math.max(0, heights[p - 6 * stride - 4] - z - 1.6) * 0.033;
+        const shade =
+          Math.max(
+            0,
+            heights[p - 5 * stride - 4] - z - 1.2,
+            (heights[p - 9 * stride - 7] - z - 2.6) * 0.76,
+          ) * 0.042;
         const light = clamp(1 + normal - shade, 0.59, 1.26),
           i = (y * w + x) * 4;
         for (let k = 0; k < 3; k++) pixels[i + k] *= light;

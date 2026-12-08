@@ -1,5 +1,5 @@
 import { accountRequest } from './progress.js';
-import { restore, note } from './game.js';
+import { restore, note, withPilot } from './game.js';
 import { applyCommand } from './commands.js';
 
 function world(raw) {
@@ -70,9 +70,10 @@ export class CoOp {
       paused,
     });
     if (this.room !== r || paused) return;
-    for (const { seq, command } of data.orders) {
+    for (const { seq, command, side } of data.orders) {
       if (seq <= r.ack) continue;
-      if (!applyCommand(s, command)) note(s, 'Приказ союзника устарел или недоступен.');
+      if (!withPilot(s, side ?? s.house, () => applyCommand(s, command)))
+        note(s, 'Приказ союзника устарел или недоступен.');
       r.ack = seq;
     }
   }

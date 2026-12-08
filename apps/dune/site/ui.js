@@ -3,6 +3,11 @@ import {
   houseOrder,
   campaignHouses,
   sideName,
+  campaigns,
+  missionName,
+  baseHouse,
+  canScout,
+  allied,
   missions,
   types,
   nameOf,
@@ -13,6 +18,7 @@ import { inBounds, cellIndex, occupies, center, near, mapSizes } from './map.js'
 import {
   createGame,
   createSkirmish,
+  configureMatch,
   tick,
   byId,
   available,
@@ -28,17 +34,20 @@ import { loadArt, Field, sprite } from './render.js';
 
 import { controllable, unitsInBox, saveGroup } from './groups.js';
 import { initProductionHelp, closeProductionHelp, productionChoice } from './production-help.js';
+import { initMusic } from './music.js';
+import { networkLobby } from './network-lobby.js';
 import { matchSetup } from './match-setup.js';
 import { CoOp } from './coop.js';
 import { accountRequest, Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
 initProductionHelp();
+initMusic($('music'));
 const setup = matchSetup();
 let networkSetup = false;
 function newSkirmish() {
-  const { size, landscape, opponents, seed } = setup.options();
-  return createSkirmish(chosen, opponents, seed, size, landscape);
+  const { size, landscape, opponents, seed, seats } = setup.options();
+  return configureMatch(createSkirmish(seats[0].house, opponents, seed, size, landscape), seats);
 }
 const progress = new Progress({
   getItem: (k) => localStorage.getItem(k),
@@ -49,8 +58,19 @@ let lobbyMode = 'campaign';
 try {
   if (localStorage.getItem('arrakis-mode') === 'skirmish') lobbyMode = 'skirmish';
 } catch {}
+const waiting = networkLobby({
+  setup,
+  owner: () => progress.account?.id,
+  createWorld: newSkirmish,
+  startGame: async (ticket) => {
+    if (ticket) await coop.join(ticket);
+    else await coop.host(progress.account.id, newSkirmish());
+  },
+});
+let lobbyAccount = null;
 const isSkirmish = () => s?.mode === 'skirmish';
-const battleName = () => (isSkirmish() ? 'Одиночная игра' : missions[s.level - 1][0]);
+const battleName = () =>
+  isSkirmish() ? (coop.room ? 'Сетевая игра' : 'Одиночная игра') : missionName(s.house, s.level);
 const restart = () =>
   enter(
     isSkirmish()
@@ -166,9 +186,13 @@ function roomStatus() {
     ? r.error
       ? 'Восстанавливаем связь…'
       : r.writer
-        ? 'Общая карта · владелец'
+        ? s?.competitive
+          ? 'Сетевой матч · владелец'
+          : 'Общая карта · владелец'
         : r.online
-          ? 'Общая карта · союзник'
+          ? s?.competitive
+            ? 'Сетевой матч · своя база'
+            : 'Общая карта · союзник'
           : 'Карта на паузе · ждём владельца'
     : '';
   if ($('roomStatus').textContent !== status) $('roomStatus').textContent = status;
@@ -179,7 +203,11 @@ function roomStatus() {
 }
 function readSave() {
   try {
-    return restore(progress.read(lobbyMode));
+    if (lobbyMode === 'skirmish') return restore(progress.read('skirmish'));
+    const save = restore(progress.read('campaign-' + chosen));
+    if (save) return save;
+    const legacy = restore(progress.read('campaign'));
+    return legacy?.house === chosen ? legacy : null;
   } catch {
     return null;
   }
@@ -187,7 +215,7 @@ function readSave() {
 function persist(announce = false) {
   if (!s || coop.room) return false;
   try {
-    progress.write(s.mode || 'campaign', JSON.stringify(s));
+    progress.write(s.mode === 'skirmish' ? 'skirmish' : 'campaign-' + s.house, JSON.stringify(s));
     if (announce)
       notice(progress.account ? 'Партия сохранена на устройстве.' : 'Партия сохранена.');
     return true;
@@ -235,9 +263,10 @@ function button(text, cls, action) {
   return b;
 }
 function rivalNames() {
-  return s.opponents.length > 2
-    ? s.opponents.length + ' · ' + s.width + ' × ' + s.height
-    : s.opponents.map(sideName).join(' и ');
+  const foes = s.opponents.filter((h) => !allied(s, s.house, h));
+  return foes.length > 2
+    ? foes.length + ' · ' + s.width + ' × ' + s.height
+    : foes.map(sideName).join(' и ');
 }
 function emblem(el, info) {
   el.classList.toggle('extra-emblem', info.emblem >= 3);
@@ -248,15 +277,18 @@ function setHouse(h) {
   for (const el of $('houses').children) {
     el.hidden = lobbyMode === 'campaign' && !campaignHouses.includes(el.dataset.house);
     el.setAttribute('aria-pressed', String(el.dataset.house === h));
+    el.querySelector('.desc').textContent =
+      lobbyMode === 'campaign' ? campaigns[el.dataset.house].name : houses[el.dataset.house].desc;
   }
   if (lobbyMode === 'skirmish') setup.selectHouse(h);
+  refreshResume();
   $('campaignInfo').textContent =
     'Дом ' +
     houses[h].gen +
     (lobbyMode === 'campaign'
       ? ' · 9 операций'
       : networkSetup
-        ? ' · общая база с союзником'
+        ? ' · сетевая схватка'
         : ' · одиночная схватка');
 }
 for (const h of houseOrder) {
@@ -279,10 +311,27 @@ for (const h of houseOrder) {
   $('houses').append(b);
 }
 function refreshResume() {
-  $('resume').hidden = networkSetup || !readSave();
+  const saved = readSave();
+  $('resume').hidden = networkSetup || !saved;
+  if (lobbyMode === 'campaign') {
+    $('campaignTitle').textContent = campaigns[chosen].name;
+    $('campaignBrief').textContent = campaigns[chosen].brief;
+    $('campaignOps').replaceChildren(
+      ...missions.map((_, i) => {
+        const li = document.createElement('li');
+        li.textContent = missionName(chosen, i + 1);
+        if (i < (saved?.level ?? 1) - 1 || (saved?.level === i + 1 && saved.status === 'won'))
+          li.append(' ✓');
+        else if (i === (saved?.level ?? 1) - 1) li.setAttribute('aria-current', 'step');
+        return li;
+      }),
+    );
+  }
 }
 function chooseMode(value) {
   networkSetup = value === 'network';
+  setup.network(networkSetup);
+  if (!networkSetup) waiting.stop();
   lobbyMode = networkSetup ? 'skirmish' : value;
   try {
     localStorage.setItem('arrakis-mode', lobbyMode);
@@ -292,6 +341,8 @@ function chooseMode(value) {
   const solo = lobbyMode === 'skirmish';
   $('networkGame').setAttribute('aria-pressed', String(networkSetup));
   $('matchSetup').hidden = !solo;
+  $('campaignList').hidden = solo;
+  $('catalogTitle').textContent = solo ? 'Выберите Великий дом' : 'Кампании домов';
   $('modeLabel').textContent = networkSetup ? 'СОВМЕСТНАЯ ИГРА' : solo ? 'СХВАТКА' : 'КАМПАНИЯ';
   $('start').textContent = networkSetup
     ? 'Открыть сетевую игру →'
@@ -378,6 +429,7 @@ function enter(game) {
   placingType = null;
   closeModal();
   s = game;
+  chosen = baseHouse(s.house);
   chooseMode(s.mode || 'campaign');
   field.reset();
   field.zoom = 1;
@@ -402,11 +454,11 @@ function enter(game) {
   $('lobby').hidden = true;
   $('battle').hidden = false;
   roomStatus();
-  document.documentElement.style.setProperty('--house', houses[s.house].color);
-  emblem($('crest'), houses[s.house]);
+  document.documentElement.style.setProperty('--house', houses[baseHouse(s.house)].color);
+  emblem($('crest'), houses[baseHouse(s.house)]);
   $('houseName').textContent =
     'ДОМ ' +
-    houses[s.house].gen +
+    houses[baseHouse(s.house)].gen +
     (isSkirmish() ? ' / СХВАТКА' : ' / ОПЕРАЦИЯ ' + String(s.level).padStart(2, '0'));
   $('missionName').textContent = battleName();
   $('objective').textContent = objective(s.level);
@@ -535,6 +587,26 @@ function checkInvite() {
 }
 window.addEventListener('hashchange', checkInvite);
 async function openNetworkGame() {
+  if (coop.room?.writer && s?.competitive)
+    return modal(
+      'competitive',
+      'СЕТЕВОЙ МАТЧ',
+      'Управление матчем',
+      ['Каждый участник играет со своей базы.'],
+      [
+        ['Продолжить', closeModal],
+        [
+          'Закрыть матч',
+          () =>
+            roomAction(async () => {
+              if (await coop.leave(true)) {
+                closeModal();
+                lobby();
+              }
+            }),
+        ],
+      ],
+    );
   if (coop.room?.writer) return invitePanel();
   if (guest()) return menu();
   if (!progress.account) {
@@ -597,13 +669,31 @@ async function openNetworkGame() {
       );
   }
 }
-$('networkGame').onclick = () => chooseMode('network');
+$('networkGame').onclick = () => {
+  chooseMode('network');
+  waiting.watch(new URLSearchParams(location.hash.slice(1)).get('seat'));
+};
 $('coop').onclick = openNetworkGame;
 function start() {
   enter(lobbyMode === 'skirmish' ? newSkirmish() : createGame(chosen));
   tone(460, 0.15);
 }
 $('start').onclick = () => {
+  if (lobbyMode === 'skirmish') {
+    const { seats } = setup.options();
+    if (seats.every((p) => p.team && p.team === seats[0].team)) {
+      modal(
+        'teams',
+        'СХВАТКА',
+        'Нужен соперник',
+        ['Выберите хотя бы одну противостоящую сторону.'],
+        [['Назад', closeModal]],
+      );
+      return;
+    }
+    if (networkSetup && progress.account && seats.some((p) => p.type === 'human'))
+      return waiting.create();
+  }
   if (networkSetup) return openNetworkGame();
   if (readSave())
     modal(
@@ -612,7 +702,7 @@ $('start').onclick = () => {
       'Начать заново?',
       [
         lobbyMode === 'campaign'
-          ? 'Новая кампания заменит сохранённую кампанию.'
+          ? 'Новая кампания заменит сохранение выбранного дома.'
           : 'Новая схватка заменит сохранённую одиночную игру.',
       ],
       [
@@ -664,7 +754,7 @@ function menu() {
     'pause',
     'КОМАНДОВАНИЕ',
     'Игра на паузе',
-    [houses[s.house].name + ' · ' + battleName()],
+    [houses[baseHouse(s.house)].name + ' · ' + battleName()],
     [
       ['Продолжить', closeModal],
       ...gameActions,
@@ -707,6 +797,27 @@ function result() {
     return;
   }
   persist();
+  if (s.competitive && coop.room?.writer) {
+    modal(
+      'result',
+      'СЕТЕВОЙ МАТЧ',
+      win ? 'Ваша команда победила' : 'Победила другая команда',
+      [],
+      [
+        [
+          'Завершить матч',
+          () =>
+            roomAction(async () => {
+              if (await coop.leave(true)) {
+                closeModal();
+                lobby();
+              }
+            }),
+        ],
+      ],
+    );
+    return;
+  }
   if (isSkirmish()) {
     modal(
       'result',
@@ -739,9 +850,9 @@ function result() {
     [
       win
         ? s.level === 9
-          ? 'Дом ' + houses[s.house].gen + ' победил в борьбе за планету.'
+          ? 'Дом ' + houses[baseHouse(s.house)].gen + ' победил в борьбе за планету.'
           : 'Следующая операция — «' +
-            missions[s.level][0] +
+            missionName(s.house, s.level + 1) +
             '». Выберите район высадки. Ромбом отмечена ваша база.'
         : 'Экспедиция утратила возможность выполнить приказ.',
       'Заработано на пряности — ' + Math.floor(s.earned) + ' кр.',
@@ -764,7 +875,7 @@ function result() {
       });
       g.translate(sector.home.x * 4, sector.home.y * 4);
       g.rotate(Math.PI / 4);
-      g.fillStyle = houses[s.house].color;
+      g.fillStyle = houses[baseHouse(s.house)].color;
       g.fillRect(-5, -5, 10, 10);
       g.strokeStyle = '#1c231e';
       g.strokeRect(-5, -5, 10, 10);
@@ -784,7 +895,9 @@ function mentat() {
       'Запас каждого завода и хранилища вмещает 1 000 кредитов. Радар показывает вражеские сигналы при достаточном питании.',
     );
   if (s.log.length) tips.push('Последняя передача. ' + s.log[0].msg);
-  modal('mentat', 'ДОМ ' + houses[s.house].gen, 'Ментат', tips, [['К операции', closeModal]]);
+  modal('mentat', 'ДОМ ' + houses[baseHouse(s.house)].gen, 'Ментат', tips, [
+    ['К операции', closeModal],
+  ]);
 }
 function home() {
   const e =
@@ -1305,7 +1418,7 @@ function control(e) {
       }
       if (e.kind === 'palace')
         action(
-          houses[e.house].power,
+          houses[baseHouse(e.house)].power,
           e.ready > 0 ? 'Заряжается' : 'Выбрать цель',
           () => setMode('palace'),
           e.ready > 0,
@@ -1328,12 +1441,17 @@ function control(e) {
         action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
         action('На завод', 'R', () => issueUnits([e], 'return'));
       }
+      if (canScout(e.kind))
+        action('Разведка', e.order === 'scout' ? 'В пути' : '↗', () => {
+          issueUnits([e], 'scout');
+          lastPanel = '';
+        });
       if (e.kind === 'mcv')
         action('Развернуть двор', '2 × 2', () => {
           if (issue({ type: 'deploy', id: e.id })) home();
           else notice('Нужна свободная скала размером 2 × 2.');
         });
-      if (e.kind === 'special' && e.house === 'harkonnen')
+      if (e.kind === 'special' && baseHouse(e.house) === 'harkonnen')
         action('Самоуничтожение', '◇', () =>
           modal(
             'destruct',
@@ -1498,7 +1616,20 @@ const initAccount = connectAccount(progress, {
   close: closeModal,
   leave: lobby,
   persist,
-  refresh: refreshResume,
+  refresh: () => {
+    const id = progress.account?.id ?? null;
+    if (id !== lobbyAccount) {
+      const previous = lobbyAccount;
+      lobbyAccount = id;
+      if (previous) {
+        waiting.stop();
+        setup.forgetEmails();
+      }
+      if (networkSetup && id && !s)
+        waiting.watch(new URLSearchParams(location.hash.slice(1)).get('seat'));
+    }
+    refreshResume();
+  },
 });
 try {
   [art] = await Promise.all([loadArt(), initAccount()]);
@@ -1507,7 +1638,11 @@ try {
   $('resume').disabled = false;
   $('coop').disabled = false;
   $('networkGame').disabled = false;
-  checkInvite();
+  const ticket = new URLSearchParams(location.hash.slice(1)).get('seat');
+  if (ticket) {
+    chooseMode('network');
+    waiting.watch(ticket);
+  } else checkInvite();
   requestAnimationFrame(frame);
 } catch {
   modal(

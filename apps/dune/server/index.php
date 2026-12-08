@@ -108,13 +108,13 @@ function authenticate(PDO $db, string $action, bool $local): never {
 function validateWorld(string $raw, string $slot): void {
     $s=json_decode($raw,false,32);
     if (!$s instanceof stdClass || ($s->version ?? null)!==1 || ($s->mode ?? 'campaign')!==$slot ||
-        !in_array($s->house ?? null,$slot==='campaign'?['atreides','ordos','harkonnen']:['atreides','ordos','harkonnen','corrino','ecaz','vernius'],true) ||
+        !in_array($s->house ?? null,['atreides','ordos','harkonnen','corrino','ecaz','vernius'],true) ||
         !in_array($s->status ?? null,['playing','won','lost'],true) ||
         !is_int($s->level ?? null) || $s->level<1 || $s->level>9 ||
         !is_array($s->objects ?? null) || !isset($s->clock,$s->camera,$s->credits)) throw new GameError('Несовместимое сохранение.',400);
     $width=$s->width ?? 34;
     $height=$s->height ?? 28;
-    if (!in_array([$width,$height],[[34,28],[52,40],[72,56],[96,72]], true) || ($slot==='campaign' && $width>52)) throw new GameError('Неверный размер карты.',400);
+    if (!in_array([$width,$height],[[34,28],[52,40],[72,56],[96,72],[112,84],[128,96],[144,108]], true) || ($slot==='campaign' && $width>52)) throw new GameError('Неверный размер карты.',400);
     foreach (['cells','seen','slabs','spice'] as $field) {
         if (!is_array($s->$field ?? null) || count($s->$field)!==$width*$height) throw new GameError('Неверный размер карты.',400);
     }
@@ -124,9 +124,11 @@ function saveGame(PDO $db, int $owner, stdClass $body): never {
     $slot=$body->slot ?? null;
     $raw=$body->raw ?? null;
     $rev=$body->rev ?? null;
-    if (!in_array($slot,['campaign','skirmish'],true) || !is_int($rev) || $rev<0 ||
+    $campaign=is_string($slot) && preg_match('/^campaign-(atreides|ordos|harkonnen|corrino|ecaz|vernius)$/D',$slot,$match);
+    if ((!$campaign && !in_array($slot,['campaign','skirmish'],true)) || !is_int($rev) || $rev<0 ||
         !is_string($raw) || strlen($raw)>MAX_SAVE) throw new GameError('Неверное сохранение.',400);
-    validateWorld($raw,$slot);
+    validateWorld($raw,$campaign?'campaign':$slot);
+    if ($campaign && json_decode($raw)->house!==$match[1]) throw new GameError('Сохранение принадлежит другому дому.',400);
     $changed = $rev===0
         ? dbQuery($db,'INSERT INTO saves(owner,slot,rev,raw) VALUES(?,?,1,?) ON CONFLICT(owner,slot) DO NOTHING',[$owner,$slot,$raw])
         : dbQuery($db,'UPDATE saves SET raw=?,rev=rev+1 WHERE owner=? AND slot=? AND rev=?',[$raw,$owner,$slot,$rev]);
@@ -148,6 +150,7 @@ try {
     $method=$_SERVER['REQUEST_METHOD'];
     $methods=['session'=>'GET','register'=>'POST','login'=>'POST','logout'=>'POST','save'=>'POST'];
     require_once __DIR__.'/rooms.php';
+    foreach (LOBBY_ACTIONS as $name) $methods[$name]='POST';
     foreach (ROOM_ACTIONS as $name) $methods[$name]='POST';
     if (!is_string($action) || ($methods[$action] ?? null)!==$method) throw new GameError('Действие недоступно.',405);
     if ($method!=='GET' && ($_SERVER['HTTP_ORIGIN'] ?? '')!==($local?'http://':'https://').$host) throw new GameError('Откройте игру на её сайте.',403);
@@ -155,6 +158,7 @@ try {
     if ($action==='register' || $action==='login') authenticate($db,$action,$local);
     $user=dbQuery($db,'SELECT p.id,p.login FROM players p JOIN sessions s ON s.owner=p.id WHERE s.token=? AND s.expires>?',[cookieId(),time()])->fetch();
     if ($action==='session') reply($user?profile($db,$user):['account'=>null]);
+    if (in_array($action,LOBBY_ACTIONS,true)) lobbyRequest($db,$action,$user ?: null,$local);
     if (in_array($action, ROOM_ACTIONS, true)) roomRequest($db,$action,$user ?: null);
     $body=input($action==='save'?2*MAX_SAVE+1024:1024);
     if (!$user || ($body->owner ?? null)!==(int)$user['id']) throw new GameError('Сессия изменилась. Войдите снова.',401);

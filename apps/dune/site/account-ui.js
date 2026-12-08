@@ -1,7 +1,13 @@
 import { slots } from './progress.js';
 import { restore } from './game.js';
 import { houses } from './data.js';
-const labels = { campaign: 'Кампания', skirmish: 'Одиночная игра' };
+const labels = {
+  campaign: 'Прежняя кампания',
+  skirmish: 'Одиночная игра',
+  ...Object.fromEntries(
+    Object.entries(houses).map(([id, h]) => ['campaign-' + id, 'Кампания · ' + h.name]),
+  ),
+};
 function describe(raw) {
   const s = restore(raw);
   return s
@@ -159,9 +165,12 @@ export function connectAccount(progress, { modal, close, leave, persist, refresh
   }
   const openForm = form;
   function profile() {
-    const info = slots.map(
-      (k) => labels[k] + ' — ' + (progress.read(k) ? describe(progress.read(k)) : 'нет сохранения'),
-    );
+    const info = slots
+      .filter((k) => progress.read(k))
+      .map(
+        (k) =>
+          labels[k] + ' — ' + (progress.read(k) ? describe(progress.read(k)) : 'нет сохранения'),
+      );
     const actions = [['Продолжить', close]];
     if (progress.error || slots.some((k) => progress.conflicts[k])) {
       info.unshift(progress.error || 'Партия изменилась на другом устройстве.');

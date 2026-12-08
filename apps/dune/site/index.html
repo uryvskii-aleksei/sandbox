@@ -34,6 +34,7 @@
         <button id="account" class="utility" disabled>Войти</button>
         <button id="audio" class="utility" aria-pressed="false">
           <span aria-hidden="true">◖))</span> <span id="audioLabel">Звук выкл.</span></button
+        ><button id="music" class="utility" aria-pressed="false">♫ Музыка выкл.</button
         ><button id="help" class="utility"><span class="key">?</span> Управление</button>
       </nav>
     </header>
@@ -59,11 +60,16 @@
         <div class="section-heading">
           <div>
             <p class="kicker" id="modeLabel">КАМПАНИЯ</p>
-            <h2>Выберите Великий дом</h2>
+            <h2 id="catalogTitle">Кампании домов</h2>
           </div>
           <button id="resume" class="outline" hidden>Продолжить сохранение ↗</button>
         </div>
         <div id="houses" role="group" aria-label="Великие дома"></div>
+        <section id="campaignList" aria-label="Операции кампании">
+          <h3 id="campaignTitle"></h3>
+          <p id="campaignBrief"></p>
+          <ol id="campaignOps"></ol>
+        </section>
         <section id="matchSetup" hidden aria-label="Настройки схватки">
           <div class="match-map">
             <h3>Карта Арракиса</h3>
@@ -88,6 +94,11 @@
             <div id="participants"></div>
             <button type="button" class="outline" id="addRival">+ Добавить соперника</button>
           </div>
+        </section>
+        <section id="waitingRoom" hidden aria-label="Сетевое лобби">
+          <h3>Сетевое лобби</h3>
+          <p id="waitingMessage" role="status"></p>
+          <div id="waitingActions"></div>
         </section>
         <div class="launch">
           <span id="campaignInfo"></span

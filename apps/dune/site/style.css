@@ -1119,3 +1119,57 @@ dialog .actions button {
     min-height: 42px;
   }
 }
+#campaignList {
+  border-top: 1px solid var(--line);
+  padding: 1rem 0;
+}
+#campaignList p {
+  color: var(--sub);
+}
+#campaignOps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  padding-left: 1.8rem;
+  gap: 0.4rem 1.6rem;
+  color: var(--sub);
+}
+#campaignOps [aria-current] {
+  color: var(--gold);
+}
+#sizeChoices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.seat-options {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.seat-options label {
+  font-size: 11px;
+  color: var(--sub);
+  display: grid;
+  gap: 3px;
+}
+.seat-options input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--cream);
+  background: #252921;
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.seat-status {
+  align-self: center;
+  color: var(--gold);
+}
+#waitingRoom {
+  padding: 0.8rem 0;
+}
+#waitingRoom button {
+  margin: 4px;
+}

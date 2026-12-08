@@ -215,8 +215,13 @@ export function available(s, e, kind) {
     t &&
     kind !== 'yard' &&
     (t.producer === e.kind || (e.kind === 'starport' && tradeGoods.includes(kind))) &&
+    !(e.kind === 'starport' && e.freightAt <= s.clock) &&
     t.level <= s.level &&
-    (!need || has(s, need) || e.job?.kind === need || e.queue?.some((j) => j.kind === need))
+    (!need ||
+      has(s, need) ||
+      e.completed?.some((j) => j.kind === need) ||
+      e.job?.kind === need ||
+      e.queue?.some((j) => j.kind === need))
   );
 }
 const unitProducers = new Set([
@@ -255,6 +260,8 @@ function sendToRally(s, unit, goal) {
   if (route) order(s, unit.id, 'move', route.point);
 }
 
+// Игровые секунды от первой покупки до посадки фрегата.
+export const freightTime = 18;
 export const tradeGoods = [
   'trike',
   'quad',
@@ -280,13 +287,16 @@ export function produce(s, id, kind) {
   e.orderSerial = (e.orderSerial ?? 0) + 1;
   const job = { kind, progress: 0, paid, serial: e.orderSerial };
   if (e.job) (e.queue ??= []).push(job);
-  else e.job = job;
+  else {
+    e.job = job;
+    if (e.kind === 'starport') e.freightAt = s.clock + freightTime;
+  }
   return true;
 }
 // При отмене раннего заказа возвращаем стоимость построек, потерявших предпосылку.
 function advanceQueue(s, e) {
   if (!e.queue?.length) return;
-  const planned = new Set([e.job?.kind]);
+  const planned = new Set([e.job?.kind, ...(e.completed ?? []).map((j) => j.kind)]);
   e.queue = e.queue.filter((job) => {
     const need = prerequisite(job.kind);
     if (need && !planned.has(need) && !has(s, need, e.house)) {
@@ -313,6 +323,7 @@ export function cancelJob(s, id, position = 0) {
     s.status !== 'playing' ||
     e?.house !== s.house ||
     !e.job ||
+    (e.kind === 'starport' && e.freightAt <= s.clock) ||
     !Number.isInteger(position) ||
     position < 0 ||
     position > (e.queue?.length ?? 0)
@@ -322,8 +333,28 @@ export function cancelJob(s, id, position = 0) {
   if (position === 0) e.job = null;
   s.credits += job.paid ?? types[job.kind].cost;
   advanceQueue(s, e);
+  if (e.kind === 'starport' && !e.job) delete e.freightAt;
   return true;
 }
+export function cancelOrder(s, e, serial) {
+  if (s.status !== 'playing' || e?.house !== s.house || e.hp <= 0 || !Number.isInteger(serial))
+    return false;
+  const completedIndex = e.completed?.findIndex((j) => j.serial === serial) ?? -1;
+  if (completedIndex < 0) {
+    if (!e.job) return false;
+    const position = [e.job, ...(e.queue ?? [])].findIndex((j) => (j.serial ?? 0) === serial);
+    return cancelJob(s, e.id, position);
+  }
+  const [job] = e.completed.splice(completedIndex, 1);
+  s.credits += job.paid ?? types[job.kind].cost;
+  if (e.job) {
+    (e.queue ??= []).unshift(e.job);
+    e.job = null;
+    advanceQueue(s, e);
+  }
+  return true;
+}
+
 export function placement(s, kind, x, y) {
   const t = types[kind];
   let adjacent = false,
@@ -366,12 +397,14 @@ export function placement(s, kind, x, y) {
     fraction: foundation / (t.w * t.h),
   };
 }
-export function place(s, id, x, y) {
+export function place(s, id, x, y, serial = undefined) {
   const e = byId(s, id);
-  if (s.status !== 'playing' || e?.house !== s.house || !e.job || e.job.progress < 1) return false;
-  const { kind } = e.job,
+  if (s.status !== 'playing' || e?.house !== s.house || e.kind !== 'yard' || !e.completed?.length)
+    return false;
+  const index = serial === undefined ? 0 : e.completed.findIndex((j) => j.serial === serial);
+  if (index < 0) return false;
+  const { kind } = e.completed[index],
     t = types[kind];
-  if (!t.building) return false;
   const check = placement(s, kind, x, y);
   if (!check.ok) return false;
   if (pavement(kind)) {
@@ -381,8 +414,7 @@ export function place(s, id, x, y) {
     b.hp = t.hp * (0.5 + 0.5 * check.fraction);
     if (kind === 'refinery') scheduleHarvester(s, b);
   }
-  e.job = null;
-  advanceQueue(s, e);
+  e.completed.splice(index, 1);
   reveal(s, x + 0.5, y + 0.5, 4);
   note(s, t.name + ' — готово.');
   return true;
@@ -502,9 +534,15 @@ export function order(s, id, action, point = null, target = 0) {
       (!flying(u.kind) && blocked(s, Math.floor(point.x), Math.floor(point.y), foot(u.kind))))
   )
     return false;
+  if (action === 'escort') {
+    const leader = byId(s, target);
+    if (!types[u.kind].damage || leader?.kind !== 'harvester' || leader.house !== u.house)
+      return false;
+    u.escortId = leader.id;
+  } else delete u.escortId;
   u.order = action;
-  u.target = target;
-  if (action !== 'return') u.dest = point;
+  u.target = action === 'escort' ? 0 : target;
+  if (action !== 'return') u.dest = action === 'escort' ? null : point;
   if (u.kind === 'harvester') u.refineryId = action === 'return' ? target : 0;
   u.path = [];
   u.planAt = 0;
@@ -527,6 +565,35 @@ function walk(u, dt) {
     u.x += (step * dx) / d;
     u.y += (step * dy) / d;
   }
+}
+// Боевой приказ и цель сопровождения независимы: охрана стреляет на ходу.
+function followHarvester(s, u) {
+  const leader = byId(s, u.escortId);
+  if (leader?.kind !== 'harvester' || leader.house !== u.house) {
+    u.order = 'guard';
+    delete u.escortId;
+    u.dest = null;
+    u.path = [];
+    return;
+  }
+  const next = u.path[0];
+  const obstructed =
+    next && !flying(u.kind) && blocked(s, Math.floor(next.x), Math.floor(next.y), foot(u.kind));
+  if (!obstructed && u.planAt > s.clock) return;
+  u.planAt = s.clock + 0.8;
+  const reserved = new Set([cellIndex(s, leader.x, leader.y)]);
+  for (const other of s.objects) {
+    if (other === u || other.w || other.hp <= 0) continue;
+    reserved.add(cellIndex(s, other.x, other.y));
+    if (other.order === 'escort' && other.escortId === leader.id && other.dest)
+      reserved.add(cellIndex(s, other.dest.x, other.dest.y));
+  }
+  const distance = (x, y) =>
+    reserved.has(cellIndex(s, x, y)) ? Infinity : Math.hypot(x - leader.x, y - leader.y);
+  if (!obstructed && u.dest && distance(u.dest.x, u.dest.y) <= 1.8) return;
+  const route = groundRoute(s, u, (x, y) => distance(x, y) <= 1.8, distance);
+  u.path = route.path;
+  u.dest = route.point;
 }
 function isRefinery(e, u) {
   return e?.kind === 'refinery' && e.house === u.house && e.hp > 0;
@@ -685,7 +752,10 @@ function fight(s, u) {
     v.house = u.house;
     v.job = null;
     v.queue = [];
+    delete v.completed;
     delete v.rally;
+    delete v.freightAt;
+    delete v.departedAt;
     v.repair = false;
     v.hp = Math.max(v.hp, v.max * 0.25);
     u.hp = 0;
@@ -708,6 +778,7 @@ function fight(s, u) {
     v.house = u.house;
     v.revert = s.clock + 18;
     v.order = 'guard';
+    delete v.escortId;
     v.target = 0;
     v.path = [];
     s.effects.push({ a: pos, b, style: 'gas', ttl: 0.6 });
@@ -844,6 +915,54 @@ function wormTurn(s) {
     if (v.house === s.house) note(s, 'Червь под песком! Уведите технику на скалу.');
   }
 }
+function runFactory(s, e, dt, online) {
+  if (e.job.progress < 1) {
+    const t = types[e.job.kind];
+    e.job.progress = Math.min(1, e.job.progress + (dt * (online ? 1 : 0.5)) / t.time);
+  }
+  if (e.job.progress < 1) return;
+  if (types[e.job.kind].building) {
+    (e.completed ??= []).push(e.job);
+    note(s, types[e.job.kind].name + ' · можно разместить.');
+  } else {
+    const unit = spawn(s, e.job.kind, e.house, center(e));
+    if (!unit) return;
+    if (e.rally) sendToRally(s, unit, e.rally);
+    note(s, nameOf(e.job.kind, e.house) + ' в строю.');
+  }
+  e.job = null;
+  advanceQueue(s, e);
+}
+
+function landingSpot(s, port, kind) {
+  for (let y = port.y - 1; y <= port.y + port.h; y++) {
+    for (let x = port.x - 1; x <= port.x + port.w; x++) {
+      if (!inBounds(s, x, y) || occupies(port, x, y) || blocked(s, x, y, flying(kind))) continue;
+      if (
+        !s.objects.some((e) => !e.w && e.hp > 0 && Math.floor(e.x) === x && Math.floor(e.y) === y)
+      )
+        return { x: x + 0.5, y: y + 0.5 };
+    }
+  }
+  return null;
+}
+
+function unloadFreight(s, port) {
+  port.job.progress = Math.min(1, Math.max(0, 1 - (port.freightAt - s.clock) / freightTime));
+  if (s.clock < port.freightAt) return;
+  while (port.job) {
+    port.job.progress = 1;
+    const spot = landingSpot(s, port, port.job.kind);
+    if (!spot) return;
+    const unit = add(s, port.job.kind, port.house, spot.x, spot.y);
+    if (port.rally) sendToRally(s, unit, port.rally);
+    port.job = port.queue?.shift() ?? null;
+  }
+  port.departedAt = s.clock;
+  delete port.freightAt;
+  note(s, 'Фрегат разгружен. Техника передана дому.');
+}
+
 export function tick(s, dt) {
   if (s.status !== 'playing') return;
   s.reserve = Math.max(0, Math.min(s.reserve, s.credits));
@@ -857,6 +976,7 @@ export function tick(s, dt) {
       e.house = e.originalHouse;
       delete e.originalHouse;
       delete e.revert;
+      delete e.escortId;
       e.order = e.kind === 'harvester' ? 'harvest' : 'guard';
       e.target = 0;
       e.path = [];
@@ -868,19 +988,9 @@ export function tick(s, dt) {
       s.credits -= n / 2;
       if (e.hp >= e.max || s.credits < 0.5) e.repair = false;
     }
-    if (e.job && e.job.progress < 1) {
-      const t = types[e.job.kind];
-      e.job.progress = Math.min(1, e.job.progress + (dt * (grid.online ? 1 : 0.5)) / t.time);
-      if (e.job.progress >= 1 && t.building) note(s, t.name + ' — выберите площадку.');
-    }
-    if (e.job && e.job.progress >= 1 && !types[e.job.kind].building) {
-      const unit = spawn(s, e.job.kind, e.house, center(e));
-      if (unit) {
-        if (e.rally) sendToRally(s, unit, e.rally);
-        note(s, nameOf(e.job.kind, e.house) + ' в строю.');
-        e.job = null;
-        advanceQueue(s, e);
-      }
+    if (e.job) {
+      if (e.kind === 'starport') unloadFreight(s, e);
+      else runFactory(s, e, dt, grid.online);
     }
     if (!e.w) {
       if (e.order === 'service') {
@@ -932,6 +1042,7 @@ export function tick(s, dt) {
           if (v) e.path = [center(v)];
         }
       }
+      if (e.order === 'escort') followHarvester(s, e);
       if (e.kind === 'harvester' && ['return', 'harvest'].includes(e.order)) harvest(s, e, dt);
       if (e.path.length) walk(e, dt);
       else if (e.order === 'move') {
@@ -1015,6 +1126,18 @@ export function restore(raw, { live = false } = {}) {
               Number.isFinite(e.rally?.x) &&
               Number.isFinite(e.rally.y) &&
               inBounds(s, e.rally.x, e.rally.y))) &&
+          (e.order !== 'escort' ||
+            (Number.isInteger(e.escortId) && e.escortId > 0 && types[e.kind].damage > 0)) &&
+          (e.completed === undefined ||
+            (e.kind === 'yard' &&
+              Array.isArray(e.completed) &&
+              e.completed.every(
+                (j) =>
+                  validJob(j) &&
+                  j.progress === 1 &&
+                  types[j.kind].producer === 'yard' &&
+                  Number.isInteger(j.serial),
+              ))) &&
           (!e.job || validJob(e.job)) &&
           (e.queue === undefined ||
             (Array.isArray(e.queue) &&
@@ -1023,6 +1146,39 @@ export function restore(raw, { live = false } = {}) {
       )
     )
       return null;
+    for (const yard of s.objects.filter((e) => e.kind === 'yard')) {
+      const jobs = [
+        ...(yard.completed ?? []),
+        ...(yard.job ? [yard.job] : []),
+        ...(yard.queue ?? []),
+      ];
+      // Самые ранние сохранения не присваивали заказам номера. Новые номера стабильны после загрузки.
+      let serial = Number.isSafeInteger(yard.orderSerial) ? yard.orderSerial : 0;
+      for (const job of jobs)
+        if (Number.isSafeInteger(job.serial)) serial = Math.max(serial, job.serial);
+      for (const job of jobs) if (job.serial === undefined) job.serial = ++serial;
+      if (
+        !jobs.every((j) => Number.isSafeInteger(j.serial) && j.serial >= 0) ||
+        new Set(jobs.map((j) => j.serial)).size !== jobs.length
+      )
+        return null;
+      yard.orderSerial = serial;
+      if (yard.job?.progress === 1 && types[yard.job.kind].producer === 'yard') {
+        (yard.completed ??= []).push(yard.job);
+        yard.job = yard.queue?.shift() ?? null;
+      }
+    }
+    for (const port of s.objects.filter((e) => e.kind === 'starport')) {
+      if (port.departedAt !== undefined && !Number.isFinite(port.departedAt)) return null;
+      if (!port.job) {
+        delete port.freightAt;
+        continue;
+      }
+      if (![port.job, ...(port.queue ?? [])].every((j) => tradeGoods.includes(j.kind))) return null;
+      // Из прежней поштучной очереди сохраняем оплату, состав и готовность первого заказа.
+      port.freightAt ??= s.clock + (1 - port.job.progress) * freightTime;
+      if (!Number.isFinite(port.freightAt)) return null;
+    }
     if (s.deliveries && !Array.isArray(s.deliveries)) return null;
     if (
       s.enemySites &&

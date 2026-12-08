@@ -53,8 +53,8 @@ export async function loadArt() {
     await img.decode();
     return img;
   };
-  const [sheet, extra, terrain, headings] = await Promise.all(
-    ['units.png', 'arsenal.png', 'terrain.jpg', 'headings.webp'].map(get),
+  const [sheet, extra, terrain, headings, frigate] = await Promise.all(
+    ['units.png', 'arsenal.png', 'terrain.jpg', 'headings.webp', 'frigate.webp'].map(get),
   );
   const width = 896,
     combined = makeCanvas(width, width * 2),
@@ -67,7 +67,7 @@ export async function loadArt() {
     sprites[h] = houseArt(combined, h);
     mobile[h] = houseArt(headings, h);
   }
-  return { sprites, mobile, terrain };
+  return { sprites, mobile, terrain, frigate };
 }
 export function sprite(g, art, kind, house, x, y, w, h, angle = Math.PI * 0.75) {
   const n = stats(kind, house).sprite,
@@ -274,6 +274,13 @@ export class Field {
       if (inBounds(s, x, y) && s.seen[cellIndex(s, x, y)])
         sprite(g, this.art, 'carryall', run.house, x, y, 1.8, 1.8, 2);
     }
+    for (const port of s.objects) {
+      if (port.kind !== 'starport' || port.hp <= 0) continue;
+      const remaining = port.freightAt - s.clock;
+      if (remaining <= 7) this.drawFrigate(s, port, -Math.max(0, remaining) / 7);
+      const elapsed = s.clock - port.departedAt;
+      if (elapsed >= 0 && elapsed < 3) this.drawFrigate(s, port, elapsed / 3);
+    }
     if (s.worm && s.seen[cellIndex(s, s.worm.x, s.worm.y)]) {
       g.strokeStyle = '#edb460';
       g.lineWidth = 0.08;
@@ -309,10 +316,16 @@ export class Field {
       }
     }
     for (const e of s.objects) {
-      if (!e.w || !e.job || e.hp <= 0 || e.house !== s.house || !s.seen[cellIndex(s, e.x, e.y)])
+      if (
+        !e.w ||
+        (!e.job && !e.completed?.length) ||
+        e.hp <= 0 ||
+        e.house !== s.house ||
+        !s.seen[cellIndex(s, e.x, e.y)]
+      )
         continue;
       const width = Math.min(82, Math.max(48, e.w * cell * 0.74));
-      const progress = e.job.progress;
+      const progress = e.job?.progress ?? 1;
       g.save();
       g.translate(e.x + e.w / 2, e.y - e.h * 0.09);
       g.scale(1 / cell, 1 / cell);
@@ -323,7 +336,14 @@ export class Field {
       g.fillStyle = '#fff0ce';
       g.font = 'bold 10px system-ui';
       g.textAlign = 'center';
-      g.fillText(Math.floor(progress * 100) + '%', 0, -10);
+      const label = !e.job
+        ? 'Готово · ' + e.completed.length
+        : e.kind === 'starport'
+          ? progress >= 1
+            ? 'Разгрузка'
+            : 'Рейс · ' + Math.ceil(e.freightAt - s.clock) + ' с'
+          : Math.floor(progress * 100) + '%';
+      g.fillText(label, 0, -10);
       g.restore();
     }
     g.drawImage(this.fog, 0, 0, s.width, s.height);
@@ -357,6 +377,22 @@ export class Field {
     }
     g.restore();
     this.drawMini(s);
+  }
+  drawFrigate(s, port, offset) {
+    const p = center(port),
+      x = p.x + offset * 11,
+      y = p.y + offset * 6;
+    if (!inBounds(s, x, y) || !s.seen[cellIndex(s, x, y)]) return;
+    const g = this.g,
+      image = this.art.frigate,
+      altitude = Math.abs(offset);
+    g.fillStyle = 'rgba(29,23,19,0.28)';
+    g.beginPath();
+    g.ellipse(x + 0.2 + altitude, y + 0.22 + altitude, 1.1, 0.65, 0.35, 0, 2 * Math.PI);
+    g.fill();
+    const w = 2.85,
+      h = (w * image.height) / image.width;
+    g.drawImage(image, x - w / 2, y - h / 2, w, h);
   }
   drawRally(g, building) {
     const from = center(building),

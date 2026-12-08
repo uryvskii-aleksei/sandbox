@@ -45,6 +45,8 @@ let s = null,
   art = null,
   chosen = 'atreides',
   selection = [],
+  readyPanel = false,
+  placingType = null,
   mode = '',
   hover = null,
   drag = null,
@@ -336,6 +338,7 @@ function showHelp() {
     [
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
+      'Правый щелчок по своему харвестеру назначает выбранные боевые юниты охраной. Новый приказ снимает сопровождение.',
       'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Перетаскивайте карту правой или средней кнопкой, пальцем или нажмите на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
       'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
       'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
@@ -346,6 +349,8 @@ function showHelp() {
 $('help').onclick = showHelp;
 function enter(game) {
   motion = null;
+  readyPanel = false;
+  placingType = null;
   closeModal();
   s = game;
   chooseMode(s.mode || 'campaign');
@@ -779,15 +784,20 @@ function selectedUnit() {
   const e = byId(s, selection[0]);
   return e?.house === s.house ? e : null;
 }
+function selectedBlueprint() {
+  const ready = selectedUnit()?.completed;
+  return placingType === null ? ready?.[0] : ready?.find((j) => j.kind === placingType);
+}
 function placingKind() {
-  const j = selectedUnit()?.job;
-  return j && j.progress >= 1 && types[j.kind].building ? j.kind : null;
+  return selectedBlueprint()?.kind ?? null;
 }
 function select(e) {
   pick(e ? [e.id] : []);
 }
 function pick(ids) {
   selection = ids;
+  readyPanel = false;
+  placingType = null;
   mode = '';
   lastPanel = '';
   tone(350);
@@ -830,7 +840,12 @@ function interact(p, context = false) {
   if (placingKind() && !context && (!target || target.house !== s.house || target.id === unit.id)) {
     if (
       placement(s, placingKind(), x, y).ok &&
-      issue({ type: 'place', id: selection[0], serial: unit.job.serial ?? 0, point: { x, y } })
+      issue({
+        type: 'place',
+        id: selection[0],
+        serial: selectedBlueprint().serial,
+        point: { x, y },
+      })
     ) {
       tone(550);
       mode = '';
@@ -869,9 +884,15 @@ function interact(p, context = false) {
       return;
     }
     if (issueUnits(units, mode, { x: x + 0.5, y: y + 0.5 }, target)) {
+      const escort =
+        !mode &&
+        context &&
+        target?.house === s.house &&
+        target.kind === 'harvester' &&
+        units.some((u) => types[u.kind].damage);
       mode = '';
       tone(225);
-      notice('Приказ принят.');
+      notice(escort ? 'Охрана сопровождает харвестер.' : 'Приказ принят.');
       lastPanel = '';
     } else notice('Приказ недоступен для этой цели.');
   } else if (target && !context) {
@@ -924,7 +945,8 @@ canvas.onpointerup = (ev) => {
       d.button === 2 ||
         (d.touchStart !== null &&
           performance.now() - d.touchStart >= 450 &&
-          canRally(selectedUnit())),
+          (canRally(selectedUnit()) ||
+            controllable(s, selection).some((u) => types[u.kind].damage))),
     );
 };
 canvas.onpointercancel = () => (drag = null);
@@ -1040,6 +1062,9 @@ function control(e) {
     selection,
     e?.id,
     e?.kind,
+    readyPanel,
+    placingType,
+    e?.completed?.map((j) => j.serial),
     e?.job?.kind,
     e?.job?.serial,
     e?.queue?.map((j) => [j.kind, j.serial]),
@@ -1077,6 +1102,7 @@ function control(e) {
       r.textContent = detail;
       b.append(l, r);
       box.append(kind ? productionChoice(b, kind, s.house) : b);
+      return b;
     };
     const hint = (text) => {
       const p = document.createElement('p');
@@ -1106,37 +1132,111 @@ function control(e) {
     } else if (!e) {
       hint('Нажмите на свой отряд или здание на карте.');
     } else if (e.w) {
-      for (const [k, t] of Object.entries(types)) {
-        if (
-          k === 'yard' ||
-          (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
-          t.level > s.level
-        )
-          continue;
-        const open = available(s, e, k);
-        const need = t.needs || 'research';
-        action(
-          nameOf(k, s.house),
-          open ? price(s, e, k) + ' кр.' : 'Нужно: ' + types[need].name,
-          () => {
-            if (issue({ type: 'produce', id: e.id, kind: k })) {
-              tone(470);
-              notice('Заказ принят.');
-            }
-          },
-          !open || s.credits < price(s, e, k),
-          false,
-          k,
-        );
+      if (e.kind === 'yard') {
+        const tabs = document.createElement('div');
+        tabs.className = 'yard-tabs';
+        for (const [label, ready] of [
+          ['Заказать', false],
+          ['Разместить · ' + (e.completed?.length ?? 0), true],
+        ]) {
+          const tab = button(label, 'choice', () => {
+            readyPanel = ready;
+            paint();
+          });
+          tab.setAttribute('aria-pressed', String(readyPanel === ready));
+          tab.dataset.order = ready ? 'Готовые постройки' : 'Каталог построек';
+          tabs.append(tab);
+        }
+        box.append(tabs);
       }
+      const port = e.kind === 'starport';
+      const unloading = port && e.freightAt <= s.clock;
+      if (port) {
+        hint(
+          e.job
+            ? 'Груз фрегата · ' + (1 + (e.queue?.length ?? 0)) + ' ед.'
+            : 'Первая покупка вызывает фрегат. Добавляйте технику до посадки.',
+        );
+        if (e.job) {
+          const status = document.createElement('p');
+          status.className = 'orderhint';
+          status.id = 'freightStatus';
+          box.append(status);
+        }
+      }
+      if (e.kind === 'yard' && readyPanel) {
+        const ready = e.completed ?? [];
+        hint(
+          ready.length
+            ? 'Выберите готовую постройку, затем укажите место на карте.'
+            : 'Здесь появятся готовые постройки.',
+        );
+        const grouped = new Map();
+        for (const job of ready) {
+          if (!grouped.has(job.kind)) grouped.set(job.kind, []);
+          grouped.get(job.kind).push(job);
+        }
+        const selected = selectedBlueprint();
+        for (const [kind, jobs] of grouped) {
+          const active = selected?.kind === kind;
+          const b = action(
+            nameOf(kind, e.house),
+            '×' + jobs.length,
+            () => {
+              placingType = kind;
+              notice('Укажите площадку · ' + nameOf(kind, e.house));
+            },
+            false,
+            active,
+          );
+          b.setAttribute('aria-pressed', String(active));
+        }
+        if (selected)
+          action(
+            'Отменить готовый заказ',
+            '+' + (selected.paid ?? types[selected.kind].cost) + ' кр.',
+            () => {
+              issue({ type: 'cancel', id: e.id, serial: selected.serial });
+            },
+          );
+      } else
+        for (const [k, t] of Object.entries(types)) {
+          if (
+            k === 'yard' ||
+            (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
+            t.level > s.level
+          )
+            continue;
+          const open = available(s, e, k);
+          const need = t.needs || 'research';
+          action(
+            nameOf(k, s.house),
+            unloading
+              ? 'Идёт разгрузка'
+              : open
+                ? price(s, e, k) + ' кр.'
+                : 'Нужно: ' + types[need].name,
+            () => {
+              if (issue({ type: 'produce', id: e.id, kind: k })) {
+                tone(470);
+                notice('Заказ принят.');
+              }
+            },
+            !open || s.credits < price(s, e, k),
+            false,
+            k,
+          );
+        }
       if (e.job) {
         const j = e.job;
         hint(
-          j.progress >= 1
-            ? types[j.kind].building
-              ? 'Готово · укажите площадку на карте.'
-              : 'Готово · ожидает свободный выезд.'
-            : 'Производство · ' + nameOf(j.kind, s.house),
+          port
+            ? 'В трюме · ' + nameOf(j.kind, s.house)
+            : j.progress >= 1
+              ? types[j.kind].building
+                ? 'Готово · укажите площадку на карте.'
+                : 'Готово · ожидает свободный выезд.'
+              : 'Производство · ' + nameOf(j.kind, s.house),
         );
         const bar = document.createElement('div');
         bar.className = 'progress';
@@ -1144,13 +1244,24 @@ function control(e) {
         bar.setAttribute('aria-label', nameOf(j.kind, s.house));
         bar.innerHTML = '<i id="progressFill"></i>';
         box.append(bar);
-        action('Отменить заказ', '↩', () => {
-          issue({ type: 'cancel', id: e.id, serial: j.serial ?? 0 });
-          mode = '';
-        });
+        action(
+          'Отменить заказ',
+          '↩',
+          () => {
+            issue({ type: 'cancel', id: e.id, serial: j.serial ?? 0 });
+            mode = '';
+          },
+          unloading,
+        );
         for (const [i, job] of (e.queue ?? []).entries()) {
-          action('Убрать из очереди · ' + (i + 1) + '. ' + nameOf(job.kind, s.house), '×', () =>
-            issue({ type: 'cancel', id: e.id, serial: job.serial }),
+          action(
+            (port ? 'Из груза · ' : 'Убрать из очереди · ') +
+              (i + (port ? 2 : 1)) +
+              '. ' +
+              nameOf(job.kind, s.house),
+            '×',
+            () => issue({ type: 'cancel', id: e.id, serial: job.serial }),
+            unloading,
           );
         }
       }
@@ -1245,6 +1356,15 @@ function control(e) {
                   : 'Стоит')
           : '')
       : '';
+  const escorts = units.filter((u) => u.order === 'escort');
+  if (escorts.length)
+    $('health').textContent += multi ? ' · Охрана: ' + escorts.length : ' · Сопровождает харвестер';
+  const freight = $('freightStatus');
+  if (freight && e?.job)
+    freight.textContent =
+      e.freightAt <= s.clock
+        ? 'Фрегат на площадке · освободите выезд.'
+        : 'До посадки · ' + Math.ceil(e.freightAt - s.clock) + ' с';
   const fill = $('progressFill');
   if (fill && e?.job) {
     const percent = Math.floor(100 * e.job.progress);
@@ -1283,7 +1403,7 @@ function paint() {
     performance.now() < notifyUntil
       ? notification
       : placingKind()
-        ? 'Выберите скалу рядом с базой.'
+        ? 'Разместить: ' + nameOf(placingKind(), s.house) + ' · выберите скалу рядом с базой.'
         : s.log[0]?.msg || '';
   if ($('message').textContent !== statusMessage) $('message').textContent = statusMessage;
 }

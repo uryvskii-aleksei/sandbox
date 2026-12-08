@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSkirmish, tick, restore, order, storage, byId } from '../site/game.js';
 import { controllable, unitsInBox, saveGroup, commandUnits } from '../site/groups.js';
+import { applyCommand } from '../site/commands.js';
 import { index, W, H } from '../site/map.js';
 const game = () => createSkirmish('atreides', 'ordos', 210);
 const unit = (s, kind) => s.objects.find((e) => e.kind === kind && e.house === s.house);
@@ -100,4 +101,36 @@ test('Рамка в обе стороны, разные места сбора, �
   byId(copy, picked[0]).hp = 0;
   byId(copy, picked[1]).house = 'ordos';
   assert.equal(controllable(copy, copy.groups['1']).length, group.length - 2);
+});
+test('Группа охраняет харвестер на поле и у завода, стреляет и принимает новый приказ', () => {
+  let s = game();
+  const h = unit(s, 'harvester'),
+    tank = unit(s, 'tank'),
+    trike = unit(s, 'trike');
+  const ids = [tank.id, trike.id, h.id];
+  const cmd = { type: 'units', ids, mode: '', target: h.id, point: { x: h.x, y: h.y } };
+  assert.ok(applyCommand(s, cmd));
+  assert.equal(h.order, 'harvest');
+  s = restore(JSON.stringify(s));
+  const leader = byId(s, h.id),
+    guard = byId(s, tank.id),
+    scout = byId(s, trike.id);
+  const nearby = () =>
+    [guard, scout].every((u) => Math.hypot(u.x - leader.x, u.y - leader.y) < 3.5);
+  until(s, () => leader.cargo > 0 && nearby());
+  assert.notDeepEqual(guard.dest, scout.dest);
+  const enemy = s.objects.find((e) => e.kind === 'infantry' && e.house !== s.house);
+  enemy.x = guard.x + 0.9;
+  enemy.y = guard.y;
+  until(s, () => enemy.hp < enemy.max, 4);
+  enemy.hp = 0;
+  until(s, () => s.earned > 0 && nearby());
+  assert.equal(guard.escortId, leader.id);
+  assert.equal(scout.order, 'escort');
+  assert.ok(order(s, scout.id, 'move', { x: scout.x, y: scout.y }));
+  assert.equal(scout.escortId, undefined);
+  leader.hp = 0;
+  tick(s, 0.1);
+  assert.equal(guard.order, 'guard');
+  assert.equal(guard.escortId, undefined);
 });

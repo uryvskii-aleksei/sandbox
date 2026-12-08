@@ -89,7 +89,7 @@ test('Бетон меняет прочность. Песок и занятое �
   advance(s, 8);
   assert.equal(place(s, b.id, b.x, b.y), false);
   assert.equal(place(s, b.id, 0, 0), false);
-  assert.equal(b.job.progress, 1);
+  assert.equal(b.completed[0].progress, 1);
   assert.ok(place(s, b.id, p.x, p.y));
   assert.equal(power(s).supply, 100);
 });
@@ -253,7 +253,7 @@ test('Червь поглощает машину на песке, уход на 
     assert.equal(Boolean(byId(s, u.id)), escape);
   }
 });
-test('Двор ждёт размещения, казармы выпускают очередь независимо, устаревшая отмена безопасна', () => {
+test('Готовые заказы двора ждут независимо от казарм, устаревшая отмена безопасна', () => {
   const s = createSkirmish('atreides', 'ordos', 11),
     b = yard(s);
   const barracks = s.objects.find((e) => e.kind === 'barracks' && e.house === s.house);
@@ -265,11 +265,14 @@ test('Двор ждёт размещения, казармы выпускают 
   advance(s, 2 * Math.max(types.slab.time, types.infantry.time) * 2 + 1);
   assert.equal(count(), before + 2);
   assert.equal(barracks.job, null);
-  assert.equal(b.job.progress, 1);
-  assert.equal(b.queue[0].progress, 0);
+  assert.deepEqual(
+    b.completed.map((j) => j.kind),
+    ['slab', 'wind'],
+  );
+  assert.equal(b.job, null);
   const p = location(s, 'slab');
   assert.ok(place(s, b.id, p.x, p.y));
-  assert.equal(b.job.serial, cancelled);
+  assert.equal(b.completed[0].serial, cancelled);
   assert.ok(applyCommand(s, { type: 'cancel', id: b.id, serial: cancelled }));
   assert.equal(applyCommand(s, { type: 'cancel', id: b.id, serial: cancelled }), false);
 });
@@ -372,4 +375,123 @@ test('У всех заказов каждого дома есть описани
     for (const [k, t] of Object.entries(types))
       if (t.producer) assert.ok(productionHelp(k, h)?.trim(), h + ' ' + k);
   assert.equal(new Set(houseOrder.map((h) => productionHelp('palace', h))).size, 3);
+});
+test('Космопорт доставляет весь оплаченный груз одним рейсом и разводит технику к флагу', () => {
+  let s = createSkirmish('atreides', 'ordos', 240);
+  build(s, 'starport');
+  const id = s.objects.find((e) => e.kind === 'starport').id,
+    getPort = () => byId(s, id);
+  const buy = (kind) => applyCommand(s, { type: 'produce', id, kind });
+  const cancel = (serial) => applyCommand(s, { type: 'cancel', id, serial });
+  const before = s.credits;
+  assert.ok(buy('trike'));
+  const arrival = getPort().freightAt,
+    initial = getPort().job;
+  advance(s, 2);
+  assert.ok(buy('quad'));
+  assert.ok(buy('tank'));
+  const paid = getPort().queue.reduce((sum, j) => sum + j.paid, 0);
+  assert.ok(cancel(initial.serial));
+  assert.equal(cancel(initial.serial), false);
+  assert.equal(s.credits, before - paid);
+  assert.equal(getPort().freightAt, arrival);
+  assert.ok(applyCommand(s, { type: 'rally', id, point: { x: s.home.x - 4, y: s.home.y } }));
+  s = restore(JSON.stringify(s));
+  const start = s.nextId,
+    units = () =>
+      s.objects.filter(
+        (e) => e.id >= start && e.house === s.house && ['tank', 'quad'].includes(e.kind),
+      );
+  advance(s, arrival - s.clock - 0.3);
+  assert.equal(units().length, 0);
+  advance(s, 0.4);
+  assert.deepEqual(
+    units().map((e) => e.kind),
+    ['quad', 'tank'],
+  );
+  assert.equal(new Set(units().map((e) => index(e.dest.x, e.dest.y))).size, 2);
+  assert.equal(getPort().job, null);
+  assert.equal(getPort().freightAt, undefined);
+  assert.ok(buy('trike'));
+  assert.ok(getPort().freightAt > arrival);
+  assert.ok(cancel(getPort().job.serial));
+  assert.equal(getPort().freightAt, undefined);
+});
+test('Старый заказ и частично разгруженный фрегат переживают загрузку при перекрытом выезде', () => {
+  let s = createSkirmish('atreides', 'ordos', 240);
+  build(s, 'starport');
+  const id = s.objects.find((e) => e.kind === 'starport').id,
+    port = () => byId(s, id);
+  for (const k of ['tank', 'quad']) assert.ok(produce(s, id, k));
+  delete port().freightAt;
+  port().job.progress = 0.5;
+  s = restore(JSON.stringify(s));
+  const eta = port().freightAt;
+  assert.ok(eta > s.clock && eta < s.clock + 18);
+  for (let y = port().y - 1; y <= port().y + port().h; y++)
+    for (let x = port().x - 1; x <= port().x + port().w; x++) s.cells[index(x, y)] = 'ridge';
+  const first = s.nextId,
+    count = () =>
+      s.objects.filter(
+        (e) => e.id >= first && e.house === s.house && ['tank', 'quad'].includes(e.kind),
+      ).length;
+  advance(s, eta - s.clock + 0.2);
+  assert.equal(count(), 0);
+  assert.equal(cancelJob(s, id), false);
+  assert.equal(produce(s, id, 'quad'), false);
+  const open = { x: port().x - 1, y: port().y - 1 };
+  s.cells[index(open.x, open.y)] = 'rock';
+  tick(s, 0.1);
+  assert.equal(count(), 1);
+  assert.equal(port().job.kind, 'quad');
+  s = restore(JSON.stringify(s));
+  advance(s, 1);
+  assert.equal(count(), 1);
+  const tank = s.objects.find((e) => e.id >= first && e.house === s.house && e.kind === 'tank');
+  tank.x = port().x + port().w + 2.5;
+  tick(s, 0.1);
+  assert.equal(count(), 2);
+  advance(s, 1);
+  assert.equal(count(), 2);
+  assert.equal(port().job, null);
+});
+test('Ветроловушка заказывается первой и размещается на большой плите из второго заказа', () => {
+  let s = createSkirmish('atreides', 'ordos', 240);
+  const id = yard(s).id;
+  assert.ok(produce(s, id, 'wind'));
+  const wind = yard(s).job.serial;
+  assert.ok(produce(s, id, 'slab4'));
+  const slab = yard(s).queue[0].serial;
+  advance(s, 20);
+  s = restore(JSON.stringify(s));
+  assert.deepEqual(
+    yard(s).completed.map((j) => j.serial),
+    [wind, slab],
+  );
+  const p = location(s, 'slab4');
+  const placeOne = (serial) => applyCommand(s, { type: 'place', id, serial, point: p });
+  assert.ok(placeOne(slab));
+  assert.equal(placeOne(slab), false);
+  assert.equal(applyCommand(s, { type: 'cancel', id, serial: slab }), false);
+  assert.ok(placeOne(wind));
+  const built = s.objects.find((e) => e.kind === 'wind' && e.x === p.x && e.y === p.y);
+  assert.equal(built.hp, built.max);
+  assert.equal(yard(s).completed.length, 0);
+});
+test('Сохранение со старым готовым заказом продолжает очередь и сохраняет предпосылки', () => {
+  let s = createGame('atreides', 2);
+  const id = yard(s).id,
+    initialCredits = s.credits;
+  assert.ok(produce(s, id, 'wind'));
+  assert.ok(produce(s, id, 'refinery'));
+  yard(s).job.progress = 1;
+  delete yard(s).job.serial;
+  s = restore(JSON.stringify(s));
+  assert.equal(yard(s).completed[0].kind, 'wind');
+  assert.equal(yard(s).job.kind, 'refinery');
+  const cancel = { type: 'cancel', id, serial: yard(s).completed[0].serial };
+  assert.ok(applyCommand(s, cancel));
+  assert.equal(yard(s).job, null);
+  assert.equal(applyCommand(s, cancel), false);
+  assert.equal(s.credits, initialCredits);
 });

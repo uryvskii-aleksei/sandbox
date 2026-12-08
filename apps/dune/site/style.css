@@ -963,3 +963,16 @@ dialog .actions button {
     font-size: 14px;
   }
 }
+
+.yard-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.yard-tabs .choice {
+  justify-content: center;
+}
+.yard-tabs [aria-pressed='true'] {
+  color: var(--gold);
+  border-color: currentColor;
+}

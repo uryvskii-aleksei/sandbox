@@ -2,7 +2,7 @@ import {
   byId,
   setRallyPoint,
   produce,
-  cancelJob,
+  cancelOrder,
   place,
   palacePower,
   repair,
@@ -29,13 +29,10 @@ export function applyCommand(s, c) {
       return setRallyPoint(s, e.id, c.point);
     case 'produce':
       return Object.hasOwn(types, c.kind) && produce(s, e.id, c.kind);
-    case 'cancel': {
-      if (!e.job) return false;
-      const position = [e.job, ...(e.queue ?? [])].findIndex((j) => (j.serial ?? 0) === c.serial);
-      return cancelJob(s, e.id, position);
-    }
+    case 'cancel':
+      return cancelOrder(s, e, c.serial);
     case 'place':
-      return e.job && (e.job.serial ?? 0) === c.serial && place(s, e.id, c.point.x, c.point.y);
+      return Number.isInteger(c.serial) && place(s, e.id, c.point.x, c.point.y, c.serial);
     case 'palace':
       return palacePower(s, e.id, c.point);
     case 'repair':

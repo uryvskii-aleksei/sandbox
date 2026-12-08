@@ -45,8 +45,14 @@ function destinations(s, units, point) {
 export function commandUnits(s, units, mode, point = null, target = null) {
   const moves = [],
     others = [];
+  const escort =
+    !mode &&
+    target?.kind === 'harvester' &&
+    target.house === s.house &&
+    units.some((u) => types[u.kind].damage);
   for (const unit of units) {
-    let action = mode;
+    if (escort && !types[unit.kind].damage) continue;
+    let action = escort ? 'escort' : mode;
     if (!action) {
       if (target && target.house !== s.house) action = 'attack';
       else if (unit.kind === 'harvester' && target?.kind === 'refinery' && target.house === s.house)

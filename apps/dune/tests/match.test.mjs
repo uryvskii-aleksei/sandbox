@@ -79,6 +79,12 @@ test('Счётчик завода показывает только фактич
   u.refineryId = r.id;
   const credits = s.credits;
   tick(s, 0.1);
+  assert.equal(s.credits, credits);
+  for (let i = 0; i < 200 && u.docking?.phase !== 'unload'; i++) tick(s, 0.1);
+  assert.equal(u.docking?.phase, 'unload');
+  assert.ok(u.y > r.y && u.y < r.y + r.h);
+  assert.equal(s.credits, credits);
+  tick(s, 0.1);
   assert.ok(r.unloading.delivered > 0);
   assert.equal(r.unloading.total, 89);
   assert.equal(s.credits - credits, r.unloading.delivered);

@@ -414,8 +414,11 @@ body.in-battle {
   font-size: 9px;
   letter-spacing: 1px;
   color: #d7d4c4;
-  background: #292d25;
-  border-bottom: 1px solid #4c4f40;
+  background: linear-gradient(180deg, #454338 0, #33352c 12%, #292b24 70%, #262820);
+  box-shadow:
+    inset 0 1px #77705a70,
+    inset 0 -1px #11130f;
+  border-bottom: 1px solid #504d3c;
 }
 .panelbar > span:last-child {
   color: #afaf9d;
@@ -474,6 +477,10 @@ body.in-battle {
   color: #a9aa98;
 }
 .console aside {
+  background: linear-gradient(105deg, #2c2d24, #20231e 55%, #26271f);
+  box-shadow:
+    inset 2px 0 #72695155,
+    inset 4px 0 #13161185;
   border-left: 1px solid var(--line);
   min-width: 0;
   min-height: 0;
@@ -525,8 +532,11 @@ body.in-battle {
 #portrait {
   width: 64px;
   height: 53px;
-  background: #191d17;
-  border: 1px solid #3e4539;
+  background: radial-gradient(ellipse at 45% 68%, #3b3b2b, #191d17 80%);
+  box-shadow:
+    inset 0 2px 5px #080a07b0,
+    0 1px #82765d68;
+  border: 1px solid #4d4d3d;
 }
 .choice {
   display: flex;
@@ -538,7 +548,14 @@ body.in-battle {
   padding: 7px 9px;
   margin-top: 5px;
   border-color: #4d5043;
-  background: #2d3129;
+  background: linear-gradient(175deg, #393b30, #2f332a 53%, #2a2d25);
+  box-shadow:
+    inset 0 1px #8e86624a,
+    inset 0 -1px #12150fb0,
+    0 1px 2px #11130f70;
+}
+.choice:active:enabled {
+  box-shadow: inset 0 2px 3px #11130fa0;
 }
 .choice span:last-child {
   font: 10px var(--mono);

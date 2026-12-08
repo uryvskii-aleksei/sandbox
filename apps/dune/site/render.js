@@ -1,3 +1,4 @@
+import { drawGroundDetails } from './environment.js';
 import { cellIndex, inBounds, center, ring } from './map.js';
 import { types, sideColor, stats, flying, foot } from './data.js';
 import { placement, power } from './game.js';
@@ -55,15 +56,34 @@ export async function loadArt() {
     await img.decode();
     return img;
   };
-  const [sheet, extra, terrain, headings, frigate] = await Promise.all(
-    ['units.png', 'arsenal.png', 'terrain.jpg', 'headings.webp', 'frigate.webp'].map(get),
-  );
-  const width = 896,
+  const [sheet, extra, terrain, headings, frigate, refinery, outcrops, foundation] =
+    await Promise.all(
+      [
+        'units.png',
+        'arsenal.png',
+        'terrain.jpg',
+        'headings.webp',
+        'frigate.webp',
+        'refinery.webp',
+        'outcrops.webp',
+        'foundation.webp',
+      ].map(get),
+    );
+  const width = Math.ceil(Math.max(sheet.width, extra.width) / 4) * 4,
     combined = makeCanvas(width, width * 2),
     g = combined.getContext('2d');
   g.drawImage(sheet, 0, 0, width, width);
   g.drawImage(extra, 0, width, width, width);
-  return { sheet: combined, headings, frames: new Map(), terrain, frigate };
+  return {
+    sheet: combined,
+    headings,
+    frames: new Map(),
+    terrain,
+    frigate,
+    refinery,
+    outcrops,
+    foundation,
+  };
 }
 export function sprite(
   g,
@@ -89,6 +109,10 @@ export function sprite(
   const frame = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
   const key = house + ':' + n + ':' + (row === undefined ? 0 : frame);
   let image = art.frames.get(key);
+  if (!image && kind === 'refinery') {
+    image = houseArt(art.refinery, house);
+    art.frames.set(key, image);
+  }
   if (!image) {
     const mobile = row !== undefined,
       sheet = mobile ? art.headings : art.sheet;
@@ -117,20 +141,130 @@ export function sprite(
     if (!shadow) {
       shadow = makeCanvas(image.width, image.height);
       const ctx = shadow.getContext('2d');
+      ctx.filter = 'blur(' + Math.max(1, image.width * 0.013) + 'px)';
       ctx.drawImage(image, 0, 0);
+      ctx.filter = 'none';
       ctx.globalCompositeOperation = 'source-in';
       ctx.fillStyle = '#352a26';
       ctx.fillRect(0, 0, shadow.width, shadow.height);
       art.frames.set(shadowKey, shadow);
     }
     g.save();
-    g.translate(x + w * 0.15, y + h * 0.22);
+    g.translate(x + w * 0.11, y + h * 0.16);
     g.transform(1, 0, -0.23, 0.79, 0, 0);
-    g.globalAlpha = 0.3;
+    g.globalAlpha = 0.25;
     g.drawImage(shadow, -w / 2, -h / 2, w, h);
     g.restore();
   }
   g.drawImage(image, x - w / 2, y - h / 2, w, h);
+}
+// Переносим пыль вдоль поверхности к заборному гребню перед машиной.
+function drawIntake(g, u, time) {
+  g.save();
+  g.translate(u.x, u.y);
+  g.rotate(u.angle - Math.PI);
+  const plume = g.createRadialGradient(0, -0.49, 0.04, 0, -0.56, 0.61);
+  plume.addColorStop(0, '#63371655');
+  plume.addColorStop(0.48, '#a8663250');
+  plume.addColorStop(1, '#b5753900');
+  g.fillStyle = plume;
+  g.beginPath();
+  g.ellipse(0, -0.59, 0.47, 0.41, 0, 0, Math.PI * 2);
+  g.fill();
+  g.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    const side = i % 2 ? 1 : -1,
+      phase = (time * 0.92 + i * 0.382) % 1;
+    const x = side * (0.14 + Math.floor(i / 2) * 0.1),
+      y = -0.9 - 0.12 * Math.sin(i * 2.6);
+    g.strokeStyle = 'rgba(97,52,26,' + (0.09 + 0.2 * Math.sin(phase * Math.PI)) + ')';
+    g.lineWidth = 0.018 + 0.019 * phase;
+    g.beginPath();
+    g.moveTo(x * (1 - 0.43 * phase), y + 0.37 * phase);
+    g.quadraticCurveTo(
+      x * (0.91 - 0.46 * phase),
+      y + 0.4 * phase + 0.07,
+      x * (0.67 - 0.43 * phase),
+      y + 0.4 * phase + 0.13,
+    );
+    g.stroke();
+  }
+  g.restore();
+}
+function drawDocked(g, art, b, u, time, still) {
+  const d = u.docking,
+    front = d.dy === 1,
+    x = front ? b.x + Math.floor(b.w / 2) + 0.5 : d.x;
+  g.save();
+  g.translate(x, d.y);
+  g.rotate(Math.atan2(-d.dx, d.dy));
+  // Крыша и боковые стойки естественно перекрывают кабину, когда машина заезжает в ворота.
+  const lintel = front ? -1.21 : -0.66,
+    apron = front ? -0.5 : -0.49;
+  g.beginPath();
+  g.moveTo(-2.3, 1.4);
+  g.lineTo(-2.3, apron);
+  g.lineTo(-0.43, apron);
+  g.lineTo(-0.43, lintel);
+  g.lineTo(0.43, lintel);
+  g.lineTo(0.43, apron);
+  g.lineTo(2.3, apron);
+  g.lineTo(2.3, 1.4);
+  g.closePath();
+  g.clip();
+  const depth = (u.x - d.x) * d.dx + (u.y - d.y) * d.dy;
+  const receiving =
+    d.phase === 'unload' && b.unloading?.unit === u.id && time - b.unloading.at < 0.3;
+  if (receiving) {
+    // Под выпускным люком видна короткая непрерывная осыпь и пыль на решётке.
+    const lip = front ? -0.92 : -0.66;
+    const sway = still ? 0 : Math.sin(time * 9) * 0.025;
+    const fall = g.createLinearGradient(0, lip, 0, lip + 0.28);
+    fall.addColorStop(0, '#593418e0');
+    fall.addColorStop(0.48, '#be7846bb');
+    fall.addColorStop(1, '#bf865000');
+    g.fillStyle = fall;
+    g.beginPath();
+    g.moveTo(-0.11, lip);
+    g.lineTo(0.11, lip);
+    g.quadraticCurveTo(0.12, lip + 0.13, 0.22 + sway, lip + 0.26);
+    g.lineTo(-0.22 + sway, lip + 0.26);
+    g.quadraticCurveTo(-0.08, lip + 0.12, -0.11, lip);
+    g.fill();
+    const glow = g.createRadialGradient(0, lip + 0.23, 0.02, 0, lip + 0.23, 0.42);
+    glow.addColorStop(
+      0,
+      'rgba(188,112,53,' + (still ? 0.31 : 0.32 + 0.09 * Math.sin(time * 6)) + ')',
+    );
+    glow.addColorStop(1, '#a66e3400');
+    g.fillStyle = glow;
+    g.fillRect(-0.44, -1.2, 0.88, 0.94);
+    g.fillStyle = '#21180f66';
+    for (let slat = 0; slat < 4; slat++) g.fillRect(-0.32, -0.68 - slat * 0.06, 0.64, 0.018);
+  }
+  // Рисуем машину в мировом курсе даже у бокового сервисного въезда.
+  g.rotate(-Math.atan2(-d.dx, d.dy));
+  sprite(
+    g,
+    art,
+    u.kind,
+    u.house,
+    u.x - x,
+    u.y - d.y,
+    1.32 * 1.06,
+    1.32 * 1.08,
+    u.angle - Math.PI,
+    true,
+  );
+  g.rotate(Math.atan2(-d.dx, d.dy));
+  const shadow = g.createLinearGradient(0, lintel, 0, apron);
+  shadow.addColorStop(0, '#1b160fe0');
+  shadow.addColorStop(1, '#25190e00');
+  if (depth < -0.3) {
+    g.fillStyle = shadow;
+    g.fillRect(-0.43, lintel, 0.86, apron - lintel);
+  }
+  g.restore();
 }
 export class Field {
   constructor(canvas, mini, art) {
@@ -141,6 +275,14 @@ export class Field {
     this.zoom = 1;
     this.fog = makeCanvas(1, 1);
     this.fogBrush = makeFogBrush();
+    this.contact = makeCanvas(96, 96);
+    const shadow = this.contact.getContext('2d'),
+      falloff = shadow.createRadialGradient(48, 48, 2, 48, 48, 46);
+    falloff.addColorStop(0, '#24180f8c');
+    falloff.addColorStop(0.54, '#291c1266');
+    falloff.addColorStop(1, '#36281e00');
+    shadow.fillStyle = falloff;
+    shadow.fillRect(0, 0, 96, 96);
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     this.reset();
   }
@@ -243,22 +385,17 @@ export class Field {
     g.save();
     g.scale(cell, cell);
     g.translate(-this.left, -this.top);
-    g.drawImage(this.terrain.canvas, 0, 0, s.width, s.height);
-    for (let k = 0; k < s.slabs.length; k++)
-      if (s.slabs[k]) {
-        const x = k % s.width,
-          y = Math.floor(k / s.width);
-        g.fillStyle = '#afa48d';
-        g.fillRect(x + 0.015, y + 0.015, 0.97, 0.97);
-        g.strokeStyle = '#796f61';
-        g.lineWidth = 0.018;
-        g.strokeRect(x + 0.08, y + 0.08, 0.84, 0.84);
-        g.fillStyle = '#736a5d';
-        for (const d of [0.12, 0.84]) {
-          g.fillRect(x + d, y + 0.12, 0.035, 0.035);
-          g.fillRect(x + d, y + 0.84, 0.035, 0.035);
-        }
-      }
+    g.imageSmoothingQuality = 'high';
+    this.terrain.draw(g, s, this.left, this.top, this.w / cell, this.h / cell, cell * this.scale);
+    drawGroundDetails(
+      g,
+      this.art,
+      s,
+      this.left,
+      this.top,
+      this.left + this.w / cell,
+      this.top + this.h / cell,
+    );
     if (placing) {
       g.lineWidth = 0.017;
       g.strokeStyle = '#e4d6ae55';
@@ -275,42 +412,40 @@ export class Field {
           if (s.seen[cellIndex(s, x, y)] && s.cells[cellIndex(s, x, y)] === 'rock')
             g.strokeRect(x, y, 1, 1);
     }
+    const docked = new Map(s.objects.filter((e) => e.docking).map((u) => [u.docking.ref, u]));
     for (const e of [...s.objects].sort((a, b) => a.y + a.h - b.y - b.h)) {
+      if (e.docking && s.objects.some((b) => b.id === e.docking.ref)) continue;
       const p = center(e);
       if (!inBounds(s, p.x, p.y) || !s.seen[cellIndex(s, p.x, p.y)]) continue;
       const selected = selection.includes(e.id);
       const w = e.w || { infantry: 0.66, trike: 0.85, harvester: 1.32 }[e.kind] || 1.06,
         h = e.h || w;
+      if (
+        e.kind === 'harvester' &&
+        e.order === 'harvest' &&
+        !e.path.length &&
+        s.clock - e.intakeAt < 0.35
+      )
+        drawIntake(g, e, this.reducedMotion.matches ? 0 : s.clock);
       if (!this.reducedMotion.matches && !e.w && !flying(e.kind) && !foot(e.kind)) {
         const ground = s.cells[cellIndex(s, e.x, e.y)];
-        const gathering =
-          e.kind === 'harvester' && e.order === 'harvest' && !e.path.length && ground === 'spice';
-        if ((ground === 'sand' || ground === 'spice') && (e.path.length || gathering)) {
+        if ((ground === 'sand' || ground === 'spice') && e.path.length) {
           const heading = e.angle + (e.kind === 'harvester' ? Math.PI : 0);
           for (let i = 0; i < 3; i++) {
             const phase = (s.clock * 0.95 + e.id * 0.37 + i / 3) % 1;
-            const behind = (gathering ? 0.38 : 0.3) + phase * (gathering ? 0.3 : 0.9);
+            const behind = 0.3 + phase * 0.9;
             const spread = Math.sin(e.id + i * 2.6 + phase * 2) * (0.1 + 0.14 * phase);
             const x = e.x - Math.sin(heading) * behind + Math.cos(heading) * spread;
             const y = e.y + Math.cos(heading) * behind + Math.sin(heading) * spread;
             g.beginPath();
-            g.fillStyle = gathering
-              ? 'rgba(190,94,40,' + (1 - phase) * 0.43 + ')'
-              : 'rgba(226,187,125,' + (1 - phase) * 0.36 + ')';
+            g.fillStyle = 'rgba(226,187,125,' + (1 - phase) * 0.36 + ')';
             g.ellipse(x, y, 0.09 + phase * 0.21, 0.06 + phase * 0.12, 0, 0, 2 * Math.PI);
             g.fill();
           }
         }
       }
       // Мягкая полутень и плотная контактная тень лежат на поверхности при любом курсе.
-      g.fillStyle = 'rgba(41,27,17,.14)';
-      g.beginPath();
-      g.ellipse(p.x + 0.1, p.y + 0.13, w * 0.44, h * 0.33, 0, 0, Math.PI * 2);
-      g.fill();
-      g.fillStyle = 'rgba(35,23,12,.23)';
-      g.beginPath();
-      g.ellipse(p.x + 0.05, p.y + 0.1, w * 0.37, h * 0.27, 0, 0, Math.PI * 2);
-      g.fill();
+      g.drawImage(this.contact, p.x - w * 0.47 + 0.06, p.y - h * 0.34 + 0.09, w * 0.94, h * 0.71);
       sprite(
         g,
         this.art,
@@ -323,7 +458,13 @@ export class Field {
         (e.angle || 0) - (e.kind === 'harvester' ? Math.PI : 0),
         true,
       );
-      if (e.w && e.kind !== 'wall') {
+      if (e.kind === 'refinery' && docked.has(e.id)) {
+        const truck = docked.get(e.id);
+        drawDocked(g, this.art, e, truck, s.clock, this.reducedMotion.matches);
+        if (selection.includes(truck.id))
+          this.brackets(g, truck.x - 0.63, truck.y - 0.6, 1.26, 1.2, '#ffdc8d');
+      }
+      if (e.w && e.kind !== 'wall' && e.kind !== 'refinery') {
         g.fillStyle = sideColor(e.house);
         g.fillRect(p.x - 0.23, p.y + h * 0.33, 0.46, 0.046);
       }
@@ -352,26 +493,7 @@ export class Field {
       const delivery = depot.unloading;
       if (!delivery || s.clock - delivery.at > 1.15 || !s.seen[cellIndex(s, depot.x, depot.y)])
         continue;
-      const p = center(depot),
-        unit = s.objects.find((u) => u.id === delivery.unit);
-      const dock = { x: p.x, y: p.y + 0.28 };
-      if (unit && s.clock - delivery.at < 0.3) {
-        g.fillStyle = '#ffc463';
-        for (let i = 0; i < 4; i++) {
-          const f = this.reducedMotion.matches ? (i + 0.5) / 4 : (s.clock * 1.1 + i / 4) % 1;
-          g.beginPath();
-          g.arc(
-            unit.x + (dock.x - unit.x) * f,
-            unit.y + (dock.y - unit.y) * f - 0.1 * Math.sin(f * Math.PI),
-            0.038,
-            0,
-            Math.PI * 2,
-          );
-          g.fill();
-        }
-      }
-      g.fillStyle = '#ffb44e';
-      g.fillRect(dock.x - 0.22, dock.y, 0.44, 0.07);
+      const p = center(depot);
       if (depot.house === s.house) {
         g.save();
         g.translate(p.x, depot.y - 0.18);

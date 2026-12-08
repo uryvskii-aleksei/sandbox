@@ -1,6 +1,9 @@
 import {
   houses,
   houseOrder,
+  campaignHouses,
+  baseHouse,
+  validSide,
   missions,
   types,
   stats,
@@ -11,8 +14,8 @@ import {
   emperor,
 } from './data.js';
 import {
-  W,
-  H,
+  mapSizes,
+  landscapes,
   cellIndex,
   inBounds,
   near,
@@ -26,19 +29,30 @@ import {
   freeNear,
 } from './map.js';
 
-export function createSkirmish(house, opponent, seed = Math.floor(Math.random() * 1000000)) {
+export function createSkirmish(
+  house,
+  opponent,
+  seed = Math.floor(Math.random() * 1000000),
+  size = mapSizes[0],
+  landscape = 'classic',
+) {
   const opponents = Array.isArray(opponent) ? [...opponent] : [opponent];
-  if (!houseOrder.includes(house) || !validRivals(house, opponents))
-    throw new Error('Выберите один или два разных вражеских дома.');
-  return createGame(house, 8, seed % 2, { seed, opponents });
+  if (
+    !houseOrder.includes(house) ||
+    !validRivals(house, opponents) ||
+    !Object.hasOwn(landscapes, landscape) ||
+    !mapSizes.some((m) => m.width === size?.width && m.height === size.height)
+  )
+    throw new Error('Проверьте размер карты и состав соперников.');
+  return createGame(house, 8, seed % 2, { seed, opponents, size, landscape });
 }
 function validRivals(house, opponents) {
   return (
     Array.isArray(opponents) &&
     opponents.length >= 1 &&
-    opponents.length <= 2 &&
+    opponents.length <= 11 &&
     new Set(opponents).size === opponents.length &&
-    opponents.every((h) => houseOrder.includes(h) && h !== house)
+    opponents.every((h) => validSide(h) && h !== house)
   );
 }
 function startingCredits(house, level, skirmish) {
@@ -47,12 +61,25 @@ function startingCredits(house, level, skirmish) {
 }
 export function createGame(house = 'atreides', level = 1, route = 0, skirmish = null) {
   const seed = skirmish?.seed ?? 137 + level * 73 + houseOrder.indexOf(house) * 337 + route * 197;
-  const map = makeMap(seed, level, route);
+  const customGrid =
+    skirmish &&
+    (skirmish.opponents.length > 2 ||
+      skirmish.size.width !== mapSizes[0].width ||
+      skirmish.landscape !== 'classic');
+  const map = makeMap(
+    seed,
+    level,
+    route,
+    skirmish?.size,
+    customGrid ? skirmish.opponents.length + 1 : 0,
+    skirmish?.landscape,
+  );
   const s = {
     version: 1,
     mode: skirmish ? 'skirmish' : 'campaign',
     ...(skirmish
       ? {
+          landscape: skirmish.landscape,
           opponent: skirmish.opponents[0],
           opponents: skirmish.opponents,
           rivalCredits: Object.fromEntries(skirmish.opponents.map((h) => [h, 500 + level * 170])),
@@ -63,8 +90,8 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
     route,
     seed,
     ...map,
-    seen: Array(W * H).fill(0),
-    slabs: Array(W * H).fill(false),
+    seen: Array(map.width * map.height).fill(0),
+    slabs: Array(map.width * map.height).fill(false),
     credits: startingCredits(house, level, skirmish),
     enemyCredits: 500 + level * 170,
     earned: 0,
@@ -92,21 +119,23 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
   spawn(s, house === 'harkonnen' ? 'quad' : 'trike', house, { x: home.x + 2, y: home.y - 2 });
   if (level > 2) spawn(s, 'tank', house, { x: home.x, y: home.y + 3 });
   const rival =
-    skirmish?.opponents[0] ?? houseOrder[(houseOrder.indexOf(house) + (level % 2 ? 1 : 2)) % 3];
+    skirmish?.opponents[0] ??
+    campaignHouses[(campaignHouses.indexOf(house) + (level % 2 ? 1 : 2)) % campaignHouses.length];
   if (level >= 2) enemyBase(s, rival, enemy, skirmish ? 3 : level);
-  if (skirmish?.opponents[1]) enemyBase(s, skirmish.opponents[1], ally, 3);
+  const otherBases = (skirmish?.opponents.slice(1) ?? []).map((side, i) => [
+    side,
+    map.starts?.[i + 2] ?? ally,
+  ]);
+  for (const [side, p] of otherBases) enemyBase(s, side, p, 3);
   if (!skirmish && level >= 8)
     enemyBase(
       s,
-      houseOrder.find((h) => h !== rival && h !== house),
+      campaignHouses.find((h) => h !== rival && h !== house),
       ally,
       level - 3,
     );
   if (!skirmish && level === 9) enemyBase(s, emperor, s.throne, 9);
-  for (const [house, base] of [
-    [rival, enemy],
-    ...(skirmish?.opponents[1] ? [[skirmish.opponents[1], ally]] : []),
-  ]) {
+  for (const [house, base] of [[rival, enemy], ...otherBases]) {
     for (let n = 0; n < Math.min(2 + level, 8); n++)
       spawn(s, n === 0 && level > 2 ? 'tank' : n % 3 ? 'infantry' : 'trike', house, {
         x: base.x - 2 + (n % 3),
@@ -445,7 +474,7 @@ function airSupply(s) {
     } else if (!r || r.house !== run.house) run.done = true;
   }
   s.deliveries = (s.deliveries || []).filter((v) => !v.done);
-  for (const h of Object.keys(houses)) {
+  for (const h of new Set([s.house, ...(s.opponents ?? [...campaignHouses, emperor])])) {
     const r = s.objects.find((e) => e.hp > 0 && e.kind === 'refinery' && e.house === h);
     if (r && !has(s, 'harvester', h) && !s.deliveries.some((d) => d.house === h))
       scheduleHarvester(s, r);
@@ -769,7 +798,7 @@ function fight(s, u) {
   u.cool = turret ? 1.7 : t.cycle;
   if (
     u.kind === 'special' &&
-    u.house === 'ordos' &&
+    baseHouse(u.house) === 'ordos' &&
     !v.w &&
     v.kind !== 'infantry' &&
     !v.originalHouse
@@ -786,7 +815,7 @@ function fight(s, u) {
     return;
   }
   const style =
-    u.kind === 'special' && u.house === 'atreides'
+    u.kind === 'special' && baseHouse(u.house) === 'atreides'
       ? 'sonic'
       : u.kind === 'launcher' || u.kind === 'rocketTurret'
         ? 'rocket'
@@ -805,7 +834,7 @@ export function palacePower(s, id, point) {
     e.kind !== 'palace' ||
     e.ready > 0 ||
     !inBounds(s, point.x, point.y) ||
-    !s.seen[cellIndex(s, point.x, point.y)]
+    (e.house !== 'vernius' && !s.seen[cellIndex(s, point.x, point.y)])
   )
     return false;
   e.ready = 75;
@@ -813,6 +842,14 @@ export function palacePower(s, id, point) {
     for (const v of s.objects)
       if (v.hp > 0 && near(center(v), point) < 3.5) hit(s, e, v, 400, 'rocket');
     s.effects.push({ a: point, b: point, style: 'blast', ttl: 1 });
+  } else if (e.house === 'corrino') {
+    for (let i = 0; i < 4; i++) spawn(s, 'troopers', e.house, point);
+  } else if (e.house === 'ecaz') {
+    for (const u of s.objects)
+      if (!u.w && u.hp > 0 && u.house === e.house && near(u, point) <= 4)
+        u.hp = Math.min(u.max, u.hp + u.max / 2);
+  } else if (e.house === 'vernius') {
+    reveal(s, point.x, point.y, 10);
   } else if (e.house === 'atreides') {
     for (let i = 0; i < 5; i++) spawn(s, 'infantry', e.house, point);
   } else {
@@ -1097,7 +1134,11 @@ export function restore(raw, { live = false } = {}) {
       s.width = 34;
       s.height = 28;
     }
-    if (!((s.width === W && s.height === H) || (s.width === 34 && s.height === 28))) return null;
+    if (!(
+      mapSizes.some((m) => m.width === s.width && m.height === s.height) ||
+      (s.width === 34 && s.height === 28)
+    ))
+      return null;
     for (const key of ['cells', 'spice', 'seen', 'slabs'])
       if (!Array.isArray(s[key]) || s[key].length !== s.width * s.height) return null;
     if (
@@ -1114,7 +1155,8 @@ export function restore(raw, { live = false } = {}) {
       !s.objects.every(
         (e) =>
           Object.hasOwn(types, e.kind) &&
-          Object.hasOwn(houses, e.house) &&
+          validSide(e.house) &&
+          (!e.house.includes('-') || s.opponents?.includes(e.house)) &&
           inBounds(s, e.x, e.y) &&
           Number.isFinite(e.hp) &&
           Number.isFinite(e.max) &&
@@ -1184,18 +1226,20 @@ export function restore(raw, { live = false } = {}) {
       s.enemySites &&
       (!Array.isArray(s.enemySites) ||
         !s.enemySites.every(
-          (p) => types[p.kind]?.building && inBounds(s, p.x, p.y) && Object.hasOwn(houses, p.house),
+          (p) => types[p.kind]?.building && inBounds(s, p.x, p.y) && validSide(p.house),
         ))
     )
       return null;
     s.mode ??= 'campaign';
     if (
       !['campaign', 'skirmish'].includes(s.mode) ||
-      (s.mode === 'skirmish' &&
-        (!houseOrder.includes(s.opponent) || s.opponent === s.house || s.level !== 8))
+      (s.mode === 'skirmish' && (!validSide(s.opponent) || s.opponent === s.house || s.level !== 8))
     )
       return null;
+    if (s.mode === 'campaign' && (!campaignHouses.includes(s.house) || s.width > 52)) return null;
     if (s.mode === 'skirmish') {
+      s.landscape ??= 'classic';
+      if (!Object.hasOwn(landscapes, s.landscape)) return null;
       s.opponents ??= [s.opponent];
       if (!validRivals(s.house, s.opponents) || s.opponents[0] !== s.opponent) return null;
       s.rivalCredits ??= Object.fromEntries(s.opponents.map((h) => [h, s.enemyCredits]));

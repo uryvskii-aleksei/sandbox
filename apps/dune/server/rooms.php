@@ -14,7 +14,7 @@ function roomWorld(stdClass $body): string {
 
 function roomPoint(mixed $p): bool {
     return $p instanceof stdClass && (is_int($p->x ?? null) || is_float($p->x ?? null)) &&
-        (is_int($p->y ?? null) || is_float($p->y ?? null)) && $p->x>=0 && $p->x<52 && $p->y>=0 && $p->y<40;
+        (is_int($p->y ?? null) || is_float($p->y ?? null)) && $p->x>=0 && $p->x<96 && $p->y>=0 && $p->y<72;
 }
 
 function roomOrderValid(mixed $c): bool {

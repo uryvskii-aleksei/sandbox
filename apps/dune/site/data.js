@@ -30,6 +30,89 @@ export const houses = {
     emblem: 2,
   },
 };
+export const campaignHouses = Object.keys(houses);
+Object.assign(houses, {
+  corrino: {
+    name: 'Коррино',
+    gen: 'Коррино',
+    origin: 'Кайтайн',
+    color: '#cf9dda',
+    emblem: 3,
+    special: 'Имперский танк',
+    power: 'Десант сардаукаров',
+    desc: 'Бронированная гвардия и имперский десант.',
+  },
+  ecaz: {
+    name: 'Эказ',
+    gen: 'Эказ',
+    origin: 'Эказ',
+    color: '#f1b464',
+    emblem: 4,
+    special: 'Кавалер',
+    power: 'Полевой лазарет',
+    desc: 'Быстрая кавалерия и полевой ремонт отрядов.',
+  },
+  vernius: {
+    name: 'Верниус',
+    gen: 'Верниус',
+    origin: 'Икс',
+    color: '#50cfc6',
+    emblem: 5,
+    special: 'Иксианский дрон',
+    power: 'Орбитальная разведка',
+    desc: 'Боевые дроны и глубокая разведка.',
+  },
+});
+export const houseOrder = Object.keys(houses);
+export const emperor = 'corrino';
+// Вторая экспедиция того же дома — отдельная сторона со своим бюджетом и приказами.
+const expeditionColors = {
+  atreides: '#4563df',
+  ordos: '#c9df50',
+  harkonnen: '#b9365b',
+  corrino: '#945ce2',
+  ecaz: '#dc782a',
+  vernius: '#4a947d',
+};
+export const baseHouse = (side) => side.split('-')[0];
+export function validSide(side) {
+  if (typeof side !== 'string') return false;
+  const [house, number, ...extra] = side.split('-');
+  return (
+    houseOrder.includes(house) &&
+    !extra.length &&
+    (number === undefined || /^(?:[2-9]|1[0-2])$/.test(number))
+  );
+}
+export function sideColor(side) {
+  const [house, number] = side.split('-');
+  if (!number) return houses[house].color;
+  if (number === '2') return expeditionColors[house];
+  const hue = (Number(number) * 137 + houseOrder.indexOf(house) * 51) % 360;
+  return (
+    '#' +
+    [0, 8, 4]
+      .map((offset) => {
+        const k = (offset + hue / 30) % 12;
+        return Math.round(255 * (0.56 - 0.32 * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+          .toString(16)
+          .padStart(2, '0');
+      })
+      .join('')
+  );
+}
+const numerals = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+export const sideName = (side) =>
+  houses[baseHouse(side)].name +
+  (side.includes('-') ? ' ' + numerals[Number(side.split('-')[1])] : '');
+export function assignSides(player, rivals) {
+  const counts = new Map([[player, 1]]);
+  return rivals.map((h) => {
+    const n = (counts.get(h) ?? 0) + 1;
+    counts.set(h, n);
+    return n === 1 ? h : h + '-' + n;
+  });
+}
 export const missions = [
   ['Первый урожай', 'Скальная гряда', 1000, 1000],
   ['Цена пряности', 'Бассейн Хагга', 1200, 2700],
@@ -93,19 +176,10 @@ export const types = {
   saboteur: unit('Диверсант', 29, 0, 8, 65, 1, 2, 1, 650, 3, null),
   harvester: unit('Харвестер', 8, 300, 3, 300, 9, 1.55, 0, 0, 1, 'heavy'),
 };
-export const houseOrder = Object.keys(houses);
-export const emperor = 'corrino';
-houses[emperor] = {
-  name: 'Коррино',
-  gen: 'Коррино',
-  color: '#cf9dda',
-  special: 'Гвардия',
-  power: 'Имперский удар',
-};
 export const nameOf = (kind, house) =>
   kind === 'special'
-    ? houses[house].special
-    : kind === 'trike' && house === 'ordos'
+    ? houses[baseHouse(house)].special
+    : kind === 'trike' && baseHouse(house) === 'ordos'
       ? 'Рейдер'
       : types[kind].name;
 export const pavement = (k) => k === 'slab' || k === 'slab4';
@@ -114,12 +188,19 @@ export const foot = (k) => ['infantry', 'troopers', 'saboteur'].includes(k);
 export function stats(kind, house) {
   if (kind === 'trike' && house === 'ordos') return { ...types.trike, speed: 3.3 };
   if (kind !== 'special') return types[kind];
+  house = baseHouse(house);
   const extra =
     house === 'atreides'
       ? { range: 6.3, sprite: 26 }
       : house === 'ordos'
         ? { damage: 8, speed: 2.2, sprite: 28 }
-        : { damage: 75, hp: 540, speed: 0.95, sprite: 27 };
+        : house === 'ecaz'
+          ? { speed: 2.55, range: 4.8, damage: 37, sprite: 22 }
+          : house === 'vernius'
+            ? { speed: 2.25, range: 6.8, damage: 32, hp: 215, sprite: 13 }
+            : house === 'corrino'
+              ? { speed: 1.15, range: 5.2, damage: 62, hp: 485, sprite: 11 }
+              : { damage: 75, hp: 540, speed: 0.95, sprite: 27 };
   return { ...types.special, ...extra };
 }
 export function objective(level) {

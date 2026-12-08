@@ -976,3 +976,146 @@ dialog .actions button {
   color: var(--gold);
   border-color: currentColor;
 }
+
+.emblem.extra-emblem {
+  background-image: url('./assets/expeditions.webp');
+}
+#matchSetup {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.85fr) minmax(310px, 1.15fr);
+  gap: clamp(18px, 3vw, 48px);
+  margin-top: 27px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+#matchSetup[hidden],
+.house[hidden] {
+  display: none;
+}
+#matchSetup h3 {
+  margin: 0 0 15px;
+  font:
+    normal 24px Georgia,
+    serif;
+  color: var(--cream);
+}
+.setup-label,
+.size-picker legend {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 6px;
+  color: var(--sub);
+}
+.size-picker {
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+}
+#sizeChoices {
+  display: flex;
+  gap: 5px;
+}
+#sizeChoices label {
+  flex: 1;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 3px;
+  cursor: pointer;
+  background: #262a23;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+#sizeChoices small {
+  font: 10px var(--mono);
+  color: var(--sub);
+}
+#sizeChoices label:has(:checked) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#sizeChoices label:focus-within {
+  outline: 2px solid var(--cream);
+  outline-offset: 1px;
+}
+#sizeChoices input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+#matchSetup select {
+  padding: 7px 9px;
+  background: #252921;
+  color: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font: inherit;
+  max-width: 100%;
+}
+#landscape,
+#baseCount {
+  width: 100%;
+}
+#landscapeNote {
+  color: var(--sub);
+  font-size: 13px;
+  min-height: 2.5em;
+  margin: 8px 0;
+}
+#sectorPreview {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  background: #1a1d17;
+  border: 1px solid var(--line);
+}
+#participants {
+  margin: 12px 0;
+  display: grid;
+  gap: 4px;
+}
+.participant {
+  display: grid;
+  grid-template-columns: 25px minmax(84px, 0.8fr) minmax(100px, 1.2fr) 34px;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.base-marker {
+  display: grid;
+  place-items: center;
+  color: var(--side);
+  font: 12px var(--mono);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 23px;
+  height: 23px;
+}
+.remove-rival {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--sub);
+  min-height: 34px;
+  font: 18px var(--mono);
+}
+.remove-rival:disabled {
+  opacity: 0.35;
+}
+@media (max-width: 720px) {
+  #matchSetup {
+    grid-template-columns: 1fr;
+  }
+  #sectorPreview {
+    max-height: 175px;
+  }
+  #matchSetup select,
+  .remove-rival {
+    min-height: 42px;
+  }
+}

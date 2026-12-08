@@ -8,6 +8,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
+import { assignSides, houseOrder } from '../site/data.js';
+import { mapSizes } from '../site/map.js';
 import { createGame, createSkirmish } from '../site/game.js';
 test('Реальный PHP API: регистрация, две партии, повтор записи, вход с другого устройства и выход', async (t) => {
   let base = process.env.DUNE_TEST_URL;
@@ -81,7 +83,11 @@ test('Реальный PHP API: регистрация, две партии, п�
     args = { owner: id, slot: 'campaign', rev: 0, raw };
   assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
   assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
-  const solo = JSON.stringify(createSkirmish('harkonnen', 'ordos', 41));
+  const rivals = assignSides(
+    'ecaz',
+    Array.from({ length: 11 }, (_, i) => houseOrder[i % 6]),
+  );
+  const solo = JSON.stringify(createSkirmish('ecaz', rivals, 41, mapSizes[2], 'basin'));
   assert.equal(
     (await api('save', { ...args, slot: 'skirmish', raw: solo }, reg.cookie)).data.rev,
     1,
@@ -160,6 +166,24 @@ test('Реальный PHP API: регистрация, две партии, п�
       );
       assert.equal((await api('roomPoll', { invite })).status, 404);
       assert.equal((await api('session', null, login.cookie)).data.slots.campaign.rev, 2);
+    },
+  );
+  await t.test(
+    'Большую карту с 12 базами можно открыть и передать союзнику приказ у дальнего края',
+    async () => {
+      const opened = await api('roomOpen', { owner: id, mode: 'skirmish', raw: solo }, reg.cookie);
+      assert.equal(opened.status, 200);
+      const { invite, writer } = opened.data;
+      assert.equal((await api('roomPoll', { invite })).data.raw, solo);
+      const rally = (x) =>
+        api('roomOrder', {
+          invite,
+          nonce: randomUUID(),
+          command: { type: 'rally', id: 1, point: { x, y: 71 } },
+        });
+      assert.equal((await rally(94)).status, 200);
+      assert.equal((await rally(96)).status, 400);
+      assert.equal((await api('roomEnd', { owner: id, writer }, reg.cookie)).status, 200);
     },
   );
   await api('logout', { owner: id }, login.cookie);

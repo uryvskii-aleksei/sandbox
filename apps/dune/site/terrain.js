@@ -64,8 +64,9 @@ export class Terrain {
     this.canvas = document.createElement('canvas');
     this.width = s.width;
     this.height = s.height;
-    this.canvas.width = this.width * TILE;
-    this.canvas.height = this.height * TILE;
+    this.tile = Math.min(TILE, Math.floor(2496 / s.width));
+    this.canvas.width = this.width * this.tile;
+    this.canvas.height = this.height * this.tile;
     this.ctx = this.canvas.getContext('2d');
     this.src = repeatableAtlas(image);
     this.noise = noiseMap(s.seed);
@@ -90,10 +91,10 @@ export class Terrain {
     if (right < 0) return;
     this.cells = s.cells.slice();
     const codes = this.cells.map((c) => material[c]);
-    const x0 = Math.max(0, (left - 1) * TILE),
-      y0 = Math.max(0, (top - 1) * TILE);
-    const w = Math.min(this.width * TILE, (right + 2) * TILE) - x0,
-      h = Math.min(this.height * TILE, (bottom + 2) * TILE) - y0;
+    const x0 = Math.max(0, (left - 1) * this.tile),
+      y0 = Math.max(0, (top - 1) * this.tile);
+    const w = Math.min(this.width * this.tile, (right + 2) * this.tile) - x0,
+      h = Math.min(this.height * this.tile, (bottom + 2) * this.tile) - y0;
     this.paint(codes, x0, y0, w, h);
   }
   paint(codes, x0, y0, w, h) {
@@ -108,14 +109,14 @@ export class Terrain {
     const at = (x, y) =>
       codes[clamp(y, 0, this.height - 1) * this.width + clamp(x, 0, this.width - 1)];
     for (let row = -pad; row < h + pad; row++) {
-      const y = clamp(row + y0, 0, this.height * TILE - 1),
+      const y = clamp(row + y0, 0, this.height * this.tile - 1),
         wave = 17 * Math.sin(y / 109) + 11 * Math.sin(y / 61);
       for (let col = -pad; col < w + pad; col++) {
-        const x = clamp(col + x0, 0, this.width * TILE - 1);
+        const x = clamp(col + x0, 0, this.width * this.tile - 1);
         const n = noise[(y & 255) * N + (x & 255)] / 255,
           m = noise[((y + 81) & 255) * N + ((x + 47) & 255)] / 255;
-        const gx = (x + 14 * (n - 0.5)) / TILE - 0.5,
-          gy = (y + 14 * (m - 0.5)) / TILE - 0.5;
+        const gx = (x + 14 * (n - 0.5)) / this.tile - 0.5,
+          gy = (y + 14 * (m - 0.5)) / this.tile - 0.5;
         const ix = Math.floor(gx),
           iy = Math.floor(gy),
           fx = gx - ix,

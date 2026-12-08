@@ -42,7 +42,7 @@
         <div class="hero-content">
           <div class="eyebrow"><i></i> Dune <span>/</span> АРРАКИС</div>
           <h1>Dune</h1>
-          <p>Три Великих дома. Одна планета.<br />Возглавьте экспедицию за пряностью.</p>
+          <p>Шесть Великих домов. Одна планета.<br />Возглавьте экспедицию за пряностью.</p>
         </div>
         <div class="planet-tag">
           <span aria-hidden="true">◎</span> АРРАКИС <small>ТРЕТЬЯ ПЛАНЕТА КАНОПУСА</small>
@@ -64,12 +64,31 @@
           <button id="resume" class="outline" hidden>Продолжить сохранение ↗</button>
         </div>
         <div id="houses" role="group" aria-label="Великие дома"></div>
-        <div class="opponent" id="opponentField" hidden>
-          <label><input type="checkbox" id="twoRivals" /> Два соперника</label>
-          <label id="opponentLabel" for="opponent">Дом противника</label>
-          <select id="opponent"></select>
-          <span id="bothNames" hidden></span>
-        </div>
+        <section id="matchSetup" hidden aria-label="Настройки схватки">
+          <div class="match-map">
+            <h3>Карта Арракиса</h3>
+            <fieldset class="size-picker">
+              <legend>Размер карты</legend>
+              <div id="sizeChoices"></div>
+            </fieldset>
+            <label class="setup-label" for="landscape">Тип карты</label>
+            <select id="landscape"></select>
+            <p id="landscapeNote"></p>
+            <canvas
+              id="sectorPreview"
+              width="400"
+              height="245"
+              aria-label="Предпросмотр рельефа и стартовых баз"
+            ></canvas>
+          </div>
+          <div class="match-players">
+            <h3>Участники схватки</h3>
+            <label class="setup-label" for="baseCount">Стартовых баз</label
+            ><select id="baseCount"></select>
+            <div id="participants"></div>
+            <button type="button" class="outline" id="addRival">+ Добавить соперника</button>
+          </div>
+        </section>
         <div class="launch">
           <span id="campaignInfo"></span
           ><button class="gold" id="start">Начать кампанию <span>→</span></button>

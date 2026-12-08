@@ -1,5 +1,15 @@
-import { houses, houseOrder, missions, types, nameOf, objective, foot } from './data.js';
-import { inBounds, cellIndex, occupies, center, near } from './map.js';
+import {
+  houses,
+  houseOrder,
+  campaignHouses,
+  sideName,
+  missions,
+  types,
+  nameOf,
+  objective,
+  foot,
+} from './data.js';
+import { inBounds, cellIndex, occupies, center, near, mapSizes } from './map.js';
 import {
   createGame,
   createSkirmish,
@@ -18,11 +28,18 @@ import { loadArt, Field, sprite } from './render.js';
 
 import { controllable, unitsInBox, saveGroup } from './groups.js';
 import { initProductionHelp, closeProductionHelp, productionChoice } from './production-help.js';
+import { matchSetup } from './match-setup.js';
 import { CoOp } from './coop.js';
 import { accountRequest, Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
 initProductionHelp();
+const setup = matchSetup();
+let networkSetup = false;
+function newSkirmish() {
+  const { size, landscape, opponents, seed } = setup.options();
+  return createSkirmish(chosen, opponents, seed, size, landscape);
+}
 const progress = new Progress({
   getItem: (k) => localStorage.getItem(k),
   setItem: (k, v) => localStorage.setItem(k, v),
@@ -37,7 +54,13 @@ const battleName = () => (isSkirmish() ? 'Одиночная игра' : mission
 const restart = () =>
   enter(
     isSkirmish()
-      ? createSkirmish(s.house, s.opponents, s.seed)
+      ? createSkirmish(
+          s.house,
+          s.opponents,
+          s.seed,
+          mapSizes.find((m) => m.width === s.width) ?? mapSizes[0],
+          s.landscape,
+        )
       : createGame(s.house, s.level, s.route),
   );
 let s = null,
@@ -50,6 +73,7 @@ let s = null,
   mode = '',
   hover = null,
   drag = null,
+  mouseOnField = null,
   dialogType = '',
   paused = false;
 let lastPanel = '',
@@ -210,37 +234,30 @@ function button(text, cls, action) {
   b.onclick = action;
   return b;
 }
-function chosenRivals() {
-  return $('twoRivals').checked ? houseOrder.filter((h) => h !== chosen) : [$('opponent').value];
-}
 function rivalNames() {
-  return s.opponents.map((h) => houses[h].name).join(' и ');
+  return s.opponents.length > 2
+    ? s.opponents.length + ' · ' + s.width + ' × ' + s.height
+    : s.opponents.map(sideName).join(' и ');
 }
-function showRivals() {
-  $('opponent').hidden = $('twoRivals').checked;
-  $('opponentLabel').hidden = $('twoRivals').checked;
-  $('bothNames').hidden = !$('twoRivals').checked;
-  $('bothNames').textContent = houseOrder
-    .filter((h) => h !== chosen)
-    .map((h) => houses[h].name)
-    .join(' и ');
+function emblem(el, info) {
+  el.classList.toggle('extra-emblem', info.emblem >= 3);
+  el.style.backgroundPosition = (info.emblem % 3) * 50 + '% center';
 }
-$('twoRivals').onchange = showRivals;
 function setHouse(h) {
   chosen = h;
-  for (const el of $('houses').children)
+  for (const el of $('houses').children) {
+    el.hidden = lobbyMode === 'campaign' && !campaignHouses.includes(el.dataset.house);
     el.setAttribute('aria-pressed', String(el.dataset.house === h));
-  const pick = $('opponent'),
-    prior = pick.value;
-  pick.replaceChildren();
-  for (const rival of houseOrder.filter((v) => v !== h))
-    pick.add(new Option(houses[rival].name, rival));
-  if (prior !== h && houseOrder.includes(prior)) pick.value = prior;
-  showRivals();
+  }
+  if (lobbyMode === 'skirmish') setup.selectHouse(h);
   $('campaignInfo').textContent =
     'Дом ' +
     houses[h].gen +
-    (lobbyMode === 'campaign' ? ' · 9 операций' : ' · один бой против компьютера');
+    (lobbyMode === 'campaign'
+      ? ' · 9 операций'
+      : networkSetup
+        ? ' · общая база с союзником'
+        : ' · одиночная схватка');
 }
 for (const h of houseOrder) {
   const info = houses[h],
@@ -258,31 +275,38 @@ for (const h of houseOrder) {
     '</strong><span class="desc">' +
     info.desc +
     '</span></span>';
-  b.firstChild.style.backgroundPosition = info.emblem * 50 + '% center';
+  emblem(b.firstChild, info);
   $('houses').append(b);
 }
 function refreshResume() {
-  $('resume').hidden = !readSave();
+  $('resume').hidden = networkSetup || !readSave();
 }
 function chooseMode(value) {
-  lobbyMode = value;
+  networkSetup = value === 'network';
+  lobbyMode = networkSetup ? 'skirmish' : value;
   try {
-    localStorage.setItem('arrakis-mode', value);
+    localStorage.setItem('arrakis-mode', lobbyMode);
   } catch {}
   for (const b of document.querySelectorAll('[data-mode]'))
     b.setAttribute('aria-pressed', String(b.dataset.mode === value));
-  const solo = value === 'skirmish';
-  $('opponentField').hidden = !solo;
-  $('modeLabel').textContent = solo ? 'СХВАТКА' : 'КАМПАНИЯ';
-  $('start').textContent = solo ? 'Начать схватку →' : 'Начать кампанию →';
+  const solo = lobbyMode === 'skirmish';
+  $('networkGame').setAttribute('aria-pressed', String(networkSetup));
+  $('matchSetup').hidden = !solo;
+  $('modeLabel').textContent = networkSetup ? 'СОВМЕСТНАЯ ИГРА' : solo ? 'СХВАТКА' : 'КАМПАНИЯ';
+  $('start').textContent = networkSetup
+    ? 'Открыть сетевую игру →'
+    : solo
+      ? 'Начать схватку →'
+      : 'Начать кампанию →';
   $('resume').textContent = solo ? 'Продолжить схватку ↗' : 'Продолжить кампанию ↗';
-  setHouse(chosen);
+  setHouse(!solo && !campaignHouses.includes(chosen) ? campaignHouses[0] : chosen);
   refreshResume();
 }
 for (const b of document.querySelectorAll('[data-mode]'))
   b.onclick = () => chooseMode(b.dataset.mode);
 chooseMode(lobbyMode);
 function lobby() {
+  if (s && lobbyMode === 'skirmish') setup.newSeed();
   closeProductionHelp();
   document.title = 'Dune';
   s = null;
@@ -292,7 +316,7 @@ function lobby() {
   $('battleHead').hidden = true;
   $('lobby').hidden = false;
   $('battle').hidden = true;
-  $('resume').hidden = !readSave();
+  $('resume').hidden = networkSetup || !readSave();
   window.scrollTo(0, 0);
 }
 function closeModal() {
@@ -303,6 +327,7 @@ function closeModal() {
   previous = 0;
 }
 function modal(type, tag, title, paragraphs, actions) {
+  mouseOnField = null;
   closeModal();
   paused = true;
   dialogType = type;
@@ -339,7 +364,7 @@ function showHelp() {
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
       'Правый щелчок по своему харвестеру назначает выбранные боевые юниты охраной. Новый приказ снимает сопровождение.',
-      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Перетаскивайте карту правой или средней кнопкой, пальцем или нажмите на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Подведите мышь к краю карты для прокрутки, к углу — для движения по диагонали. Также можно перетаскивать карту правой или средней кнопкой, пальцем или нажать на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
       'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
       'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
     ],
@@ -366,6 +391,7 @@ function enter(game) {
   hover = null;
   lastPanel = '';
   drag = null;
+  mouseOnField = null;
   notifyUntil = 0;
   nextSave = s.clock + 8;
   previous = 0;
@@ -377,7 +403,7 @@ function enter(game) {
   $('battle').hidden = false;
   roomStatus();
   document.documentElement.style.setProperty('--house', houses[s.house].color);
-  $('crest').style.backgroundPosition = houses[s.house].emblem * 50 + '% center';
+  emblem($('crest'), houses[s.house]);
   $('houseName').textContent =
     'ДОМ ' +
     houses[s.house].gen +
@@ -544,7 +570,7 @@ async function openNetworkGame() {
           ? 'Вы вернётесь на сохранённую общую карту. Управление владельца перейдёт в эту вкладку.'
           : s
             ? 'Совместная игра начнётся с копии текущей партии.'
-            : 'Совместная игра начнётся с выбранным домом и режимом.',
+            : 'Начните общую схватку с выбранными размером, типом карты и соперниками.',
       ],
       [
         [
@@ -552,11 +578,7 @@ async function openNetworkGame() {
           () =>
             roomAction(async () => {
               persist();
-              const game =
-                s ??
-                (lobbyMode === 'skirmish'
-                  ? createSkirmish(chosen, chosenRivals())
-                  : createGame(chosen));
+              const game = s ?? (lobbyMode === 'skirmish' ? newSkirmish() : createGame(chosen));
               await coop.host(owner, game);
               invitePanel();
             }),
@@ -575,13 +597,14 @@ async function openNetworkGame() {
       );
   }
 }
-$('networkGame').onclick = openNetworkGame;
+$('networkGame').onclick = () => chooseMode('network');
 $('coop').onclick = openNetworkGame;
 function start() {
-  enter(lobbyMode === 'skirmish' ? createSkirmish(chosen, chosenRivals()) : createGame(chosen));
+  enter(lobbyMode === 'skirmish' ? newSkirmish() : createGame(chosen));
   tone(460, 0.15);
 }
 $('start').onclick = () => {
+  if (networkSetup) return openNetworkGame();
   if (readSave())
     modal(
       'new',
@@ -811,7 +834,7 @@ function setMode(action) {
       move: 'Укажите клетку назначения.',
       attack: 'Укажите противника.',
       harvest: 'Укажите поле пряности.',
-      palace: 'Укажите разведанную цель.',
+      palace: s.house === 'vernius' ? 'Укажите область для разведки.' : 'Укажите разведанную цель.',
     }[action],
   );
   paint();
@@ -859,7 +882,12 @@ function interact(p, context = false) {
     if (issue({ type: 'palace', id: selection[0], point: p })) {
       mode = '';
       lastPanel = '';
-    } else notice('Цель должна находиться в разведанной зоне.');
+    } else
+      notice(
+        s.house === 'vernius'
+          ? 'Разведка пока недоступна.'
+          : 'Цель должна находиться в разведанной зоне.',
+      );
     paint();
     return;
   }
@@ -905,6 +933,7 @@ canvas.oncontextmenu = (ev) => ev.preventDefault();
 canvas.onpointerdown = (ev) => {
   if (!s || paused) return;
   canvas.focus({ preventScroll: true });
+  mouseOnField = null;
   drag = {
     x: ev.clientX,
     y: ev.clientY,
@@ -920,7 +949,8 @@ canvas.onpointerdown = (ev) => {
   canvas.setPointerCapture(ev.pointerId);
 };
 canvas.onpointermove = (ev) => {
-  if (!s || !field) return;
+  if (!s || !field || paused) return;
+  mouseOnField = ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : null;
   hover = field.point(ev.clientX, ev.clientY);
   if (drag && drag.id === ev.pointerId) {
     const dx = ev.clientX - drag.x,
@@ -949,10 +979,17 @@ canvas.onpointerup = (ev) => {
             controllable(s, selection).some((u) => types[u.kind].damage))),
     );
 };
-canvas.onpointercancel = () => (drag = null);
+canvas.onpointercancel = () => {
+  drag = null;
+  mouseOnField = null;
+};
 canvas.onpointerleave = () => {
+  mouseOnField = null;
   if (!drag) hover = null;
 };
+window.addEventListener('blur', () => {
+  mouseOnField = null;
+});
 canvas.addEventListener(
   'wheel',
   (ev) => {
@@ -1025,6 +1062,7 @@ document.addEventListener('keydown', (ev) => {
     return;
   }
   if (ev.key.startsWith('Arrow')) {
+    mouseOnField = null;
     ev.preventDefault();
     canvas.focus({ preventScroll: true });
     const p = hover || center(selectedUnit() || s.camera),
@@ -1409,6 +1447,16 @@ function paint() {
 }
 function frame(now) {
   if (s && (!paused || (coop.room?.writer && !hostPaused())) && !document.hidden) {
+    if (
+      !paused &&
+      previous &&
+      mouseOnField &&
+      (!drag || (drag.box && drag.moved)) &&
+      s.status === 'playing'
+    ) {
+      const point = field.panAtEdge(s, mouseOnField, Math.min(0.08, (now - previous) / 1000));
+      if (point) hover = point;
+    }
     if (!guest() && previous) acc += Math.min(0.2, (now - previous) / 1000) * s.speed;
     while (!guest() && acc >= 0.1 && s.status === 'playing') {
       tick(s, 0.1);
@@ -1436,7 +1484,10 @@ function frame(now) {
 }
 document.addEventListener('visibilitychange', () => {
   previous = 0;
-  if (document.hidden) persist();
+  if (document.hidden) {
+    mouseOnField = null;
+    persist();
+  }
 });
 window.addEventListener('pagehide', () => persist());
 $('start').disabled = true;

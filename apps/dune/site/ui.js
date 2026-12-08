@@ -14,6 +14,7 @@ import {
   repair,
   palacePower,
   power,
+  storage,
   restore,
   deploy,
   destruct,
@@ -22,6 +23,7 @@ import {
 } from './game.js';
 import { loadArt, Field, sprite } from './render.js';
 
+import { controllable, unitsInBox, commandUnits, saveGroup } from './groups.js';
 import { Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
@@ -46,7 +48,7 @@ let s = null,
   field = null,
   art = null,
   chosen = 'atreides',
-  selected = 0,
+  selection = [],
   mode = '',
   hover = null,
   drag = null,
@@ -226,7 +228,7 @@ function showHelp() {
     [
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
-      'Перетаскивайте карту или нажмите на миникарту, чтобы осмотреть сектор. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Перетаскивайте карту правой или средней кнопкой, пальцем или нажмите на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
       'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
     ],
     [['Понятно', closeModal]],
@@ -239,10 +241,12 @@ function enter(game) {
   chooseMode(s.mode || 'campaign');
   field.reset();
   field.zoom = 1;
-  selected =
-    s.objects.find((e) => e.house === s.house && e.kind === 'yard')?.id ||
-    s.objects.find((e) => e.house === s.house)?.id ||
-    0;
+  selection = [
+    (
+      s.objects.find((e) => e.house === s.house && e.kind === 'yard') ||
+      s.objects.find((e) => e.house === s.house)
+    )?.id,
+  ].filter(Boolean);
   mode = '';
   hover = null;
   lastPanel = '';
@@ -439,7 +443,7 @@ function zoom(n) {
 $('zoomIn').onclick = () => zoom(1.18);
 $('zoomOut').onclick = () => zoom(1 / 1.18);
 function selectedUnit() {
-  const e = byId(s, selected);
+  const e = byId(s, selection[0]);
   return e?.house === s.house ? e : null;
 }
 function placingKind() {
@@ -447,7 +451,10 @@ function placingKind() {
   return j && j.progress >= 1 && types[j.kind].building ? j.kind : null;
 }
 function select(e) {
-  selected = e?.id || 0;
+  pick(e ? [e.id] : []);
+}
+function pick(ids) {
+  selection = ids;
   mode = '';
   lastPanel = '';
   tone(350);
@@ -472,7 +479,7 @@ function interact(p, context = false) {
     y = Math.floor(p.y),
     unit = selectedUnit();
   if (placingKind() && !context) {
-    if (place(s, selected, x, y)) {
+    if (place(s, selection[0], x, y)) {
       tone(550);
       mode = '';
       persist();
@@ -488,30 +495,34 @@ function interact(p, context = false) {
         .sort((a, b) => near(a, p) - near(b, p))[0] || s.objects.find((e) => occupies(e, x, y))
     : null;
   if (mode === 'palace') {
-    if (palacePower(s, selected, p)) {
+    if (palacePower(s, selection[0], p)) {
       mode = '';
       lastPanel = '';
     } else notice('Цель должна находиться в разведанной зоне.');
     paint();
     return;
   }
-  if (!context && !mode && target?.house === s.house) {
+  const units = controllable(s, selection);
+  const docking =
+    target?.kind === 'refinery' &&
+    target.house === s.house &&
+    units.some((u) => u.kind === 'harvester');
+  if (
+    !context &&
+    !mode &&
+    target?.house === s.house &&
+    !docking &&
+    !(target.id === unit?.id && unit.kind === 'harvester' && s.spice[index(x, y)] > 0)
+  ) {
     select(target);
     return;
   }
   if (unit && !unit.w) {
-    const action =
-      mode ||
-      (target && target.house !== s.house
-        ? 'attack'
-        : unit.kind === 'harvester' && visible && s.spice[index(x, y)] > 0
-          ? 'harvest'
-          : 'move');
-    if (action === 'harvest' && !visible) {
+    if (mode === 'harvest' && !visible) {
       notice('Сначала разведайте поле.');
       return;
     }
-    if (order(s, selected, action, { x: x + 0.5, y: y + 0.5 }, target?.id || 0)) {
+    if (commandUnits(s, units, mode, { x: x + 0.5, y: y + 0.5 }, target)) {
       mode = '';
       tone(225);
       notice('Приказ принят.');
@@ -535,6 +546,8 @@ canvas.onpointerdown = (ev) => {
     moved: false,
     id: ev.pointerId,
     button: ev.button,
+    box: ev.button === 0 && ev.pointerType !== 'touch',
+    from: field.point(ev.clientX, ev.clientY),
   };
   canvas.setPointerCapture(ev.pointerId);
 };
@@ -546,7 +559,8 @@ canvas.onpointermove = (ev) => {
       dy = ev.clientY - drag.y;
     if (Math.hypot(dx, dy) > 5 || drag.moved) {
       drag.moved = true;
-      s.camera = { x: drag.cx - dx / field.cell, y: drag.cy - dy / field.cell };
+      if (!drag.box) s.camera = { x: drag.cx - dx / field.cell, y: drag.cy - dy / field.cell };
+      paint();
     }
   }
 };
@@ -554,7 +568,10 @@ canvas.onpointerup = (ev) => {
   if (!drag || ev.pointerId !== drag.id) return;
   const d = drag;
   drag = null;
-  if (!d.moved) interact(field.point(ev.clientX, ev.clientY), d.button === 2);
+  const end = field.point(ev.clientX, ev.clientY);
+  if (d.box && (d.moved || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 5))
+    pick(unitsInBox(s, d.from, end));
+  else if (!d.moved && d.button !== 1) interact(end, d.button === 2);
 };
 canvas.onpointercancel = () => (drag = null);
 canvas.onpointerleave = () => {
@@ -582,7 +599,30 @@ document.addEventListener('keydown', (ev) => {
     }
     return;
   }
-  if (!s || paused || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+  if (
+    !s ||
+    paused ||
+    ev.altKey ||
+    ev.metaKey ||
+    ev.target.closest?.('input,textarea,select,[contenteditable="true"]')
+  )
+    return;
+  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(ev.code)?.[1];
+  if (digit !== undefined) {
+    ev.preventDefault();
+    if (ev.repeat) return;
+    if (ev.ctrlKey || ev.shiftKey) {
+      saveGroup(s, digit, selection);
+      notice('Группа ' + digit + ' · ' + s.groups[digit].length + ' ед.');
+      persist();
+    } else {
+      const ids = controllable(s, s.groups[digit] || []).map((u) => u.id);
+      if (ids.length) pick(ids);
+      else notice('Группа ' + digit + ' пуста.');
+    }
+    return;
+  }
+  if (ev.ctrlKey) return;
   if (ev.code === 'Space' && ev.target.tagName === 'BUTTON') return;
   if (ev.code === 'Escape') {
     if (mode) {
@@ -625,14 +665,18 @@ document.addEventListener('keydown', (ev) => {
   const u = selectedUnit();
   if (!u || u.w) return;
   if (ev.code === 'KeyM') setMode('move');
-  if (ev.code === 'KeyA' && types[u.kind].damage) setMode('attack');
-  if (u.kind === 'harvester') {
+  const units = controllable(s, selection);
+  if (ev.code === 'KeyA' && units.some((v) => types[v.kind].damage)) setMode('attack');
+  if (units.some((v) => v.kind === 'harvester')) {
     if (ev.code === 'KeyH') setMode('harvest');
-    if (ev.code === 'KeyR') order(s, selected, 'return');
+    if (ev.code === 'KeyR') commandUnits(s, units, 'return');
   }
 });
 function control(e) {
+  const units = controllable(s, selection),
+    multi = units.length > 1;
   const key = JSON.stringify([
+    selection,
     e?.id,
     e?.kind,
     e?.job?.kind,
@@ -677,7 +721,21 @@ function control(e) {
     if (e) sprite(portrait, art, e.kind, e.house, 56, 44, 94, 82);
     $('category').textContent = e ? (e.w ? 'СООРУЖЕНИЕ' : 'ПОДРАЗДЕЛЕНИЕ') : 'СЕЛЕКТОР';
     $('selectedName').textContent = e ? nameOf(e.kind, e.house) : 'Выберите объект';
-    if (!e) {
+    if (multi) {
+      $('category').textContent = 'ОТРЯД';
+      $('selectedName').textContent = 'Выделено юнитов · ' + units.length;
+      action('Движение', 'M', () => setMode('move'), false, mode === 'move');
+      if (units.some((u) => types[u.kind].damage))
+        action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
+      if (units.some((u) => u.kind === 'harvester')) {
+        action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
+        action('На завод', 'R', () => commandUnits(s, units, 'return'));
+      }
+      action('Стоять', '■', () => {
+        commandUnits(s, units, 'guard');
+        mode = '';
+      });
+    } else if (!e) {
       hint('Нажмите на свой отряд или здание на карте.');
     } else if (e.w) {
       if (e.job) {
@@ -785,19 +843,38 @@ function control(e) {
       b?.focus({ preventScroll: true });
     }
   }
-  $('health').textContent = e
-    ? 'Прочность ' +
-      Math.ceil(e.hp) +
-      ' / ' +
-      e.max +
-      (e.kind === 'harvester' ? ' · Груз ' + Math.floor(e.cargo) + '/180' : '')
-    : '';
+  $('health').textContent = multi
+    ? [...new Set(units.map((v) => nameOf(v.kind, v.house)))].join(' · ')
+    : e
+      ? 'Прочность ' +
+        Math.ceil(e.hp) +
+        ' / ' +
+        e.max +
+        (e.kind === 'harvester'
+          ? ' · Груз ' +
+            Math.floor(e.cargo) +
+            '/180 · ' +
+            (e.order === 'return'
+              ? s.credits - s.reserve >= storage(s) - 0.001 && !e.path.length
+                ? 'Хранилище заполнено'
+                : 'На разгрузку'
+              : e.order === 'harvest'
+                ? 'Добыча'
+                : e.order === 'move'
+                  ? 'Движение'
+                  : 'Стоит')
+          : '')
+      : '';
   const fill = $('progressFill');
   if (fill && e?.job) fill.style.width = 100 * e.job.progress + '%';
 }
 function paint() {
   if (!s || !field) return;
-  field.draw(s, selected, hover, placingKind());
+  selection = selection.filter((id) => {
+    const u = byId(s, id);
+    return u?.house === s.house && u.hp > 0;
+  });
+  field.draw(s, selection, hover, placingKind(), drag?.box && drag.moved ? drag.from : null);
   control(selectedUnit());
   $('credits').textContent = Math.floor(s.credits + 0.00001).toLocaleString('ru-RU');
   const p = power(s);

@@ -2,11 +2,33 @@ import { W, H, index, inside, center } from './map.js';
 import { types, houses, stats } from './data.js';
 import { placement, power } from './game.js';
 
-const TILE = 48;
+import { Terrain } from './terrain.js';
 const biome = { sand: 0, rock: 1, spice: 2, ridge: 3 };
 const miniColor = ['#b99563', '#776d60', '#ca7239', '#4f4942'];
 const makeCanvas = (w, h) =>
   Object.assign(document.createElement('canvas'), { width: w, height: h });
+// Номера ячеек атласа построек и строки восьмиракурсного атласа подвижных юнитов.
+const mobileRows = new Map(
+  [8, 10, 24, 9, 22, 11, 23, 13, 26, 27, 28, 12, 30, 29, 25].map((id, row) => [id, row]),
+);
+function houseArt(source, house) {
+  if (house === 'atreides') return source;
+  const c = makeCanvas(source.width, source.height),
+    g = c.getContext('2d');
+  g.drawImage(source, 0, 0);
+  const pixels = g.getImageData(0, 0, c.width, c.height),
+    p = pixels.data;
+  for (let i = 0; i < p.length; i += 4) {
+    if (p[i + 2] > p[i] * 1.17 && p[i + 2] > p[i + 1] * 1.07 && p[i + 3]) {
+      const l = p[i + 2];
+      p[i] = house === 'ordos' ? l * 0.51 : l * 1.4;
+      p[i + 1] = house === 'ordos' ? l * 1.21 : l * 0.44;
+      p[i + 2] = house === 'corrino' ? l * 1.25 : l * 0.43;
+    }
+  }
+  g.putImageData(pixels, 0, 0);
+  return c;
+}
 export async function loadArt() {
   const get = async (name) => {
     const img = new Image();
@@ -14,36 +36,32 @@ export async function loadArt() {
     await img.decode();
     return img;
   };
-  const [sheet, extra, terrain] = await Promise.all([
-    get('units.png'),
-    get('arsenal.png'),
-    get('terrain.jpg'),
-  ]);
-  const sprites = {};
-  for (const house of Object.keys(houses)) {
-    const c = makeCanvas(sheet.width, sheet.height * 2),
-      g = c.getContext('2d');
-    g.drawImage(sheet, 0, 0);
-    g.drawImage(extra, 0, sheet.height, sheet.width, sheet.height);
-    if (house !== 'atreides') {
-      const pixels = g.getImageData(0, 0, c.width, c.height),
-        p = pixels.data;
-      for (let i = 0; i < p.length; i += 4) {
-        if (p[i + 2] > p[i] * 1.17 && p[i + 2] > p[i + 1] * 1.07 && p[i + 3]) {
-          const l = p[i + 2];
-          p[i] = house === 'ordos' ? l * 0.51 : l * 1.4;
-          p[i + 1] = house === 'ordos' ? l * 1.21 : l * 0.44;
-          p[i + 2] = house === 'corrino' ? l * 1.25 : l * 0.43;
-        }
-      }
-      g.putImageData(pixels, 0, 0);
-    }
-    sprites[house] = c;
+  const [sheet, extra, terrain, headings] = await Promise.all(
+    ['units.png', 'arsenal.png', 'terrain.jpg', 'headings.webp'].map(get),
+  );
+  const width = 896,
+    combined = makeCanvas(width, width * 2),
+    g = combined.getContext('2d');
+  g.drawImage(sheet, 0, 0, width, width);
+  g.drawImage(extra, 0, width, width, width);
+  const sprites = {},
+    mobile = {};
+  for (const h of Object.keys(houses)) {
+    sprites[h] = houseArt(combined, h);
+    mobile[h] = houseArt(headings, h);
   }
-  return { sprites, terrain };
+  return { sprites, mobile, terrain };
 }
-export function sprite(g, art, kind, house, x, y, w, h, angle = 0) {
-  const n = stats(kind, house).sprite;
+export function sprite(g, art, kind, house, x, y, w, h, angle = Math.PI * 0.75) {
+  const n = stats(kind, house).sprite,
+    row = mobileRows.get(n);
+  if (row !== undefined) {
+    const frame = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8,
+      img = art.mobile[house],
+      size = img.width / 8;
+    g.drawImage(img, frame * size, row * size, size, size, x - w / 2, y - h / 2, w, h);
+    return;
+  }
   if (n < 0) {
     g.fillStyle = n === -2 ? '#65594a' : '#b4aa94';
     g.fillRect(x - w * 0.46, y - h * 0.43, w * 0.92, h * 0.86);
@@ -56,68 +74,8 @@ export function sprite(g, art, kind, house, x, y, w, h, angle = 0) {
     sh = img.height / 8;
   g.save();
   g.translate(x, y);
-  g.rotate(angle);
   g.drawImage(img, (n % 4) * sw, Math.floor(n / 4) * sh, sw, sh, -w / 2, -h / 2, w, h);
   g.restore();
-}
-function terrainLayer(s, img) {
-  const w = W * TILE,
-    h = H * TILE,
-    c = makeCanvas(w, h),
-    g = c.getContext('2d');
-  const size = 384,
-    tile = makeCanvas(size * 2, size * 2),
-    tg = tile.getContext('2d');
-  tg.drawImage(img, 0, 0, tile.width, tile.height);
-  const src = tg.getImageData(0, 0, tile.width, tile.height).data,
-    out = g.createImageData(w, h);
-  const mirror = (n) => {
-    const a = n % (size * 2);
-    return a < size ? a : size * 2 - 1 - a;
-  };
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const at = (x, y) => biome[s.cells[index(clamp(x, 0, W - 1), clamp(y, 0, H - 1))]];
-  for (let y = 0; y < h; y++) {
-    const wy = Math.sin(y * 0.059 + s.seed) * 2.6 + Math.sin(y * 0.021) * 4.5;
-    const wave = 22 * Math.sin(y / 109) + 12 * Math.sin(y / 61);
-    for (let x = 0; x < w; x++) {
-      const gx = (x + wy) / TILE - 0.5,
-        gy = (y + Math.sin(x * 0.041) * 4 + Math.sin(x * 0.13 + y * 0.048) * 1.6) / TILE - 0.5;
-      const ix = Math.floor(gx),
-        iy = Math.floor(gy),
-        fx = gx - ix,
-        fy = gy - iy;
-      const a = at(ix, iy),
-        b = at(ix + 1, iy),
-        d = at(ix, iy + 1),
-        e = at(ix + 1, iy + 1);
-      const weights = [0, 0, 0, 0];
-      weights[a] += (1 - fx) * (1 - fy);
-      weights[b] += fx * (1 - fy);
-      weights[d] += (1 - fx) * fy;
-      weights[e] += fx * fy;
-      let first = 0,
-        next = 1;
-      for (let k = 1; k < 4; k++) if (weights[k] > weights[first]) first = k;
-      next = first === 0 ? 1 : 0;
-      for (let k = 0; k < 4; k++) if (k !== first && weights[k] > weights[next]) next = k;
-      const blend = clamp(0.5 - (weights[first] - weights[next]) * 3.2, 0, 0.5);
-      const sx = mirror(Math.floor(x + s.seed + y * 0.21 + wave)),
-        sy = mirror(
-          Math.floor(y + s.seed + x * 0.13 + 16 * Math.sin(x / 87) + 13 * Math.sin((x + y) / 123)),
-        ),
-        offset = (k) => 4 * ((sy + Math.floor(k / 2) * size) * size * 2 + sx + (k % 2) * size);
-      const p = offset(first),
-        q = offset(next),
-        i = 4 * (y * w + x);
-      const edge = first === 1 && next === 0 && weights[first] < 0.68 ? 0.9 : 1;
-      for (let k = 0; k < 3; k++)
-        out.data[i + k] = (src[p + k] * (1 - blend) + src[q + k] * blend) * edge;
-      out.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(out, 0, 0);
-  return c;
 }
 export class Field {
   constructor(canvas, mini, art) {
@@ -133,7 +91,6 @@ export class Field {
     this.seed = null;
     this.terrain = null;
     this.fogKey = '';
-    this.lastTerrainCount = -1;
   }
   layout(s) {
     const rect = this.el.getBoundingClientRect(),
@@ -163,16 +120,12 @@ export class Field {
       y: (clientY - r.top) / this.cell + this.top,
     };
   }
-  draw(s, selection, hover, placing) {
+  draw(s, selection, hover, placing, boxStart) {
     this.layout(s);
     if (!this.w) return;
-    const count = s.cells.reduce((n, c) => n + (c === 'spice'), 0);
-    if (this.seed !== s.seed || count !== this.lastTerrainCount) {
-      this.terrain = terrainLayer(s, this.art.terrain);
-      this.seed = s.seed;
-      this.lastTerrainCount = count;
-      this.fogKey = '';
-    }
+    if (!this.terrain || this.terrain.seed !== s.seed)
+      this.terrain = new Terrain(s, this.art.terrain);
+    else this.terrain.update(s);
     const key = s.seen.join('');
     if (this.fogKey !== key) {
       this.fogKey = key;
@@ -191,7 +144,7 @@ export class Field {
     g.save();
     g.scale(cell, cell);
     g.translate(-this.left, -this.top);
-    g.drawImage(this.terrain, 0, 0, W, H);
+    g.drawImage(this.terrain.canvas, 0, 0, W, H);
     for (let k = 0; k < s.slabs.length; k++)
       if (s.slabs[k]) {
         const x = k % W,
@@ -225,14 +178,29 @@ export class Field {
     for (const e of [...s.objects].sort((a, b) => a.y + a.h - b.y - b.h)) {
       const p = center(e);
       if (!inside(p.x, p.y) || !s.seen[index(p.x, p.y)]) continue;
-      const selected = e.id === selection;
+      const selected = selection.includes(e.id);
       const w = e.w || { infantry: 0.66, trike: 0.85, harvester: 1.32 }[e.kind] || 1.06,
         h = e.h || w;
-      g.fillStyle = 'rgba(35,23,12,.32)';
+      // Мягкая полутень и плотная контактная тень лежат на поверхности при любом курсе.
+      g.fillStyle = 'rgba(41,27,17,.14)';
       g.beginPath();
-      g.ellipse(p.x + 0.09, p.y + 0.16, w * 0.47, h * 0.38, 0, 0, Math.PI * 2);
+      g.ellipse(p.x + 0.1, p.y + 0.13, w * 0.44, h * 0.33, 0, 0, Math.PI * 2);
       g.fill();
-      sprite(g, this.art, e.kind, e.house, p.x, p.y, w * 1.06, h * 1.08, e.w ? 0 : e.angle);
+      g.fillStyle = 'rgba(35,23,12,.23)';
+      g.beginPath();
+      g.ellipse(p.x + 0.05, p.y + 0.1, w * 0.37, h * 0.27, 0, 0, Math.PI * 2);
+      g.fill();
+      sprite(
+        g,
+        this.art,
+        e.kind,
+        e.house,
+        p.x,
+        p.y,
+        w * 1.06,
+        h * 1.08,
+        (e.angle || 0) - (e.kind === 'harvester' ? Math.PI : 0),
+      );
       if (e.w && e.kind !== 'wall') {
         g.fillStyle = houses[e.house].color;
         g.fillRect(p.x - 0.23, p.y + h * 0.33, 0.46, 0.046);
@@ -318,6 +286,15 @@ export class Field {
       } else {
         this.brackets(g, x + 0.05, y + 0.05, 0.9, 0.9, '#f6deab90');
       }
+    }
+    if (boxStart && hover) {
+      const dx = hover.x - boxStart.x,
+        dy = hover.y - boxStart.y;
+      g.fillStyle = '#a9d9bc27';
+      g.fillRect(boxStart.x, boxStart.y, dx, dy);
+      g.strokeStyle = '#c3ecc6';
+      g.lineWidth = 1.3 / cell;
+      g.strokeRect(boxStart.x, boxStart.y, dx, dy);
     }
     g.restore();
     this.drawMini(s);

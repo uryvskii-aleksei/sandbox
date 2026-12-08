@@ -76,30 +76,47 @@ export function blocked(s, x, y, foot = false) {
 // Маршрут до ближайшей достижимой клетки. Для здания целью служит его периметр.
 export function pathTo(s, unit, goal, reach = 0.15) {
   if (flying(unit.kind)) return near(unit, center(goal)) <= reach ? [] : [center(goal)];
+  const dist = (x, y) =>
+    Math.hypot(
+      x - Math.max(goal.x, Math.min(x, goal.x + (goal.w || 0))),
+      y - Math.max(goal.y, Math.min(y, goal.y + (goal.h || 0))),
+    );
+  return (
+    groundRoute(
+      s,
+      unit,
+      (x, y) =>
+        dist(x, y) <= reach ||
+        (reach < 0.5 &&
+          Math.floor(x) === Math.floor(goal.x) &&
+          Math.floor(y) === Math.floor(goal.y)),
+      dist,
+    )?.path || []
+  );
+}
+// Поиск общей волной позволяет выбрать ближайшее достижимое поле или место разгрузки.
+export function groundRoute(s, unit, accepts, fallbackDistance) {
   const sx = Math.floor(unit.x),
     sy = Math.floor(unit.y),
     start = index(sx, sy);
   const prev = new Int16Array(W * H).fill(-2),
     q = [start];
   prev[start] = -1;
-  const dist = (x, y) =>
-    Math.hypot(
-      x - Math.max(goal.x, Math.min(x, goal.x + (goal.w || 0))),
-      y - Math.max(goal.y, Math.min(y, goal.y + (goal.h || 0))),
-    );
   let best = start,
-    min = dist(sx + 0.5, sy + 0.5);
+    min = Infinity,
+    reached = false;
   const dirs = ring;
   for (let i = 0; i < q.length; i++) {
     const id = q[i],
       x = id % W,
       y = Math.floor(id / W),
-      d = dist(x + 0.5, y + 0.5);
+      d = fallbackDistance?.(x + 0.5, y + 0.5) ?? Infinity;
     if (d < min) {
       min = d;
       best = id;
     }
-    if (d <= reach || (reach < 0.5 && x === Math.floor(goal.x) && y === Math.floor(goal.y))) {
+    if (accepts(x + 0.5, y + 0.5)) {
+      reached = true;
       best = id;
       break;
     }
@@ -114,10 +131,11 @@ export function pathTo(s, unit, goal, reach = 0.15) {
       q.push(k);
     }
   }
+  if (!reached && !fallbackDistance) return null;
   const result = [];
   for (let id = best; id !== start && id >= 0; id = prev[id])
     result.push({ x: (id % W) + 0.5, y: Math.floor(id / W) + 0.5 });
-  return result.reverse();
+  return { path: result.reverse(), point: { x: (best % W) + 0.5, y: Math.floor(best / W) + 0.5 } };
 }
 export function reveal(s, x, y, r) {
   for (let j = Math.max(0, Math.floor(y - r)); j < Math.min(H, y + r + 1); j++)

@@ -21,6 +21,7 @@ import {
   occupies,
   blocked,
   pathTo,
+  groundRoute,
   reveal,
   freeNear,
 } from './map.js';
@@ -29,6 +30,10 @@ export function createSkirmish(house, opponent, seed = Math.floor(Math.random() 
   if (!houseOrder.includes(house) || !houseOrder.includes(opponent) || house === opponent)
     throw new Error('Выберите два разных дома.');
   return createGame(house, 8, seed % 2, { seed, opponent });
+}
+function startingCredits(house, level, skirmish) {
+  if (skirmish) return 2000;
+  return level === 1 && house === 'harkonnen' ? 1200 : missions[level - 1][2];
 }
 export function createGame(house = 'atreides', level = 1, route = 0, skirmish = null) {
   const seed = skirmish?.seed ?? 137 + level * 73 + houseOrder.indexOf(house) * 337 + route * 197;
@@ -44,9 +49,11 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
     ...map,
     seen: Array(W * H).fill(0),
     slabs: Array(W * H).fill(false),
-    credits: skirmish ? 2000 : level === 1 && house === 'harkonnen' ? 1200 : missions[level - 1][2],
+    credits: startingCredits(house, level, skirmish),
     enemyCredits: 500 + level * 170,
     earned: 0,
+    reserve: startingCredits(house, level, skirmish),
+    groups: {},
     objects: [],
     nextId: 1,
     clock: 0,
@@ -355,7 +362,24 @@ export function order(s, id, action, point = null, target = 0) {
   )
     return false;
   if (['harvest', 'return'].includes(action) && u.kind !== 'harvester') return false;
-  if (action === 'harvest' && point && !s.spice[index(point.x, point.y)]) return false;
+  if (
+    u.kind === 'harvester' &&
+    action === 'move' &&
+    point &&
+    inside(point.x, point.y) &&
+    s.seen[index(point.x, point.y)] &&
+    s.spice[index(point.x, point.y)] > 0
+  )
+    action = 'harvest';
+  if (
+    action === 'harvest' &&
+    point &&
+    (!inside(point.x, point.y) ||
+      !s.seen[index(point.x, point.y)] ||
+      !s.spice[index(point.x, point.y)])
+  )
+    return false;
+  if (action === 'return' && target && !isRefinery(byId(s, target), u)) return false;
   if (action === 'service' && (!has(s, 'repairBay') || u.hp >= u.max || foot(u.kind))) return false;
   if (
     action === 'move' &&
@@ -366,7 +390,8 @@ export function order(s, id, action, point = null, target = 0) {
     return false;
   u.order = action;
   u.target = target;
-  u.dest = point;
+  if (action !== 'return') u.dest = point;
+  if (u.kind === 'harvester') u.refineryId = action === 'return' ? target : 0;
   u.path = [];
   u.planAt = 0;
   if (action === 'move') u.path = pathTo(s, u, point);
@@ -389,64 +414,93 @@ function walk(u, dt) {
     u.y += (step * dy) / d;
   }
 }
-function harvest(s, u, dt) {
-  const home = closest(
-    s.objects.filter((e) => e.kind === 'refinery' && e.house === u.house && e.hp > 0),
-    u,
+function isRefinery(e, u) {
+  return e?.kind === 'refinery' && e.house === u.house && e.hp > 0;
+}
+function atDock(u, b) {
+  return (
+    Math.hypot(Math.max(b.x - u.x, 0, u.x - b.x - b.w), Math.max(b.y - u.y, 0, u.y - b.y - b.h)) <=
+    0.72
   );
-  if (!home) {
-    u.path = [];
-    return;
+}
+function unload(s, u, home, dt) {
+  // Стартовые средства дома не занимают места в баках с добытой пряностью.
+  const room = u.house === s.house ? Math.max(0, storage(s) - (s.credits - s.reserve)) : Infinity;
+  const amount = Math.min(u.cargo, room, (dt * 100 * home.hp) / home.max);
+  u.cargo -= amount;
+  if (u.house === s.house) {
+    s.credits += amount;
+    s.earned += amount;
+  } else s.enemyCredits += amount;
+  if (u.cargo < 0.001) {
+    u.cargo = 0;
+    u.order = 'harvest';
+    u.refineryId = 0;
+    u.planAt = 0;
   }
-  if (u.order === 'return' || u.cargo >= 180) {
+}
+function harvest(s, u, dt) {
+  if (u.path.length && blocked(s, Math.floor(u.path[0].x), Math.floor(u.path[0].y))) {
+    u.path = [];
+    u.planAt = 0;
+  }
+  if (u.cargo >= 180 && u.order !== 'return') {
     u.order = 'return';
-    if (!u.path.length) {
-      if (
-        Math.abs(u.x - center(home).x) <= home.w / 2 + 0.71 &&
-        Math.abs(u.y - center(home).y) <= home.h / 2 + 0.71
-      ) {
-        const room = u.house === s.house ? Math.max(0, storage(s) - s.credits) : Infinity;
-        const n = Math.min(u.cargo, room, (dt * 100 * home.hp) / home.max);
-        u.cargo -= n;
-        if (u.house === s.house) {
-          s.credits += n;
-          s.earned += n;
-        } else {
-          s.enemyCredits += n;
-        }
-        if (u.cargo < 0.01) {
-          u.order = 'harvest';
-          u.dest = null;
-        }
-      } else if (!(u.planAt > s.clock)) {
-        u.path = pathTo(s, u, home, 0.72);
-        u.planAt = s.clock + 1;
-      }
-    }
-    return;
-  }
-  if (!u.dest || s.spice[index(u.dest.x, u.dest.y)] <= 0) {
-    const patches = [];
-    for (let k = 0; k < s.spice.length; k++)
-      if (s.spice[k] > 0 && (u.house !== s.house || s.seen[k]))
-        patches.push({ x: (k % W) + 0.5, y: Math.floor(k / W) + 0.5 });
-    u.dest = closest(patches, u);
     u.path = [];
-    if (!u.dest) {
-      if (u.cargo > 0) u.order = 'return';
+    u.planAt = 0;
+  }
+  if (u.order === 'return') {
+    const bases = s.objects.filter((b) => isRefinery(b, u));
+    const preferred = bases.find((b) => b.id === u.refineryId);
+    if (u.refineryId && !preferred) {
+      u.path = [];
+      u.refineryId = 0;
+    }
+    const dock =
+      preferred && atDock(u, preferred) ? preferred : !preferred && bases.find((b) => atDock(u, b));
+    if (dock) {
+      u.path = [];
+      unload(s, u, dock, dt);
       return;
     }
-  }
-  if (near(u, u.dest) < 0.72) {
-    const k = index(u.dest.x, u.dest.y),
-      n = Math.min(180 - u.cargo, s.spice[k], dt * 25);
-    s.spice[k] -= n;
-    u.cargo += n;
-    if (!s.spice[k]) s.cells[k] = 'sand';
-  } else if (!u.path.length && !(u.planAt > s.clock)) {
-    u.path = pathTo(s, u, u.dest);
+    if (u.path.length || u.planAt > s.clock) return;
+    const routeTo = (b) => groundRoute(s, u, (x, y) => b.some((home) => atDock({ x, y }, home)));
+    const route = (preferred && routeTo([preferred])) || (bases.length && routeTo(bases));
+    if (route) {
+      u.path = route.path;
+      u.refineryId = bases.find((b) => atDock(route.point, b)).id;
+    }
     u.planAt = s.clock + 1;
+    return;
   }
+  const hasSpice = (x, y) =>
+    inside(x, y) && s.spice[index(x, y)] > 0 && (u.house !== s.house || s.seen[index(x, y)]);
+  if (u.dest && !hasSpice(u.dest.x, u.dest.y)) {
+    u.dest = null;
+    u.path = [];
+    u.planAt = 0;
+  }
+  if (u.dest && index(u.x, u.y) === index(u.dest.x, u.dest.y)) {
+    u.path = [];
+    const k = index(u.dest.x, u.dest.y),
+      amount = Math.min(180 - u.cargo, s.spice[k], dt * 25);
+    u.cargo += amount;
+    s.spice[k] -= amount;
+    if (s.spice[k] === 0) s.cells[k] = 'sand';
+    return;
+  }
+  if (u.path.length || u.planAt > s.clock) return;
+  const preferred =
+    u.dest && groundRoute(s, u, (x, y) => index(x, y) === index(u.dest.x, u.dest.y));
+  const route = preferred || groundRoute(s, u, hasSpice);
+  if (route) {
+    u.dest = route.point;
+    u.path = route.path;
+  } else {
+    u.dest = null;
+    if (u.cargo > 0) u.order = 'return';
+  }
+  u.planAt = s.clock + 1;
 }
 function hit(s, source, target, damage, style) {
   target.hp -= damage;
@@ -659,6 +713,7 @@ function wormTurn(s) {
 }
 export function tick(s, dt) {
   if (s.status !== 'playing') return;
+  s.reserve = Math.max(0, Math.min(s.reserve, s.credits));
   s.clock += dt;
   airSupply(s);
   const grid = power(s);
@@ -743,7 +798,10 @@ export function tick(s, dt) {
       }
       if (e.kind === 'harvester' && ['return', 'harvest'].includes(e.order)) harvest(s, e, dt);
       if (e.path.length) walk(e, dt);
-      else if (e.order === 'move') e.order = 'guard';
+      else if (e.order === 'move') {
+        e.order = e.kind === 'harvester' ? 'harvest' : 'guard';
+        e.dest = null;
+      }
       if (e.house === s.house) reveal(s, e.x, e.y, e.kind === 'trike' ? 5.8 : 4);
     }
     fight(s, e);
@@ -821,6 +879,20 @@ export function restore(raw) {
         (!houseOrder.includes(s.opponent) || s.opponent === s.house || s.level !== 8))
     )
       return null;
+    const grant = startingCredits(s.house, s.level, s.mode === 'skirmish');
+    s.reserve = Math.max(
+      0,
+      Math.min(
+        grant,
+        s.credits,
+        Number.isFinite(s.reserve) ? s.reserve : Math.max(0, grant - s.earned),
+      ),
+    );
+    s.groups = Object.fromEntries(
+      Object.entries(s.groups || {})
+        .filter(([key, ids]) => /^\d$/.test(key) && Array.isArray(ids))
+        .map(([key, ids]) => [key, ids.filter(Number.isInteger)]),
+    );
     s.effects = [];
     s.deliveries ??= [];
     return s;

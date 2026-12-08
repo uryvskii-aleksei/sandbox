@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, cp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { createGame, createSkirmish } from '../site/game.js';
+test('Реальный PHP API: регистрация, две партии, повтор записи, вход с другого устройства и выход', async (t) => {
+  let base = process.env.DUNE_TEST_URL;
+  if (!base) {
+    const dir = await mkdtemp(join(tmpdir(), 'dune-api-'));
+    const pub = join(dir, 'site');
+    await mkdir(join(pub, 'api'), { recursive: true });
+    await mkdir(join(dir, 'data'));
+    await cp(new URL('../server/index.php', import.meta.url), join(pub, 'api', 'index.php'));
+    const portServer = createServer();
+    portServer.listen(0, '127.0.0.1');
+    await once(portServer, 'listening');
+    const { port } = portServer.address();
+    await new Promise((r) => portServer.close(r));
+    const child = spawn('php', ['-S', '127.0.0.1:' + port, '-t', pub], {
+      env: { ...process.env, DUNE_DATA_DIR: join(dir, 'data') },
+      stdio: 'ignore',
+    });
+    await once(child, 'spawn');
+    t.after(async () => {
+      const exit = once(child, 'exit');
+      child.kill();
+      await exit;
+      await rm(dir, { recursive: true, force: true });
+    });
+    base = 'http://127.0.0.1:' + port + '/';
+  }
+  assert.equal(new URL(base).hostname, '127.0.0.1');
+  const api = async (action, body, cookie) => {
+    const res = await fetch(new URL('api/index.php?action=' + action, base), {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: new URL(base).origin,
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return {
+      data: await res.json(),
+      status: res.status,
+      cookie: res.headers.get('set-cookie')?.split(';')[0],
+    };
+  };
+  let anon;
+  for (let i = 0; i < 30; i++) {
+    try {
+      anon = await api('session');
+      break;
+    } catch {
+      await wait(100);
+    }
+  }
+  assert.equal(anon?.status, 200);
+  assert.equal(anon.data.account, null);
+  const credentials = { login: 'qa_' + randomUUID().slice(0, 8), password: randomUUID() };
+  const reg = await api('register', credentials);
+  assert.equal(reg.status, 201);
+  const id = reg.data.account.id;
+  assert.equal((await api('register', credentials)).status, 409);
+  const raw = JSON.stringify(createGame()),
+    args = { owner: id, slot: 'campaign', rev: 0, raw };
+  assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
+  assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
+  const solo = JSON.stringify(createSkirmish('harkonnen', 'ordos', 41));
+  assert.equal(
+    (await api('save', { ...args, slot: 'skirmish', raw: solo }, reg.cookie)).data.rev,
+    1,
+  );
+  assert.equal(
+    (await api('login', { ...credentials, password: 'incorrect-password' })).status,
+    401,
+  );
+  const login = await api('login', credentials);
+  assert.equal(login.data.slots.campaign.raw, raw);
+  assert.equal(login.data.slots.skirmish.raw, solo);
+  const newer = JSON.stringify({ ...JSON.parse(raw), clock: 42 });
+  assert.equal((await api('save', { ...args, rev: 1, raw: newer }, login.cookie)).data.rev, 2);
+  const conflict = await api('save', { ...args, rev: 1 }, reg.cookie);
+  assert.equal(conflict.status, 409);
+  assert.equal(conflict.data.latest.raw, newer);
+  const other = await api('register', { ...credentials, login: credentials.login + 'x' });
+  assert.deepEqual(other.data.slots, {});
+  assert.equal((await api('save', args, other.cookie)).status, 401);
+  await api('logout', { owner: id }, login.cookie);
+  assert.equal((await api('session', null, login.cookie)).data.account, null);
+  assert.equal((await api('session', null, reg.cookie)).data.account.id, id);
+});

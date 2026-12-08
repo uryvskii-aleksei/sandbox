@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "sshHost": "timeweb-sandbox",
+  "url": "https://amodu.ru/dune/",
+  "publicPath": "/home/c/cj999935/public_html/dune",
+  "dataPath": "/home/c/cj999935/public_html/.dune-data",
+  "releaseRoot": "/home/c/cj999935/.sandbox/dune/releases",
+  "legacyPath": "/home/c/cj999935/public_html/dune-ii"
+}

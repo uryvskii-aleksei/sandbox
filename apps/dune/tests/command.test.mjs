@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSkirmish, tick, restore, order, storage, byId } from '../site/game.js';
+import { controllable, unitsInBox, saveGroup, commandUnits } from '../site/groups.js';
+import { index, W, H } from '../site/map.js';
+const game = () => createSkirmish('atreides', 'ordos', 210);
+const unit = (s, kind) => s.objects.find((e) => e.kind === kind && e.house === s.house);
+function until(s, check, seconds = 80) {
+  for (let i = 0; i < seconds * 10 && !check(); i++) tick(s, 0.1);
+  assert.ok(check(), 'не выполнено за ' + seconds + ' игровых секунд');
+}
+test('Два полных рейса со стартовым бюджетом одиночной игры и без ручного вмешательства', () => {
+  const s = game(),
+    h = unit(s, 'harvester');
+  const initial = s.credits;
+  for (let n = 1; n <= 2; n++) {
+    until(s, () => h.order === 'return' && h.cargo > 179);
+    until(s, () => h.order === 'harvest' && h.cargo === 0);
+    assert.equal(Math.round(s.credits), initial + n * 180);
+  }
+});
+test('Ручной приказ на поле, частичная разгрузка на выбранном заводе и возврат к добыче', () => {
+  const s = game(),
+    h = unit(s, 'harvester'),
+    ref = unit(s, 'refinery');
+  const k = s.spice.findIndex((n, i) => n > 30 && s.seen[i]);
+  const patch = { x: (k % W) + 0.5, y: Math.floor(k / W) + 0.5 };
+  assert.equal(commandUnits(s, [h], 'move', patch), 1);
+  until(s, () => h.cargo >= 25);
+  const amount = h.cargo;
+  assert.equal(index(h.x, h.y), k);
+  assert.equal(commandUnits(s, [h], '', ref, ref), 1);
+  assert.equal(h.order, 'return');
+  until(s, () => s.earned >= amount - 0.001 && h.cargo === 0);
+  until(s, () => h.cargo > 15);
+  assert.equal(index(h.x, h.y), k);
+});
+test('Полный склад удерживает груз и продолжает разгрузку при освобождении места', () => {
+  const s = game(),
+    h = unit(s, 'harvester'),
+    ref = unit(s, 'refinery');
+  s.credits = s.reserve + storage(s);
+  h.x = ref.x - 0.5;
+  h.y = ref.y + 0.5;
+  h.cargo = 80;
+  order(s, h.id, 'return');
+  tick(s, 0.1);
+  assert.equal(h.cargo, 80);
+  assert.equal(s.earned, 0);
+  s.credits -= 100;
+  until(s, () => h.cargo === 0, 5);
+  assert.equal(s.earned, 80);
+  until(s, () => h.cargo > 0);
+});
+test('Недоступная залежь уступает доступной, рейс переживает сохранение', () => {
+  let s = game(),
+    h = unit(s, 'harvester');
+  s.cells.fill('sand');
+  s.spice.fill(0);
+  s.seen.fill(1);
+  const x = Math.floor(h.x),
+    y = Math.floor(h.y);
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) s.cells[index(x + 3 + i, y + j)] = 'ridge';
+  const sealed = index(x + 3, y),
+    open = index(x - 2, y + 3);
+  s.spice[sealed] = s.spice[open] = 80;
+  s.cells[sealed] = s.cells[open] = 'spice';
+  order(s, h.id, 'harvest', { x: x + 3.5, y: y + 0.5 });
+  until(s, () => h.cargo > 10);
+  assert.equal(index(h.x, h.y), open);
+  s = restore(JSON.stringify(s));
+  h = unit(s, 'harvester');
+  until(s, () => s.earned >= 80);
+  assert.equal(s.spice[sealed], 80);
+});
+test('Рамка в обе стороны, разные места сбора, групповые приказы и сохранение номеров', () => {
+  const s = game(),
+    picked = unitsInBox(s, { x: W, y: H }, { x: 0, y: 0 });
+  assert.deepEqual(picked, unitsInBox(s, { x: 0, y: 0 }, { x: W, y: H }));
+  const group = controllable(s, picked);
+  assert.ok(group.length >= 4);
+  assert.ok(group.every((e) => e.house === s.house && !e.w));
+  saveGroup(s, '1', picked);
+  const other = group.slice(0, 2);
+  saveGroup(
+    s,
+    '0',
+    other.map((e) => e.id),
+  );
+  const dest = { x: s.home.x + 4.5, y: s.home.y + 3.5 };
+  assert.equal(commandUnits(s, group, 'move', dest), group.length);
+  assert.equal(new Set(group.map((u) => index(u.dest.x, u.dest.y))).size, group.length);
+  const rival = s.objects.find((e) => e.house !== s.house);
+  assert.ok(commandUnits(s, group, 'attack', rival, rival) > 0);
+  assert.equal(unit(s, 'tank').target, rival.id);
+  assert.notEqual(unit(s, 'harvester').order, 'attack');
+  const copy = restore(JSON.stringify(s));
+  assert.deepEqual(copy.groups, s.groups);
+  byId(copy, picked[0]).hp = 0;
+  byId(copy, picked[1]).house = 'ordos';
+  assert.equal(controllable(copy, copy.groups['1']).length, group.length - 2);
+});

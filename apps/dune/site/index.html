@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#181a17" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23181a17'/%3E%3Cpath d='M7 25 16 6l9 19-9-6z' fill='%23e8b478'/%3E%3C/svg%3E"
+    />
+    <title>dune</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <div class="brand"><span class="brandmark" aria-hidden="true">◈</span> dune</div>
+
+      <nav aria-label="Настройки">
+        <button id="account" class="utility" disabled>Войти</button>
+        <button id="audio" class="utility" aria-pressed="false">
+          <span aria-hidden="true">◖))</span> <span id="audioLabel">Звук выкл.</span></button
+        ><button id="help" class="utility"><span class="key">?</span> Управление</button>
+      </nav>
+    </header>
+    <main id="lobby">
+      <section class="hero">
+        <div class="hero-content">
+          <div class="eyebrow"><i></i> dune <span>/</span> АРРАКИС</div>
+          <h1>dune</h1>
+          <p>Три Великих дома. Одна планета.<br />Возглавьте экспедицию за пряностью.</p>
+        </div>
+        <div class="planet-tag">
+          <span aria-hidden="true">◎</span> АРРАКИС <small>ТРЕТЬЯ ПЛАНЕТА КАНОПУСА</small>
+        </div>
+      </section>
+      <section class="choose">
+        <div class="modes" role="group" aria-label="Режим игры">
+          <button type="button" data-mode="campaign" aria-pressed="true">Кампания</button
+          ><button type="button" data-mode="skirmish" aria-pressed="false">Одиночная игра</button>
+        </div>
+        <div class="section-heading">
+          <div>
+            <p class="kicker" id="modeLabel">КАМПАНИЯ</p>
+            <h2>Выберите Великий дом</h2>
+          </div>
+          <button id="resume" class="outline" hidden>Продолжить сохранение ↗</button>
+        </div>
+        <div id="houses" role="group" aria-label="Великие дома"></div>
+        <label class="opponent" id="opponentField" hidden
+          >Дом противника
+          <select id="opponent"></select
+        ></label>
+        <div class="launch">
+          <span id="campaignInfo"></span
+          ><button class="gold" id="start">Начать кампанию <span>→</span></button>
+        </div>
+      </section>
+    </main>
+    <main id="battle" hidden>
+      <header class="warhead">
+        <div class="househead">
+          <div id="crest" class="emblem"></div>
+          <div>
+            <div id="houseName" class="kicker"></div>
+            <h1 id="missionName"></h1>
+          </div>
+        </div>
+        <div class="warstats">
+          <div><small>КРЕДИТЫ</small><strong id="credits"></strong></div>
+          <div><small>ЭНЕРГИЯ</small><strong id="energy"></strong></div>
+          <button class="tool" id="pause" aria-label="Меню паузы">Ⅱ</button>
+        </div>
+      </header>
+      <div class="console">
+        <section class="fieldpanel">
+          <div class="panelbar">
+            <span><i class="live"></i> Тактическая карта</span><span id="sector"></span>
+          </div>
+          <div class="fieldwrap">
+            <canvas
+              id="field"
+              tabindex="0"
+              aria-label="Тактическая карта. Стрелки перемещают курсор, Enter выбирает объект или клетку, Tab переходит к панели."
+            ></canvas>
+            <div class="zoom">
+              <button id="zoomOut" aria-label="Отдалить">−</button
+              ><button id="home" aria-label="К строительному двору">⌖</button
+              ><button id="zoomIn" aria-label="Приблизить">+</button>
+            </div>
+          </div>
+          <div class="statusline">
+            <span id="message" role="status"></span><span id="coords"></span>
+          </div>
+        </section>
+        <aside aria-label="Командная панель">
+          <div class="intel">
+            <div class="kicker">ПРИКАЗ МЕНТАТА</div>
+            <p id="objective"></p>
+          </div>
+          <div class="radarbox">
+            <div class="panelbar"><span>Обзор сектора</span><span id="radarStatus"></span></div>
+            <canvas
+              id="mini"
+              width="340"
+              height="156"
+              aria-label="Миникарта, нажатие перемещает камеру"
+            ></canvas>
+          </div>
+          <div class="control">
+            <div class="selection">
+              <canvas id="portrait" width="112" height="88"></canvas>
+              <div>
+                <small id="category"></small>
+                <h2 id="selectedName"></h2>
+                <span id="health"></span>
+              </div>
+            </div>
+            <div id="orders"></div>
+          </div>
+        </aside>
+      </div>
+      <footer class="gamefoot">
+        <button id="mentat">◇ &nbsp; Ментат</button><span id="time"></span
+        ><button id="speed">Скорость ×1</button><button id="save">Сохранить</button>
+      </footer>
+    </main>
+    <button class="sync-notice" id="syncNotice" hidden></button>
+    <dialog id="dialog"><div id="dialogBody"></div></dialog>
+    <script type="module" src="./ui.js"></script>
+  </body>
+</html>

@@ -1,0 +1,960 @@
+import { houses, houseOrder, missions, types, nameOf, objective, foot } from './data.js';
+import { W, H, inside, index, occupies, center, near } from './map.js';
+import {
+  createGame,
+  createSkirmish,
+  tick,
+  byId,
+  available,
+  produce,
+  cancelJob,
+  placement,
+  place,
+  order,
+  repair,
+  palacePower,
+  power,
+  storage,
+  restore,
+  deploy,
+  destruct,
+  price,
+  tradeGoods,
+} from './game.js';
+import { loadArt, Field, sprite } from './render.js';
+
+import { controllable, unitsInBox, commandUnits, saveGroup } from './groups.js';
+import { Progress } from './progress.js';
+import { connectAccount } from './account-ui.js';
+const $ = (id) => document.getElementById(id);
+const progress = new Progress({
+  getItem: (k) => localStorage.getItem(k),
+  setItem: (k, v) => localStorage.setItem(k, v),
+  removeItem: (k) => localStorage.removeItem(k),
+});
+let lobbyMode = 'campaign';
+try {
+  if (localStorage.getItem('arrakis-mode') === 'skirmish') lobbyMode = 'skirmish';
+} catch {}
+const isSkirmish = () => s?.mode === 'skirmish';
+const battleName = () => (isSkirmish() ? 'Одиночная игра' : missions[s.level - 1][0]);
+const restart = () =>
+  enter(
+    isSkirmish()
+      ? createSkirmish(s.house, s.opponent, s.seed)
+      : createGame(s.house, s.level, s.route),
+  );
+let s = null,
+  field = null,
+  art = null,
+  chosen = 'atreides',
+  selection = [],
+  mode = '',
+  hover = null,
+  drag = null,
+  dialogType = '',
+  paused = false;
+let lastPanel = '',
+  lastPaint = 0,
+  notifyUntil = 0,
+  notification = '',
+  nextSave = 0,
+  audio = null,
+  sound = false,
+  lastFx = null;
+let previous = 0,
+  acc = 0;
+function readSave() {
+  try {
+    return restore(progress.read(lobbyMode));
+  } catch {
+    return null;
+  }
+}
+function persist(announce = false) {
+  if (!s) return false;
+  try {
+    progress.write(s.mode || 'campaign', JSON.stringify(s));
+    if (announce)
+      notice(progress.account ? 'Партия сохранена на устройстве.' : 'Партия сохранена.');
+    return true;
+  } catch {
+    notice('Браузер не смог сохранить игру.');
+    return false;
+  }
+}
+function notice(text) {
+  notification = text;
+  notifyUntil = performance.now() + 4200;
+  $('message').textContent = text;
+}
+function tone(hz = 310, duration = 0.06) {
+  if (!sound || !audio) return;
+  const o = audio.createOscillator(),
+    g = audio.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(hz, audio.currentTime);
+  o.frequency.exponentialRampToValueAtTime(hz * 0.58, audio.currentTime + duration);
+  g.gain.setValueAtTime(0.06, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0002, audio.currentTime + duration);
+  o.connect(g).connect(audio.destination);
+  o.start();
+  o.stop(audio.currentTime + duration);
+}
+$('audio').onclick = async () => {
+  try {
+    if (!audio) audio = new AudioContext();
+    await audio.resume();
+    sound = !sound;
+    $('audio').setAttribute('aria-pressed', String(sound));
+    $('audioLabel').textContent = sound ? 'Звук вкл.' : 'Звук выкл.';
+    tone();
+  } catch {
+    $('audioLabel').textContent = 'Звук недоступен';
+  }
+};
+function button(text, cls, action) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  b.className = cls;
+  b.onclick = action;
+  return b;
+}
+function setHouse(h) {
+  chosen = h;
+  for (const el of $('houses').children)
+    el.setAttribute('aria-pressed', String(el.dataset.house === h));
+  const pick = $('opponent'),
+    prior = pick.value;
+  pick.replaceChildren();
+  for (const rival of houseOrder.filter((v) => v !== h))
+    pick.add(new Option(houses[rival].name, rival));
+  if (prior !== h && houseOrder.includes(prior)) pick.value = prior;
+  $('campaignInfo').textContent =
+    'Дом ' +
+    houses[h].gen +
+    (lobbyMode === 'campaign' ? ' · 9 операций' : ' · один бой против компьютера');
+}
+for (const h of houseOrder) {
+  const info = houses[h],
+    b = button('', 'house', () => {
+      setHouse(h);
+      tone();
+    });
+  b.dataset.house = h;
+  b.style.setProperty('--tint', info.color);
+  b.innerHTML =
+    '<span class="emblem" aria-hidden="true"></span><span><span class="origin">' +
+    info.origin +
+    '</span><strong>' +
+    info.name +
+    '</strong><span class="desc">' +
+    info.desc +
+    '</span></span>';
+  b.firstChild.style.backgroundPosition = info.emblem * 50 + '% center';
+  $('houses').append(b);
+}
+function refreshResume() {
+  $('resume').hidden = !readSave();
+}
+function chooseMode(value) {
+  lobbyMode = value;
+  try {
+    localStorage.setItem('arrakis-mode', value);
+  } catch {}
+  for (const b of document.querySelectorAll('[data-mode]'))
+    b.setAttribute('aria-pressed', String(b.dataset.mode === value));
+  const solo = value === 'skirmish';
+  $('opponentField').hidden = !solo;
+  $('modeLabel').textContent = solo ? 'СХВАТКА' : 'КАМПАНИЯ';
+  $('start').textContent = solo ? 'Начать схватку →' : 'Начать кампанию →';
+  $('resume').textContent = solo ? 'Продолжить схватку ↗' : 'Продолжить кампанию ↗';
+  setHouse(chosen);
+  refreshResume();
+}
+for (const b of document.querySelectorAll('[data-mode]'))
+  b.onclick = () => chooseMode(b.dataset.mode);
+chooseMode(lobbyMode);
+function lobby() {
+  document.title = 'dune';
+  s = null;
+  paused = false;
+  $('lobby').hidden = false;
+  $('battle').hidden = true;
+  $('resume').hidden = !readSave();
+  window.scrollTo(0, 0);
+}
+function closeModal() {
+  $('dialog').dataset.locked = '';
+  if ($('dialog').open) $('dialog').close();
+  dialogType = '';
+  paused = false;
+  previous = 0;
+}
+function modal(type, tag, title, paragraphs, actions) {
+  closeModal();
+  paused = true;
+  dialogType = type;
+  const body = $('dialogBody');
+  body.replaceChildren();
+  const k = document.createElement('div');
+  k.className = 'kicker';
+  k.textContent = tag;
+  const h = document.createElement('h2');
+  h.textContent = title;
+  body.append(k, h);
+  for (const text of paragraphs) {
+    const p = document.createElement('p');
+    p.textContent = text;
+    body.append(p);
+  }
+  const row = document.createElement('div');
+  row.className = 'actions';
+  for (const [label, fn] of actions)
+    row.append(button(label, row.children.length ? 'outline' : 'gold', fn));
+  body.append(row);
+  $('dialog').showModal();
+}
+$('dialog').addEventListener('cancel', (ev) => {
+  ev.preventDefault();
+  if (dialogType !== 'result' && !$('dialog').dataset.locked) closeModal();
+});
+function showHelp() {
+  modal(
+    'help',
+    'СПРАВОЧНИК',
+    'Управление',
+    [
+      'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
+      'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
+      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Перетаскивайте карту правой или средней кнопкой, пальцем или нажмите на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
+    ],
+    [['Понятно', closeModal]],
+  );
+}
+$('help').onclick = showHelp;
+function enter(game) {
+  closeModal();
+  s = game;
+  chooseMode(s.mode || 'campaign');
+  field.reset();
+  field.zoom = 1;
+  selection = [
+    (
+      s.objects.find((e) => e.house === s.house && e.kind === 'yard') ||
+      s.objects.find((e) => e.house === s.house)
+    )?.id,
+  ].filter(Boolean);
+  mode = '';
+  hover = null;
+  lastPanel = '';
+  drag = null;
+  notifyUntil = 0;
+  nextSave = s.clock + 8;
+  previous = 0;
+  acc = 0;
+  lastFx = null;
+  $('lobby').hidden = true;
+  $('battle').hidden = false;
+  document.documentElement.style.setProperty('--house', houses[s.house].color);
+  $('crest').style.backgroundPosition = houses[s.house].emblem * 50 + '% center';
+  $('houseName').textContent =
+    'ДОМ ' +
+    houses[s.house].gen +
+    (isSkirmish() ? ' / СХВАТКА' : ' / ОПЕРАЦИЯ ' + String(s.level).padStart(2, '0'));
+  $('missionName').textContent = battleName();
+  $('objective').textContent = objective(s.level);
+  $('sector').textContent = isSkirmish()
+    ? 'Противник · ' + houses[s.opponent].name
+    : missions[s.level - 1][1];
+  document.title = battleName() + ' · dune';
+  window.scrollTo(0, 0);
+  paint();
+  persist();
+  if (s.status !== 'playing') result();
+}
+function start() {
+  enter(
+    lobbyMode === 'skirmish' ? createSkirmish(chosen, $('opponent').value) : createGame(chosen),
+  );
+  tone(460, 0.15);
+}
+$('start').onclick = () => {
+  if (readSave())
+    modal(
+      'new',
+      lobbyMode === 'campaign' ? 'НОВАЯ КАМПАНИЯ' : 'ОДИНОЧНАЯ ИГРА',
+      'Начать заново?',
+      [
+        lobbyMode === 'campaign'
+          ? 'Новая кампания заменит сохранённую кампанию.'
+          : 'Новая схватка заменит сохранённую одиночную игру.',
+      ],
+      [
+        ['Начать заново', start],
+        ['Назад', closeModal],
+      ],
+    );
+  else start();
+};
+$('resume').onclick = () => {
+  const v = readSave();
+  if (v) enter(v);
+  else lobby();
+};
+function toLobby() {
+  persist();
+  closeModal();
+  lobby();
+}
+function menu() {
+  if (!s || s.status !== 'playing') return;
+  modal(
+    'pause',
+    'КОМАНДОВАНИЕ',
+    'Игра на паузе',
+    [houses[s.house].name + ' · ' + battleName()],
+    [
+      ['Продолжить', closeModal],
+      ['Сохранить и выйти', toLobby],
+      [
+        'Начать миссию заново',
+        () =>
+          modal(
+            'restart',
+            'КОМАНДОВАНИЕ',
+            'Переиграть миссию?',
+            ['Текущее состояние сектора будет заменено.'],
+            [
+              ['Начать миссию', restart],
+              ['Назад', menu],
+            ],
+          ),
+      ],
+    ],
+  );
+}
+$('pause').onclick = menu;
+function result() {
+  const win = s.status === 'won';
+  persist();
+  if (isSkirmish()) {
+    modal(
+      'result',
+      'ОДИНОЧНАЯ ИГРА',
+      win ? 'Победа в схватке' : 'Поражение в схватке',
+      ['Дом противника — ' + houses[s.opponent].name + '.'],
+      [
+        ['К выбору игры', toLobby],
+        ['Сыграть ещё раз', restart],
+      ],
+    );
+    return;
+  }
+  const sectors =
+    win && s.level < 9 ? [0, 1].map((route) => createGame(s.house, s.level + 1, route)) : [];
+  const actions =
+    win && s.level < 9
+      ? [
+          ['Южный плацдарм', () => enter(sectors[0])],
+          ['Северный плацдарм', () => enter(sectors[1])],
+        ]
+      : win
+        ? []
+        : [['Повторить миссию', () => enter(createGame(s.house, s.level, s.route))]];
+  actions.push(['К выбору дома', toLobby]);
+  modal(
+    'result',
+    'ДОНЕСЕНИЕ МЕНТАТА',
+    win ? (s.level === 9 ? 'Арракис под вашим контролем' : 'Миссия выполнена') : 'Сектор потерян',
+    [
+      win
+        ? s.level === 9
+          ? 'Дом ' + houses[s.house].gen + ' победил в борьбе за планету.'
+          : 'Следующая операция — «' +
+            missions[s.level][0] +
+            '». Выберите район высадки. Ромбом отмечена ваша база.'
+        : 'Экспедиция утратила возможность выполнить приказ.',
+      'Заработано на пряности — ' + Math.floor(s.earned) + ' кр.',
+    ],
+    actions,
+  );
+  if (sectors.length) {
+    const row = $('dialogBody').querySelector('.actions');
+    row.classList.add('sector-choices');
+    sectors.forEach((sector, i) => {
+      const map = document.createElement('canvas');
+      map.width = W * 4;
+      map.height = H * 4;
+      map.setAttribute('aria-hidden', 'true');
+      const g = map.getContext('2d'),
+        colors = { sand: '#ae946b', rock: '#726a57', spice: '#c47d41', ridge: '#473f35' };
+      sector.cells.forEach((v, k) => {
+        g.fillStyle = colors[v];
+        g.fillRect((k % W) * 4, Math.floor(k / W) * 4, 4, 4);
+      });
+      g.translate(sector.home.x * 4, sector.home.y * 4);
+      g.rotate(Math.PI / 4);
+      g.fillStyle = houses[s.house].color;
+      g.fillRect(-5, -5, 10, 10);
+      g.strokeStyle = '#1c231e';
+      g.strokeRect(-5, -5, 10, 10);
+      row.children[i].prepend(map);
+    });
+  }
+}
+function mentat() {
+  if (!s) return;
+  const tips = [
+    objective(s.level),
+    'Ветроловушка открывает завод. Стройте на скале рядом с базой. Каждая бетонная плита под зданием повышает его начальную прочность. Ремонт доступен в панели здания.',
+    'Завод поставляется с харвестером. Пряность выделена рыжими прожилками. Для расширения разведанной зоны отправьте трайк к краю карты.',
+  ];
+  if (s.level > 1)
+    tips.push(
+      'Запас каждого завода и хранилища вмещает 1 000 кредитов. Радар показывает вражеские сигналы при достаточном питании.',
+    );
+  if (s.log.length) tips.push('Последняя передача. ' + s.log[0].msg);
+  modal('mentat', 'ДОМ ' + houses[s.house].gen, 'Ментат', tips, [['К операции', closeModal]]);
+}
+$('mentat').onclick = mentat;
+$('save').onclick = () => persist(true);
+$('speed').onclick = () => {
+  s.speed = s.speed === 1 ? 2 : s.speed === 2 ? 4 : 1;
+  $('speed').textContent = 'Скорость ×' + s.speed;
+};
+function home() {
+  const e =
+    s.objects.find((o) => o.kind === 'yard' && o.house === s.house) ||
+    s.objects.find((o) => o.house === s.house);
+  if (e) {
+    s.camera = center(e);
+    select(e);
+    hover = center(e);
+  }
+}
+$('home').onclick = home;
+function zoom(n) {
+  field.zoom = Math.max(0.65, Math.min(1.8, field.zoom * n));
+  paint();
+}
+$('zoomIn').onclick = () => zoom(1.18);
+$('zoomOut').onclick = () => zoom(1 / 1.18);
+function selectedUnit() {
+  const e = byId(s, selection[0]);
+  return e?.house === s.house ? e : null;
+}
+function placingKind() {
+  const j = selectedUnit()?.job;
+  return j && j.progress >= 1 && types[j.kind].building ? j.kind : null;
+}
+function select(e) {
+  pick(e ? [e.id] : []);
+}
+function pick(ids) {
+  selection = ids;
+  mode = '';
+  lastPanel = '';
+  tone(350);
+  paint();
+}
+function setMode(action) {
+  mode = action;
+  lastPanel = '';
+  notice(
+    {
+      move: 'Укажите клетку назначения.',
+      attack: 'Укажите противника.',
+      harvest: 'Укажите поле пряности.',
+      palace: 'Укажите разведанную цель.',
+    }[action],
+  );
+  paint();
+}
+function interact(p, context = false) {
+  if (!s || paused || !inside(p.x, p.y)) return;
+  const x = Math.floor(p.x),
+    y = Math.floor(p.y),
+    unit = selectedUnit();
+  if (placingKind() && !context) {
+    if (place(s, selection[0], x, y)) {
+      tone(550);
+      mode = '';
+      persist();
+      lastPanel = '';
+    } else notice(placement(s, placingKind(), x, y).reason);
+    paint();
+    return;
+  }
+  const visible = s.seen[index(x, y)];
+  const target = visible
+    ? s.objects
+        .filter((e) => !e.w && near(e, p) < 0.62)
+        .sort((a, b) => near(a, p) - near(b, p))[0] || s.objects.find((e) => occupies(e, x, y))
+    : null;
+  if (mode === 'palace') {
+    if (palacePower(s, selection[0], p)) {
+      mode = '';
+      lastPanel = '';
+    } else notice('Цель должна находиться в разведанной зоне.');
+    paint();
+    return;
+  }
+  const units = controllable(s, selection);
+  const docking =
+    target?.kind === 'refinery' &&
+    target.house === s.house &&
+    units.some((u) => u.kind === 'harvester');
+  if (
+    !context &&
+    !mode &&
+    target?.house === s.house &&
+    !docking &&
+    !(target.id === unit?.id && unit.kind === 'harvester' && s.spice[index(x, y)] > 0)
+  ) {
+    select(target);
+    return;
+  }
+  if (unit && !unit.w) {
+    if (mode === 'harvest' && !visible) {
+      notice('Сначала разведайте поле.');
+      return;
+    }
+    if (commandUnits(s, units, mode, { x: x + 0.5, y: y + 0.5 }, target)) {
+      mode = '';
+      tone(225);
+      notice('Приказ принят.');
+      lastPanel = '';
+    } else notice('Приказ недоступен для этой цели.');
+  } else if (target && !context) {
+    select(target.house === s.house ? target : null);
+  }
+  paint();
+}
+const canvas = $('field');
+canvas.oncontextmenu = (ev) => ev.preventDefault();
+canvas.onpointerdown = (ev) => {
+  if (!s || paused) return;
+  canvas.focus({ preventScroll: true });
+  drag = {
+    x: ev.clientX,
+    y: ev.clientY,
+    cx: s.camera.x,
+    cy: s.camera.y,
+    moved: false,
+    id: ev.pointerId,
+    button: ev.button,
+    box: ev.button === 0 && ev.pointerType !== 'touch',
+    from: field.point(ev.clientX, ev.clientY),
+  };
+  canvas.setPointerCapture(ev.pointerId);
+};
+canvas.onpointermove = (ev) => {
+  if (!s || !field) return;
+  hover = field.point(ev.clientX, ev.clientY);
+  if (drag && drag.id === ev.pointerId) {
+    const dx = ev.clientX - drag.x,
+      dy = ev.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 5 || drag.moved) {
+      drag.moved = true;
+      if (!drag.box) s.camera = { x: drag.cx - dx / field.cell, y: drag.cy - dy / field.cell };
+      paint();
+    }
+  }
+};
+canvas.onpointerup = (ev) => {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  const end = field.point(ev.clientX, ev.clientY);
+  if (d.box && (d.moved || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 5))
+    pick(unitsInBox(s, d.from, end));
+  else if (!d.moved && d.button !== 1) interact(end, d.button === 2);
+};
+canvas.onpointercancel = () => (drag = null);
+canvas.onpointerleave = () => {
+  if (!drag) hover = null;
+};
+canvas.addEventListener(
+  'wheel',
+  (ev) => {
+    ev.preventDefault();
+    zoom(ev.deltaY < 0 ? 1.08 : 1 / 1.08);
+  },
+  { passive: false },
+);
+$('mini').onpointerdown = (ev) => {
+  const r = $('mini').getBoundingClientRect();
+  s.camera = { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
+  paint();
+};
+document.addEventListener('keydown', (ev) => {
+  if (ev.code === 'F1') {
+    ev.preventDefault();
+    if (!dialogType) {
+      if (s) mentat();
+      else showHelp();
+    }
+    return;
+  }
+  if (
+    !s ||
+    paused ||
+    ev.altKey ||
+    ev.metaKey ||
+    ev.target.closest?.('input,textarea,select,[contenteditable="true"]')
+  )
+    return;
+  const digit = /^(?:Digit|Numpad)([0-9])$/.exec(ev.code)?.[1];
+  if (digit !== undefined) {
+    ev.preventDefault();
+    if (ev.repeat) return;
+    if (ev.ctrlKey || ev.shiftKey) {
+      saveGroup(s, digit, selection);
+      notice('Группа ' + digit + ' · ' + s.groups[digit].length + ' ед.');
+      persist();
+    } else {
+      const ids = controllable(s, s.groups[digit] || []).map((u) => u.id);
+      if (ids.length) pick(ids);
+      else notice('Группа ' + digit + ' пуста.');
+    }
+    return;
+  }
+  if (ev.ctrlKey) return;
+  if (ev.code === 'Space' && ev.target.tagName === 'BUTTON') return;
+  if (ev.code === 'Escape') {
+    if (mode) {
+      mode = '';
+      lastPanel = '';
+    } else menu();
+    return;
+  }
+  if (ev.code === 'Space') {
+    ev.preventDefault();
+    menu();
+    return;
+  }
+  if (ev.code === 'Home') {
+    ev.preventDefault();
+    home();
+    return;
+  }
+  if (ev.key.startsWith('Arrow')) {
+    ev.preventDefault();
+    canvas.focus({ preventScroll: true });
+    const p = hover || center(selectedUnit() || s.camera),
+      dx = ev.key === 'ArrowLeft' ? -1 : ev.key === 'ArrowRight' ? 1 : 0,
+      dy = ev.key === 'ArrowUp' ? -1 : ev.key === 'ArrowDown' ? 1 : 0;
+    hover = {
+      x: Math.max(0.5, Math.min(W - 0.5, Math.floor(p.x) + 0.5 + dx)),
+      y: Math.max(0.5, Math.min(H - 0.5, Math.floor(p.y) + 0.5 + dy)),
+    };
+    if (hover.x < field.left + 1 || hover.x > field.left + field.w / field.cell - 1)
+      s.camera.x += dx;
+    if (hover.y < field.top + 1 || hover.y > field.top + field.h / field.cell - 1) s.camera.y += dy;
+    paint();
+    return;
+  }
+  if (ev.code === 'Enter' && ev.target === canvas) {
+    ev.preventDefault();
+    interact(hover || s.camera);
+    return;
+  }
+  const u = selectedUnit();
+  if (!u || u.w) return;
+  if (ev.code === 'KeyM') setMode('move');
+  const units = controllable(s, selection);
+  if (ev.code === 'KeyA' && units.some((v) => types[v.kind].damage)) setMode('attack');
+  if (units.some((v) => v.kind === 'harvester')) {
+    if (ev.code === 'KeyH') setMode('harvest');
+    if (ev.code === 'KeyR') commandUnits(s, units, 'return');
+  }
+});
+function control(e) {
+  const units = controllable(s, selection),
+    multi = units.length > 1;
+  const key = JSON.stringify([
+    selection,
+    e?.id,
+    e?.kind,
+    e?.job?.kind,
+    e?.job?.progress >= 1,
+    e?.repair,
+    e?.hp < e?.max,
+    e?.ready <= 0,
+    mode,
+    s.level,
+    e &&
+      Object.keys(types)
+        .filter((k) => available(s, e, k))
+        .map((k) => [k, s.credits >= price(s, e, k), price(s, e, k)]),
+  ]);
+  if (lastPanel !== key) {
+    const focus = document.activeElement?.dataset?.order;
+    lastPanel = key;
+    const box = $('orders');
+    box.replaceChildren();
+    const action = (title, detail, fn, disabled = false, active = false) => {
+      const b = button('', 'choice' + (active ? ' active' : ''), () => {
+        fn();
+        paint();
+      });
+      b.dataset.order = title;
+      b.disabled = disabled;
+      const l = document.createElement('span'),
+        r = document.createElement('span');
+      l.textContent = title;
+      r.textContent = detail;
+      b.append(l, r);
+      box.append(b);
+    };
+    const hint = (text) => {
+      const p = document.createElement('p');
+      p.className = 'orderhint';
+      p.textContent = text;
+      box.append(p);
+    };
+    const portrait = $('portrait').getContext('2d');
+    portrait.clearRect(0, 0, 112, 88);
+    if (e) sprite(portrait, art, e.kind, e.house, 56, 44, 94, 82);
+    $('category').textContent = e ? (e.w ? 'СООРУЖЕНИЕ' : 'ПОДРАЗДЕЛЕНИЕ') : 'СЕЛЕКТОР';
+    $('selectedName').textContent = e ? nameOf(e.kind, e.house) : 'Выберите объект';
+    if (multi) {
+      $('category').textContent = 'ОТРЯД';
+      $('selectedName').textContent = 'Выделено юнитов · ' + units.length;
+      action('Движение', 'M', () => setMode('move'), false, mode === 'move');
+      if (units.some((u) => types[u.kind].damage))
+        action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
+      if (units.some((u) => u.kind === 'harvester')) {
+        action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
+        action('На завод', 'R', () => commandUnits(s, units, 'return'));
+      }
+      action('Стоять', '■', () => {
+        commandUnits(s, units, 'guard');
+        mode = '';
+      });
+    } else if (!e) {
+      hint('Нажмите на свой отряд или здание на карте.');
+    } else if (e.w) {
+      if (e.job) {
+        const j = e.job;
+        hint(
+          j.progress >= 1
+            ? 'Укажите площадку на карте.'
+            : 'Производство · ' + nameOf(j.kind, s.house),
+        );
+        const bar = document.createElement('div');
+        bar.className = 'progress';
+        bar.innerHTML = '<i id="progressFill"></i>';
+        box.append(bar);
+        action('Отменить заказ', '↩', () => {
+          cancelJob(s, e.id);
+          mode = '';
+          notice('Стоимость заказа возвращена.');
+        });
+      } else {
+        for (const [k, t] of Object.entries(types)) {
+          if (
+            k === 'yard' ||
+            (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
+            t.level > s.level
+          )
+            continue;
+          const open = available(s, e, k);
+          const need = t.needs || 'research';
+          action(
+            nameOf(k, s.house),
+            open ? price(s, e, k) + ' кр.' : 'Нужно: ' + types[need].name,
+            () => {
+              if (produce(s, e.id, k)) {
+                tone(470);
+                notice('Заказ принят.');
+              }
+            },
+            !open || s.credits < price(s, e, k),
+          );
+        }
+        if (e.kind === 'palace')
+          action(
+            houses[e.house].power,
+            e.ready > 0 ? 'Заряжается' : 'Выбрать цель',
+            () => setMode('palace'),
+            e.ready > 0,
+          );
+        if (e.kind === 'refinery') hint('Харвестер разгружается у завода.');
+        if (e.kind === 'silo') hint('Вместимость — 1 000 кредитов.');
+      }
+      if (e.kind !== 'wall' && e.hp < e.max)
+        action(
+          e.repair ? 'Остановить ремонт' : 'Ремонт',
+          '½ кр. / ед.',
+          () => repair(s, e.id),
+          false,
+          e.repair,
+        );
+    } else {
+      action('Движение', 'M', () => setMode('move'), false, mode === 'move');
+      if (types[e.kind].damage)
+        action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
+      if (e.kind === 'harvester') {
+        action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
+        action('На завод', 'R', () => order(s, e.id, 'return'));
+      }
+      if (e.kind === 'mcv')
+        action('Развернуть двор', '2 × 2', () => {
+          if (deploy(s, e.id)) home();
+          else notice('Нужна свободная скала размером 2 × 2.');
+        });
+      if (e.kind === 'special' && e.house === 'harkonnen')
+        action('Самоуничтожение', '◇', () =>
+          modal(
+            'destruct',
+            'ОПУСТОШИТЕЛЬ',
+            'Подорвать танк?',
+            ['Взрыв заденет все объекты рядом с машиной.'],
+            [
+              [
+                'Подорвать',
+                () => {
+                  destruct(s, e.id);
+                  closeModal();
+                },
+              ],
+              ['Отмена', closeModal],
+            ],
+          ),
+        );
+      if (
+        !foot(e.kind) &&
+        e.hp < e.max &&
+        s.objects.some((v) => v.kind === 'repairBay' && v.house === s.house)
+      )
+        action('В ремонтный цех', '↗', () => order(s, e.id, 'service'));
+      action('Стоять', '■', () => {
+        order(s, e.id, 'guard');
+        mode = '';
+        notice('Позиция удерживается.');
+      });
+    }
+    if (focus) {
+      const b = [...box.children].find((x) => x.dataset.order === focus && !x.disabled);
+      b?.focus({ preventScroll: true });
+    }
+  }
+  $('health').textContent = multi
+    ? [...new Set(units.map((v) => nameOf(v.kind, v.house)))].join(' · ')
+    : e
+      ? 'Прочность ' +
+        Math.ceil(e.hp) +
+        ' / ' +
+        e.max +
+        (e.kind === 'harvester'
+          ? ' · Груз ' +
+            Math.floor(e.cargo) +
+            '/180 · ' +
+            (e.order === 'return'
+              ? s.credits - s.reserve >= storage(s) - 0.001 && !e.path.length
+                ? 'Хранилище заполнено'
+                : 'На разгрузку'
+              : e.order === 'harvest'
+                ? 'Добыча'
+                : e.order === 'move'
+                  ? 'Движение'
+                  : 'Стоит')
+          : '')
+      : '';
+  const fill = $('progressFill');
+  if (fill && e?.job) fill.style.width = 100 * e.job.progress + '%';
+}
+function paint() {
+  if (!s || !field) return;
+  selection = selection.filter((id) => {
+    const u = byId(s, id);
+    return u?.house === s.house && u.hp > 0;
+  });
+  field.draw(s, selection, hover, placingKind(), drag?.box && drag.moved ? drag.from : null);
+  control(selectedUnit());
+  $('credits').textContent = Math.floor(s.credits + 0.00001).toLocaleString('ru-RU');
+  const p = power(s);
+  $('energy').textContent = p.supply + ' / ' + p.demand;
+  $('energy').style.color = p.online ? '' : '#f0956e';
+  $('radarStatus').textContent =
+    s.objects.some((e) => e.house === s.house && e.kind === 'radar') && p.online
+      ? 'РАДАР ВКЛ.'
+      : 'ТОПОКАРТА';
+  $('coords').textContent = hover
+    ? String(Math.floor(hover.x)).padStart(2, '0') +
+      ' / ' +
+      String(Math.floor(hover.y)).padStart(2, '0')
+    : '';
+  const statusMessage =
+    performance.now() < notifyUntil
+      ? notification
+      : placingKind()
+        ? 'Выберите скалу рядом с базой.'
+        : s.log[0]?.msg || '';
+  if ($('message').textContent !== statusMessage) $('message').textContent = statusMessage;
+  $('speed').textContent = 'Скорость ×' + s.speed;
+  $('time').textContent =
+    String(Math.floor(s.clock / 60)).padStart(2, '0') +
+    ':' +
+    String(Math.floor(s.clock % 60)).padStart(2, '0');
+}
+function frame(now) {
+  if (s && !paused && !document.hidden) {
+    if (previous) acc += Math.min(0.2, (now - previous) / 1000) * s.speed;
+    while (acc >= 0.1 && s.status === 'playing') {
+      tick(s, 0.1);
+      acc -= 0.1;
+    }
+    if (s.effects.length && s.effects.at(-1) !== lastFx) {
+      lastFx = s.effects.at(-1);
+      if (s.seen[index(lastFx.b.x, lastFx.b.y)]) tone(lastFx.style === 'blast' ? 58 : 97, 0.08);
+    }
+    if (s.status !== 'playing') {
+      paint();
+      result();
+    } else if (s.clock >= nextSave) {
+      nextSave = s.clock + 8;
+      persist();
+    }
+    if (now - lastPaint >= 32) {
+      paint();
+      lastPaint = now;
+    }
+  }
+  previous = now;
+  requestAnimationFrame(frame);
+}
+document.addEventListener('visibilitychange', () => {
+  previous = 0;
+  if (document.hidden) persist();
+});
+window.addEventListener('pagehide', () => persist());
+$('start').disabled = true;
+$('resume').disabled = true;
+lobby();
+const initAccount = connectAccount(progress, {
+  modal,
+  close: closeModal,
+  leave: lobby,
+  persist,
+  refresh: refreshResume,
+});
+try {
+  [art] = await Promise.all([loadArt(), initAccount()]);
+  field = new Field(canvas, $('mini'), art);
+  $('start').disabled = false;
+  $('resume').disabled = false;
+  requestAnimationFrame(frame);
+} catch {
+  modal(
+    'error',
+    'ЗАГРУЗКА',
+    'Не удалось открыть графику',
+    ['Обновите страницу, чтобы повторить загрузку игровых материалов.'],
+    [['Повторить', () => location.reload()]],
+  );
+}

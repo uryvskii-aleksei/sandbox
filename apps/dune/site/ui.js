@@ -262,7 +262,7 @@ for (const b of document.querySelectorAll('[data-mode]'))
 chooseMode(lobbyMode);
 function lobby() {
   roomStatus();
-  document.title = 'dune';
+  document.title = 'Dune';
   s = null;
   paused = false;
   $('lobby').hidden = false;
@@ -356,7 +356,7 @@ function enter(game) {
   $('sector').textContent = isSkirmish()
     ? 'Противник · ' + houses[s.opponent].name
     : missions[s.level - 1][1];
-  document.title = battleName() + ' · dune';
+  document.title = battleName() + ' · Dune';
   window.scrollTo(0, 0);
   paint();
   persist();

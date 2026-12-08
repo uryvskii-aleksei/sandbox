@@ -140,6 +140,7 @@ button:hover:enabled {
   text-transform: uppercase;
 }
 .eyebrow {
+  text-transform: none;
   display: flex;
   align-items: center;
   gap: 11px;

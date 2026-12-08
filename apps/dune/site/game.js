@@ -1,3 +1,4 @@
+import { refineryGates, positionInBay } from './refinery.js';
 import {
   houses,
   houseOrder,
@@ -584,6 +585,13 @@ export function order(s, id, action, point = null, target = 0) {
       return false;
     u.escortId = leader.id;
   } else delete u.escortId;
+  if (u.docking) {
+    if (action === 'return' && (!target || target === u.docking.ref) && u.docking.phase !== 'out')
+      return true;
+    u.docking.command = { action, point, target };
+    u.docking.phase = 'out';
+    return true;
+  }
   u.order = action;
   u.target = action === 'escort' ? 0 : target;
   if (action !== 'return') u.dest = action === 'escort' ? null : point;
@@ -642,11 +650,85 @@ function followHarvester(s, u) {
 function isRefinery(e, u) {
   return e?.kind === 'refinery' && e.house === u.house && e.hp > 0;
 }
-function atDock(u, b) {
-  return (
-    Math.hypot(Math.max(b.x - u.x, 0, u.x - b.x - b.w), Math.max(b.y - u.y, 0, u.y - b.y - b.h)) <=
-    0.72
+function approachRefinery(s, u) {
+  if (u.path.length || u.planAt > s.clock) return;
+  u.planAt = s.clock + 0.8;
+  const yards = s.objects.filter((e) => isRefinery(e, u));
+  const occupied = new Set(
+    s.objects.filter((v) => v.hp > 0 && v.docking).map((v) => v.docking.ref),
   );
+  const preferred = yards.find((b) => b.id === u.refineryId);
+  const available = yards.filter((b) => !occupied.has(b.id));
+  // У явно выбранного завода машина ждёт освобождения приёмника.
+  if (preferred && occupied.has(preferred.id)) return;
+  const find = (buildings) => {
+    const gates = new Map();
+    for (const building of buildings) {
+      const entrances = refineryGates(building);
+      for (const gate of entrances) {
+        if (!blocked(s, Math.floor(gate.x), Math.floor(gate.y)))
+          gates.set(cellIndex(s, gate.x, gate.y), { ...gate, ref: building.id });
+      }
+    }
+    if (!gates.size) return null;
+    const route = groundRoute(s, u, (x, y) => gates.has(cellIndex(s, x, y)));
+    return route ? { route, gate: gates.get(cellIndex(s, route.point.x, route.point.y)) } : null;
+  };
+  const candidates = preferred ? [preferred] : available;
+  const entry = find(candidates) ?? (preferred && find(available));
+  if (!entry) return;
+  const { route, gate } = entry;
+  if (route.path.length) {
+    u.path = route.path;
+    return;
+  }
+  if (near(u, gate) > 0.14) {
+    u.path = [{ x: gate.x, y: gate.y }];
+    return;
+  }
+  u.refineryId = gate.ref;
+  u.docking = { ...gate, phase: 'in', progress: 0 };
+  positionInBay(u, u.docking, byId(s, gate.ref));
+}
+function dockCycle(s, u, dt) {
+  const d = u.docking,
+    b = byId(s, d.ref);
+  if (!isRefinery(b, u)) {
+    const p = blocked(s, Math.floor(u.x), Math.floor(u.y)) ? freeNear(s, u) : u;
+    if (!p) return;
+    u.x = p.x;
+    u.y = p.y;
+    delete u.docking;
+    u.refineryId = 0;
+    u.planAt = 0;
+    u.path = [];
+    if (d.command) order(s, u.id, d.command.action, d.command.point, d.command.target);
+    return;
+  }
+  if (d.phase === 'in') {
+    d.progress = Math.min(1, d.progress + dt * 1.15);
+    positionInBay(u, d, b);
+    if (d.progress === 1) {
+      d.phase = 'unload';
+      delete b.unloading;
+    }
+  } else if (d.phase === 'unload') {
+    unload(s, u, b, dt);
+    if (!u.cargo) d.phase = 'out';
+  } else {
+    if (blocked(s, Math.floor(d.x), Math.floor(d.y))) {
+      const exit = refineryGates(b).find((g) => !blocked(s, Math.floor(g.x), Math.floor(g.y)));
+      if (!exit) return;
+      Object.assign(d, exit);
+    }
+    d.progress = Math.max(0, d.progress - dt * 1.05);
+    positionInBay(u, d, b);
+    if (!d.progress) {
+      delete u.docking;
+      u.planAt = 0;
+      if (d.command) order(s, u.id, d.command.action, d.command.point, d.command.target);
+    }
+  }
 }
 function unload(s, u, home, dt) {
   // Стартовые средства дома не занимают места в баках с добытой пряностью.
@@ -658,7 +740,7 @@ function unload(s, u, home, dt) {
     s.earned += amount;
   } else changeEnemyCredits(s, u.house, amount);
   if (amount > 0) {
-    if (!home.unloading || home.unloading.unit !== u.id || home.unloading.at < s.clock - 0.6)
+    if (!home.unloading || home.unloading.unit !== u.id)
       home.unloading = { unit: u.id, delivered: 0, total: u.cargo + amount };
     home.unloading.delivered += amount;
     home.unloading.at = s.clock;
@@ -681,27 +763,7 @@ function harvest(s, u, dt) {
     u.planAt = 0;
   }
   if (u.order === 'return') {
-    const bases = s.objects.filter((b) => isRefinery(b, u));
-    const preferred = bases.find((b) => b.id === u.refineryId);
-    if (u.refineryId && !preferred) {
-      u.path = [];
-      u.refineryId = 0;
-    }
-    const dock =
-      preferred && atDock(u, preferred) ? preferred : !preferred && bases.find((b) => atDock(u, b));
-    if (dock) {
-      u.path = [];
-      unload(s, u, dock, dt);
-      return;
-    }
-    if (u.path.length || u.planAt > s.clock) return;
-    const routeTo = (b) => groundRoute(s, u, (x, y) => b.some((home) => atDock({ x, y }, home)));
-    const route = (preferred && routeTo([preferred])) || (bases.length && routeTo(bases));
-    if (route) {
-      u.path = route.path;
-      u.refineryId = bases.find((b) => atDock(route.point, b)).id;
-    }
-    u.planAt = s.clock + 1;
+    approachRefinery(s, u);
     return;
   }
   const hasSpice = (x, y) =>
@@ -718,6 +780,7 @@ function harvest(s, u, dt) {
     const k = cellIndex(s, u.dest.x, u.dest.y),
       amount = Math.min(180 - u.cargo, s.spice[k], dt * 25);
     u.cargo += amount;
+    if (amount > 0) u.intakeAt = s.clock;
     s.spice[k] -= amount;
     if (s.spice[k] === 0) s.cells[k] = 'sand';
     return;
@@ -754,6 +817,7 @@ function fight(s, u) {
   const pos = center(u),
     hostile = (e) =>
       e.hp > 0 &&
+      !(e.docking?.progress > 0.62) &&
       (s.mode === 'skirmish'
         ? !allied(s, e.house, u.house)
         : (e.house === s.house) !== (u.house === s.house)) &&
@@ -929,7 +993,10 @@ function sendRaid(s, house, enemies) {
   for (const u of troops) {
     const v = closest(
       s.objects.filter(
-        (e) => (house ? !allied(s, e.house, house) : e.house === s.house) && e.hp > 0,
+        (e) =>
+          (house ? !allied(s, e.house, house) : e.house === s.house) &&
+          e.hp > 0 &&
+          !(e.docking?.progress > 0.62),
       ),
       u,
     );
@@ -1189,6 +1256,10 @@ function tickObject(s, e, dt, online) {
     else runFactory(s, e, dt, online);
   }
   if (!e.w) {
+    if (e.kind === 'harvester' && e.docking) {
+      dockCycle(s, e, dt);
+      return;
+    }
     if (e.order === 'service') {
       const bay = closest(
         s.objects.filter((v) => v.house === e.house && v.kind === 'repairBay' && v.hp > 0),
@@ -1213,6 +1284,7 @@ function tickObject(s, e, dt, online) {
         (v) =>
           v.house === e.house &&
           v.kind === 'harvester' &&
+          !v.docking &&
           v.order === 'return' &&
           v.cargo > 0 &&
           near(e, v) < 1.5,
@@ -1222,7 +1294,11 @@ function tickObject(s, e, dt, online) {
             s.objects.filter((v) => v.kind === 'refinery' && v.house === e.house && v.hp > 0),
             e,
           ),
-          p = r && freeNear(s, center(r));
+          p =
+            r &&
+            near(center(r), harv) > 4 &&
+            (refineryGates(r).find((g) => !blocked(s, Math.floor(g.x), Math.floor(g.y))) ??
+              freeNear(s, center(r)));
         if (p) {
           harv.x = p.x;
           harv.y = p.y;
@@ -1233,7 +1309,11 @@ function tickObject(s, e, dt, online) {
       } else if (!e.path.length) {
         const v = s.objects.find(
           (u) =>
-            u.house === e.house && u.kind === 'harvester' && u.order === 'return' && u.cargo > 0,
+            u.house === e.house &&
+            u.kind === 'harvester' &&
+            !u.docking &&
+            u.order === 'return' &&
+            u.cargo > 0,
         );
         if (v) e.path = [center(v)];
       }
@@ -1268,6 +1348,20 @@ function validJob(j) {
     j.progress >= 0 &&
     j.progress <= 1 &&
     (j.paid === undefined || (Number.isFinite(j.paid) && j.paid >= 0))
+  );
+}
+function validDock(s, d) {
+  return (
+    d &&
+    Number.isInteger(d.ref) &&
+    ['in', 'unload', 'out'].includes(d.phase) &&
+    inBounds(s, d.x, d.y) &&
+    Number.isInteger(d.dx) &&
+    Number.isInteger(d.dy) &&
+    Math.abs(d.dx) + Math.abs(d.dy) === 1 &&
+    Number.isFinite(d.progress) &&
+    d.progress >= 0 &&
+    d.progress <= 1
   );
 }
 export function restore(raw, { live = false } = {}) {
@@ -1314,6 +1408,7 @@ export function restore(raw, { live = false } = {}) {
           e.max > 0 &&
           Array.isArray(e.path) &&
           e.path.every((p) => inBounds(s, p.x, p.y)) &&
+          (e.docking === undefined || (e.kind === 'harvester' && validDock(s, e.docking))) &&
           (e.rally === undefined ||
             (canRally(e) &&
               Number.isFinite(e.rally?.x) &&

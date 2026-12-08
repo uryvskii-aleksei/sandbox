@@ -61,47 +61,105 @@ function repeatableAtlas(image) {
 }
 export class Terrain {
   constructor(s, image) {
-    this.canvas = document.createElement('canvas');
     this.width = s.width;
     this.height = s.height;
-    this.tile = Math.min(TILE, Math.floor(2496 / s.width));
-    this.canvas.width = this.width * this.tile;
-    this.canvas.height = this.height * this.tile;
-    this.ctx = this.canvas.getContext('2d');
     this.src = repeatableAtlas(image);
     this.noise = noiseMap(s.seed);
     this.seed = s.seed;
+    this.codes = new Uint8Array(s.cells.length);
     this.cells = [];
+    this.chunks = new Map();
     this.update(s);
   }
   update(s) {
-    let left = this.width,
-      top = this.height,
-      right = -1,
-      bottom = -1;
-    for (let i = 0; i < s.cells.length; i++)
-      if (this.cells[i] !== s.cells[i]) {
-        const x = i % this.width,
-          y = Math.floor(i / this.width);
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x);
-        bottom = Math.max(bottom, y);
-      }
-    if (right < 0) return;
-    this.cells = s.cells.slice();
-    const codes = this.cells.map((c) => material[c]);
-    const x0 = Math.max(0, (left - 1) * this.tile),
-      y0 = Math.max(0, (top - 1) * this.tile);
-    const w = Math.min(this.width * this.tile, (right + 2) * this.tile) - x0,
-      h = Math.min(this.height * this.tile, (bottom + 2) * this.tile) - y0;
-    this.paint(codes, x0, y0, w, h);
+    for (let i = 0; i < s.cells.length; i++) {
+      if (s.cells[i] === this.cells[i]) continue;
+      this.cells[i] = s.cells[i];
+      this.codes[i] = material[s.cells[i]] ?? 0;
+      if (!this.chunks.size) continue;
+      const x = i % this.width,
+        y = Math.floor(i / this.width);
+      // Смешивание пород и тень уступа заходят на соседние клетки.
+      for (const [key, part] of this.chunks)
+        if (
+          x >= part.x - 2 &&
+          y >= part.y - 2 &&
+          x < part.x + part.w + 2 &&
+          y < part.y + part.h + 2
+        )
+          this.chunks.delete(key);
+    }
   }
-  paint(codes, x0, y0, w, h) {
-    const pad = 10,
+  draw(g, s, left, top, width, height, scale) {
+    const tile = scale <= 35 ? 32 : scale <= 63 ? 56 : 80,
+      span = 4;
+    const right = Math.min(this.width, Math.ceil(left + width)),
+      bottom = Math.min(this.height, Math.ceil(top + height));
+    const x0 = Math.max(0, Math.floor(left / span) * span),
+      y0 = Math.max(0, Math.floor(top / span) * span);
+    for (let y = y0; y < bottom; y += span)
+      for (let x = x0; x < right; x += span) {
+        const part = this.chunk(s, x, y, tile, span);
+        if (part) g.drawImage(part.canvas, x, y, part.w + 1 / tile, part.h + 1 / tile);
+      }
+    const view = [x0, y0, right >> 2, bottom >> 2, tile].join(':');
+    if (this.view !== view && typeof requestIdleCallback === 'function') {
+      this.view = view;
+      if (this.idle) cancelIdleCallback(this.idle);
+      const ring = [];
+      for (let y = Math.max(0, y0 - span); y < Math.min(this.height, bottom + span); y += span)
+        for (let x = Math.max(0, x0 - span); x < Math.min(this.width, right + span); x += span)
+          if (x < x0 || x >= right || y < y0 || y >= bottom) ring.push([x, y]);
+      const warm = (deadline) => {
+        while (ring.length && deadline.timeRemaining() > 9) {
+          const [x, y] = ring.shift();
+          this.chunk(s, x, y, tile, span);
+        }
+        this.idle = ring.length ? requestIdleCallback(warm) : 0;
+      };
+      this.idle = requestIdleCallback(warm);
+    }
+    const capacity = Math.max(64, (Math.ceil(width / span) + 3) * (Math.ceil(height / span) + 3));
+    while (this.chunks.size > capacity) this.chunks.delete(this.chunks.keys().next().value);
+  }
+  chunk(s, x, y, tile, span) {
+    const key = tile + ':' + x + ':' + y;
+    let part = this.chunks.get(key);
+    if (part) this.chunks.delete(key);
+    else {
+      const w = Math.min(span, this.width - x),
+        h = Math.min(span, this.height - y);
+      let seen = false;
+      for (let row = y; row < y + h && !seen; row++)
+        for (let col = x; col < x + w; col++)
+          if (s.seen[row * this.width + col]) {
+            seen = true;
+            break;
+          }
+      if (!seen) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = w * tile + 1;
+      canvas.height = h * tile + 1;
+      this.paint(
+        this.codes,
+        x * tile,
+        y * tile,
+        canvas.width,
+        canvas.height,
+        tile,
+        canvas.getContext('2d'),
+      );
+      part = { x, y, w, h, canvas };
+    }
+    this.chunks.set(key, part);
+    return part;
+  }
+  paint(codes, x0, y0, w, h, tile, ctx) {
+    const offset = (n) => Math.max(1, Math.round((n * tile) / TILE)),
+      pad = offset(10),
       stride = w + pad * 2;
     const heights = new Float32Array(stride * (h + 2 * pad)),
-      image = this.ctx.createImageData(w, h);
+      image = ctx.createImageData(w, h);
     const src = this.src,
       noise = this.noise,
       pixels = image.data,
@@ -109,14 +167,14 @@ export class Terrain {
     const at = (x, y) =>
       codes[clamp(y, 0, this.height - 1) * this.width + clamp(x, 0, this.width - 1)];
     for (let row = -pad; row < h + pad; row++) {
-      const y = clamp(row + y0, 0, this.height * this.tile - 1),
+      const y = (clamp(row + y0, 0, this.height * tile - 1) * TILE) / tile,
         wave = 17 * Math.sin(y / 109) + 11 * Math.sin(y / 61);
       for (let col = -pad; col < w + pad; col++) {
-        const x = clamp(col + x0, 0, this.width * this.tile - 1);
+        const x = (clamp(col + x0, 0, this.width * tile - 1) * TILE) / tile;
         const n = noise[(y & 255) * N + (x & 255)] / 255,
           m = noise[((y + 81) & 255) * N + ((x + 47) & 255)] / 255;
-        const gx = (x + 14 * (n - 0.5)) / this.tile - 0.5,
-          gy = (y + 14 * (m - 0.5)) / this.tile - 0.5;
+        const gx = (x + 14 * (n - 0.5)) / TILE - 0.5,
+          gy = (y + 14 * (m - 0.5)) / TILE - 0.5;
         const ix = Math.floor(gx),
           iy = Math.floor(gy),
           fx = gx - ix,
@@ -131,10 +189,13 @@ export class Terrain {
         const shelf = ease(0.43, 0.59, rim),
           gravel = ease(0.25, 0.64, rim);
         heights[(row + pad) * stride + col + pad] =
-          gravel * 2.4 + shelf * (7.6 + 4.4 * m) + ease(0.4, 0.79, weights[3]) * 7.6;
+          gravel * 2.4 +
+          shelf * (7.6 + 4.4 * m) +
+          ease(0.68, 0.8, rim) * 2.8 +
+          ease(0.35, 0.76, weights[3]) * (9.6 + 3.3 * n);
         if (col < 0 || row < 0 || col >= w || row >= h) continue;
-        const sx = Math.floor(x + this.seed + y * 0.13 + wave) & (TEX - 1),
-          sy = Math.floor(y + this.seed + x * 0.08 + 11 * Math.sin(x / 88)) & (TEX - 1);
+        const sx = Math.floor(x * 1.48 + this.seed + y * 0.19 + wave) & (TEX - 1),
+          sy = Math.floor(y * 1.48 + this.seed + x * 0.12 + 11 * Math.sin(x / 88)) & (TEX - 1);
         // Пологие гребни ветра считаются в координатах мира, независимо от повторения текстуры.
         const wind =
           (x * 0.46 +
@@ -143,8 +204,20 @@ export class Terrain {
             21 * Math.sin(x / 211 - y / 183) +
             (this.seed % 967)) *
           0.044;
-        const relief = Math.sin(wind) * 0.046 + Math.sin(wind * 1.81 + m * 0.45) * 0.014;
-        const sandLight = 1 + relief * (1 - 0.6 * weights[2]);
+        // Ветер оставляет длинный наветренный склон и короткую затенённую подветренную грань.
+        const along = x * 0.85 - y * 0.47;
+        const phase = wind * 0.093 + 0.31 * Math.sin(along / 185) + 0.1 * Math.sin(along / 78);
+        const cycle = phase - Math.floor(phase);
+        const crest = ease(0.75, 0.81, cycle);
+        const slip = crest * (1 - ease(0.82, 1, cycle));
+        const dune =
+          0.19 + 0.68 * ease(-0.68, 0.7, Math.sin(along / 155 + wind * 0.16 + this.seed));
+        const ripples = Math.sin(x * 0.77 + y * 1.2 + 3 * Math.sin(x / 33) + 1.8 * m) * 0.011;
+        const relief =
+          0.03 * Math.sin(wind * 0.57) +
+          dune * (0.19 * ease(0.09, 0.77, cycle) * (1 - crest) - 0.19 * slip) +
+          ripples * (1 - slip);
+        const sandLight = 1 + relief * (1 - 0.68 * weights[2]);
         const off = (sy * TEX * 2 + sx) * 4,
           dx = TEX * 4,
           dy = TEX * TEX * 8;
@@ -154,32 +227,46 @@ export class Terrain {
         const stone = shelf * 0.73 + gravel * 0.27,
           talus = (1 - shelf) * gravel;
         const grain = (noise[((y * 3) & 255) * N + ((x * 3) & 255)] / 255 - 0.5) * 30 * talus;
+        const patch = ease(
+          0.25,
+          0.68,
+          noise[((y * 0.15 + 33) & 255) * N + ((x * 0.15 + 19) & 255)] / 255,
+        );
+        const ox = (Math.floor(x * 0.9 + y * 0.75 + wave) + this.seed + 227) & 511;
+        const oy = (Math.floor(y * 0.87 - x * 0.76) + this.seed + 83) & 511;
+        const alternate = (oy * TEX * 2 + ox) * 4 + dx;
         const i = (row * w + col) * 4;
         for (let k = 0; k < 3; k++) {
           const sand = src[off + k] * sandLight * (1 - spice) + src[off + dy + k] * spice;
-          const bed = src[off + dx + k] * (1 - ridge) + src[off + dx + dy + k] * ridge;
+          const plate = src[off + dx + k] * (1 - patch * 0.72) + src[alternate + k] * patch * 0.72;
+          const bed = plate * (1 - ridge) + src[off + dx + dy + k] * ridge;
           pixels[i + k] = sand * (1 - stone) + bed * stone + grain;
         }
         pixels[i + 3] = 255;
       }
     }
+    const d2 = offset(2),
+      d4 = offset(4),
+      d5 = offset(5),
+      d7 = offset(7),
+      d9 = offset(9);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const p = (y + pad) * stride + x + pad,
           z = heights[p];
         const normal =
-          (heights[p + 2] - heights[p - 2]) * 0.035 +
-          (heights[p + 2 * stride] - heights[p - 2 * stride]) * 0.046;
+          (heights[p + d2] - heights[p - d2]) * 0.035 +
+          (heights[p + d2 * stride] - heights[p - d2 * stride]) * 0.046;
         const shade =
           Math.max(
             0,
-            heights[p - 5 * stride - 4] - z - 1.2,
-            (heights[p - 9 * stride - 7] - z - 2.6) * 0.76,
+            heights[p - d5 * stride - d4] - z - 1.2,
+            (heights[p - d9 * stride - d7] - z - 2.6) * 0.76,
           ) * 0.042;
         const light = clamp(1 + normal - shade, 0.59, 1.26),
           i = (y * w + x) * 4;
         for (let k = 0; k < 3; k++) pixels[i + k] *= light;
       }
-    this.ctx.putImageData(image, x0, y0);
+    ctx.putImageData(image, 0, 0);
   }
 }

@@ -45,6 +45,7 @@ test('Полный склад удерживает груз и продолжа�
   h.y = ref.y + 0.5;
   h.cargo = 80;
   order(s, h.id, 'return');
+  until(s, () => h.docking?.phase === 'unload');
   tick(s, 0.1);
   assert.equal(h.cargo, 80);
   assert.equal(s.earned, 0);
@@ -133,4 +134,47 @@ test('Группа охраняет харвестер на поле и у за�
   tick(s, 0.1);
   assert.equal(guard.order, 'guard');
   assert.equal(guard.escortId, undefined);
+});
+test('Харвестеры разгружаются по одному, сохранение в боксе и новый приказ сохраняют груз', () => {
+  let s = game();
+  let h = unit(s, 'harvester'),
+    ref = unit(s, 'refinery');
+  h.x = ref.x + 1.5;
+  h.y = ref.y + ref.h + 0.5;
+  h.cargo = 80;
+  order(s, h.id, 'return', null, ref.id);
+  const other = { ...h, id: s.nextId++, path: [], cargo: 70 };
+  s.objects.push(other);
+  until(s, () => h.docking?.phase === 'in');
+  assert.ok(!other.docking);
+  s = restore(JSON.stringify(s));
+  assert.ok(s);
+  h = byId(s, h.id);
+  ref = byId(s, ref.id);
+  until(s, () => h.docking?.phase === 'unload');
+  assert.ok(!byId(s, other.id).docking);
+  tick(s, 0.1);
+  const cargo = h.cargo;
+  assert.equal(cargo, 70);
+  assert.ok(order(s, h.id, 'guard'));
+  assert.equal(h.docking.phase, 'out');
+  s = restore(JSON.stringify(s));
+  assert.ok(s);
+  h = byId(s, h.id);
+  until(s, () => h.order === 'guard' && !h.docking);
+  assert.equal(h.cargo, cargo);
+  until(s, () => byId(s, other.id).cargo === 0);
+  assert.equal(s.earned, 80);
+});
+test('Потеря завода при въезде освобождает машину с грузом', () => {
+  const s = game(),
+    h = unit(s, 'harvester'),
+    ref = unit(s, 'refinery');
+  h.cargo = 72;
+  order(s, h.id, 'return', null, ref.id);
+  until(s, () => h.docking?.phase === 'in' && h.docking.progress > 0.4);
+  ref.hp = 0;
+  tick(s, 0.1);
+  assert.ok(!h.docking);
+  assert.equal(h.cargo, 72);
 });

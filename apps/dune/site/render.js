@@ -1,4 +1,4 @@
-import { W, H, index, inside, center } from './map.js';
+import { W, H, index, inside, center, ring } from './map.js';
 import { types, houses, stats } from './data.js';
 import { placement, power } from './game.js';
 
@@ -7,6 +7,23 @@ const biome = { sand: 0, rock: 1, spice: 2, ridge: 3 };
 const miniColor = ['#b99563', '#776d60', '#ca7239', '#4f4942'];
 const makeCanvas = (w, h) =>
   Object.assign(document.createElement('canvas'), { width: w, height: h });
+const FOG_SCALE = 20;
+const FOG_COLOR = '#141711';
+function makeFogBrush() {
+  const radius = FOG_SCALE * 1.7;
+  const brush = makeCanvas(radius * 2, radius * 2);
+  const ctx = brush.getContext('2d');
+  const shade = ctx.createRadialGradient(radius, radius, 0, radius, radius, radius);
+  // Непрозрачное ядро покрывает углы неразведанной клетки. Полутень ложится на разведанный рельеф.
+  shade.addColorStop(0.44, FOG_COLOR);
+  shade.addColorStop(0.55, FOG_COLOR + 'cf');
+  shade.addColorStop(0.69, FOG_COLOR + '63');
+  shade.addColorStop(0.85, FOG_COLOR + '17');
+  shade.addColorStop(1, FOG_COLOR + '00');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, brush.width, brush.height);
+  return brush;
+}
 // Номера ячеек атласа построек и строки восьмиракурсного атласа подвижных юнитов.
 const mobileRows = new Map(
   [8, 10, 24, 9, 22, 11, 23, 13, 26, 27, 28, 12, 30, 29, 25].map((id, row) => [id, row]),
@@ -84,7 +101,8 @@ export class Field {
     this.mini = mini;
     this.art = art;
     this.zoom = 1;
-    this.fog = makeCanvas(W * 5, H * 5);
+    this.fog = makeCanvas(W * FOG_SCALE, H * FOG_SCALE);
+    this.fogBrush = makeFogBrush();
     this.reset();
   }
   reset() {
@@ -131,11 +149,21 @@ export class Field {
       this.fogKey = key;
       const f = this.fog.getContext('2d');
       f.clearRect(0, 0, this.fog.width, this.fog.height);
-      for (let i = 0; i < s.seen.length; i++)
-        if (!s.seen[i]) {
-          f.fillStyle = '#141711';
-          f.fillRect((i % W) * 5, Math.floor(i / W) * 5, 5, 5);
+      f.fillStyle = FOG_COLOR;
+      const radius = this.fogBrush.width / 2;
+      for (let i = 0; i < s.seen.length; i++) {
+        if (s.seen[i]) continue;
+        const x = i % W,
+          y = Math.floor(i / W);
+        f.fillRect(x * FOG_SCALE, y * FOG_SCALE, FOG_SCALE, FOG_SCALE);
+        if (ring.some(([dx, dy]) => inside(x + dx, y + dy) && s.seen[index(x + dx, y + dy)])) {
+          f.drawImage(
+            this.fogBrush,
+            (x + 0.5) * FOG_SCALE - radius,
+            (y + 0.5) * FOG_SCALE - radius,
+          );
         }
+      }
     }
     const g = this.g,
       cell = this.cell;
@@ -326,6 +354,7 @@ export class Field {
       g.fillStyle = s.seen[k] ? miniColor[biome[s.cells[k]]] : '#222a24';
       g.fillRect(k % W, Math.floor(k / W), 1.02, 1.02);
     }
+    g.drawImage(this.fog, 0, 0, W, H);
     const radar =
       s.objects.some((e) => e.house === s.house && e.kind === 'radar') && power(s).online;
     for (const e of s.objects) {

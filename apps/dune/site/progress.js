@@ -1,6 +1,7 @@
-export const slots = ['campaign', 'skirmish'];
+import { houseOrder } from './data.js';
+export const slots = ['campaign', 'skirmish', ...houseOrder.map((h) => 'campaign-' + h)];
 const empty = () => ({ rev: 0, raw: null });
-const guestKey = (slot) => (slot === 'campaign' ? 'arrakis-campaign-v1' : 'arrakis-skirmish-v1');
+const guestKey = (slot) => 'arrakis-' + slot + '-v1';
 
 export async function accountRequest(action, body) {
   const controller = new AbortController(),

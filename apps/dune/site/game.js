@@ -2,6 +2,9 @@ import {
   houses,
   houseOrder,
   campaignHouses,
+  classicHouses,
+  allied,
+  canScout,
   baseHouse,
   validSide,
   missions,
@@ -72,7 +75,10 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
     route,
     skirmish?.size,
     customGrid ? skirmish.opponents.length + 1 : 0,
-    skirmish?.landscape,
+    skirmish?.landscape ??
+      (level < 3
+        ? 'classic'
+        : ({ ecaz: 'islands', vernius: 'belt', corrino: 'passes' }[house] ?? 'classic')),
   );
   const s = {
     version: 1,
@@ -118,9 +124,16 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
   spawn(s, 'infantry', house, { x: home.x + 2, y: home.y + 1 });
   spawn(s, house === 'harkonnen' ? 'quad' : 'trike', house, { x: home.x + 2, y: home.y - 2 });
   if (level > 2) spawn(s, 'tank', house, { x: home.x, y: home.y + 3 });
+  const rivals = classicHouses.includes(house)
+    ? classicHouses
+    : {
+        corrino: ['atreides', 'ordos', 'vernius'],
+        ecaz: ['ordos', 'harkonnen', 'vernius'],
+        vernius: ['harkonnen', 'ecaz', 'ordos'],
+      }[house];
   const rival =
     skirmish?.opponents[0] ??
-    campaignHouses[(campaignHouses.indexOf(house) + (level % 2 ? 1 : 2)) % campaignHouses.length];
+    rivals[(Math.max(0, rivals.indexOf(house)) + (level % 2 ? 1 : 2)) % rivals.length];
   if (level >= 2) enemyBase(s, rival, enemy, skirmish ? 3 : level);
   const otherBases = (skirmish?.opponents.slice(1) ?? []).map((side, i) => [
     side,
@@ -130,11 +143,12 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
   if (!skirmish && level >= 8)
     enemyBase(
       s,
-      campaignHouses.find((h) => h !== rival && h !== house),
+      rivals.find((h) => h !== rival && h !== house),
       ally,
       level - 3,
     );
-  if (!skirmish && level === 9) enemyBase(s, emperor, s.throne, 9);
+  if (!skirmish && level === 9)
+    enemyBase(s, house === emperor ? 'harkonnen' : emperor, s.throne, 9);
   for (const [house, base] of [[rival, enemy], ...otherBases]) {
     for (let n = 0; n < Math.min(2 + level, 8); n++)
       spawn(s, n === 0 && level > 2 ? 'tank' : n % 3 ? 'infantry' : 'trike', house, {
@@ -508,7 +522,7 @@ export function destruct(s, id) {
   if (
     s.status !== 'playing' ||
     u?.kind !== 'special' ||
-    u.house !== 'harkonnen' ||
+    baseHouse(u.house) !== 'harkonnen' ||
     u.house !== s.house
   )
     return false;
@@ -533,9 +547,10 @@ export function order(s, id, action, point = null, target = 0) {
   if (s.status !== 'playing' || !u || u.house !== s.house || u.w) return false;
   if (
     action === 'attack' &&
-    (!byId(s, target) || byId(s, target).house === u.house || !types[u.kind].damage)
+    (!byId(s, target) || allied(s, byId(s, target).house, u.house) || !types[u.kind].damage)
   )
     return false;
+  if (action === 'scout' && !canScout(u.kind)) return false;
   if (['harvest', 'return'].includes(action) && u.kind !== 'harvester') return false;
   if (
     u.kind === 'harvester' &&
@@ -642,6 +657,12 @@ function unload(s, u, home, dt) {
     s.credits += amount;
     s.earned += amount;
   } else changeEnemyCredits(s, u.house, amount);
+  if (amount > 0) {
+    if (!home.unloading || home.unloading.unit !== u.id || home.unloading.at < s.clock - 0.6)
+      home.unloading = { unit: u.id, delivered: 0, total: u.cargo + amount };
+    home.unloading.delivered += amount;
+    home.unloading.at = s.clock;
+  }
   if (u.cargo < 0.001) {
     u.cargo = 0;
     u.order = 'harvest';
@@ -715,6 +736,7 @@ function harvest(s, u, dt) {
   u.planAt = s.clock + 1;
 }
 function hit(s, source, target, damage, style) {
+  if (s.teams && source.house && allied(s, source.house, target.house)) return;
   target.hp -= damage;
   const a = center(source),
     b = center(target);
@@ -733,7 +755,7 @@ function fight(s, u) {
     hostile = (e) =>
       e.hp > 0 &&
       (s.mode === 'skirmish'
-        ? e.house !== u.house
+        ? !allied(s, e.house, u.house)
         : (e.house === s.house) !== (u.house === s.house)) &&
       (u.house !== s.house || s.seen[cellIndex(s, center(e).x, center(e).y)]);
   let v = byId(s, u.target);
@@ -834,27 +856,27 @@ export function palacePower(s, id, point) {
     e.kind !== 'palace' ||
     e.ready > 0 ||
     !inBounds(s, point.x, point.y) ||
-    (e.house !== 'vernius' && !s.seen[cellIndex(s, point.x, point.y)])
+    (baseHouse(e.house) !== 'vernius' && !s.seen[cellIndex(s, point.x, point.y)])
   )
     return false;
   e.ready = 75;
-  if (e.house === 'harkonnen') {
+  if (baseHouse(e.house) === 'harkonnen') {
     for (const v of s.objects)
       if (v.hp > 0 && near(center(v), point) < 3.5) hit(s, e, v, 400, 'rocket');
     s.effects.push({ a: point, b: point, style: 'blast', ttl: 1 });
-  } else if (e.house === 'corrino') {
+  } else if (baseHouse(e.house) === 'corrino') {
     for (let i = 0; i < 4; i++) spawn(s, 'troopers', e.house, point);
-  } else if (e.house === 'ecaz') {
+  } else if (baseHouse(e.house) === 'ecaz') {
     for (const u of s.objects)
       if (!u.w && u.hp > 0 && u.house === e.house && near(u, point) <= 4)
         u.hp = Math.min(u.max, u.hp + u.max / 2);
-  } else if (e.house === 'vernius') {
+  } else if (baseHouse(e.house) === 'vernius') {
     reveal(s, point.x, point.y, 10);
-  } else if (e.house === 'atreides') {
+  } else if (baseHouse(e.house) === 'atreides') {
     for (let i = 0; i < 5; i++) spawn(s, 'infantry', e.house, point);
   } else {
     const target = closest(
-      s.objects.filter((v) => v.w && v.house !== s.house && v.hp > 0),
+      s.objects.filter((v) => v.w && !allied(s, v.house, s.house) && v.hp > 0),
       point,
     );
     const u = spawn(s, 'saboteur', e.house, center(e));
@@ -863,7 +885,7 @@ export function palacePower(s, id, point) {
       u.target = target.id;
     }
   }
-  note(s, houses[e.house].power + ' — приказ выполнен.');
+  note(s, houses[baseHouse(e.house)].power + ' — приказ выполнен.');
   return true;
 }
 function changeEnemyCredits(s, house, amount) {
@@ -906,7 +928,9 @@ function sendRaid(s, house, enemies) {
     .slice(0, s.level <= 2 ? 1 : Math.min(2 + Math.floor(s.clock / 160), s.level + 1, 8));
   for (const u of troops) {
     const v = closest(
-      s.objects.filter((e) => (house ? e.house !== house : e.house === s.house) && e.hp > 0),
+      s.objects.filter(
+        (e) => (house ? !allied(s, e.house, house) : e.house === s.house) && e.hp > 0,
+      ),
       u,
     );
     if (v) {
@@ -916,6 +940,21 @@ function sendRaid(s, house, enemies) {
   }
 }
 function enemyTurn(s) {
+  if (s.ai) {
+    for (const [side, plan] of Object.entries(s.ai)) {
+      if (s.clock < plan.build && s.clock < plan.raid) continue;
+      const army = s.objects.filter((e) => e.hp > 0 && e.house === side);
+      if (s.clock >= plan.build) {
+        buildForEnemy(s, side, army);
+        plan.build = s.clock + Math.max(12, 34 - s.level * 2) * plan.pace;
+      }
+      if (s.clock >= plan.raid) {
+        sendRaid(s, side, army);
+        plan.raid = s.clock + Math.max(65, 120 - s.level * 4) * plan.pace;
+      }
+    }
+    return;
+  }
   const build = s.level > 1 && s.clock >= s.enemyBuild,
     raid = s.clock >= s.raid;
   if (!build && !raid) return;
@@ -1000,95 +1039,100 @@ function unloadFreight(s, port) {
   note(s, 'Фрегат разгружен. Техника передана дому.');
 }
 
+export function configureMatch(s, seats) {
+  const sides = [s.house, ...s.opponents];
+  if (seats.length !== sides.length || seats.some((p, i) => p.side !== sides[i]))
+    throw Error('Состав не совпадает с расстановкой баз.');
+  s.teams = {};
+  s.ai = {};
+  s.pilots = {};
+  s.competitive = seats.some((p) => p.type === 'human');
+  for (const [i, seat] of seats.entries()) {
+    if (seat.team) s.teams[seat.side] = seat.team;
+    const base = s.objects.find((e) => e.house === seat.side && e.kind === 'yard'),
+      home = { x: base.x + 2, y: base.y + 2 };
+    if (i && seat.type === 'human') {
+      const pilot = {
+        house: seat.side,
+        credits: 2000,
+        reserve: 2000,
+        earned: 0,
+        seen: Array(s.width * s.height).fill(0),
+        home,
+        log: [],
+      };
+      s.pilots[seat.side] = pilot;
+      s.objects = s.objects.filter((e) => e.house !== seat.side || e.w || e.kind === 'harvester');
+      for (const kind of [
+        'infantry',
+        baseHouse(seat.side) === 'harkonnen' ? 'quad' : 'trike',
+        'tank',
+      ])
+        spawn(s, kind, seat.side, home);
+    } else if (i) {
+      const pace = { easy: 1.65, normal: 1, hard: 0.65 }[seat.difficulty] ?? 1;
+      s.ai[seat.side] = { pace, build: 20 * pace, raid: 155 * pace };
+    }
+  }
+  shareTeamVision(s);
+  for (const e of s.objects.filter((e) => e.kind === 'yard')) revealForTeams(s, e, 8.7);
+  return s;
+}
+function shareTeamVision(s) {
+  const seenByTeam = new Map();
+  for (const view of [s, ...Object.values(s.pilots ?? {})]) {
+    const team = s.teams?.[view.house];
+    if (!team) continue;
+    const shared = seenByTeam.get(team);
+    if (!shared) {
+      seenByTeam.set(team, view.seen);
+      continue;
+    }
+    if (shared !== view.seen) {
+      for (let i = 0; i < shared.length; i++) if (view.seen[i]) shared[i] = 1;
+      view.seen = shared;
+    }
+  }
+}
+function revealForTeams(s, e, radius) {
+  for (const view of [s, ...Object.values(s.pilots ?? {})]) {
+    if (allied(s, view.house, e.house)) {
+      reveal({ width: s.width, height: s.height, seen: view.seen }, e.x + 0.5, e.y + 0.5, radius);
+      return;
+    }
+  }
+}
+export function withPilot(s, side, fn) {
+  const view = s.pilots?.[side];
+  if (!view) return side === s.house ? fn() : false;
+  const old = {};
+  for (const key of Object.keys(view)) {
+    old[key] = s[key];
+    s[key] = view[key];
+  }
+  try {
+    return fn();
+  } finally {
+    for (const key of Object.keys(view)) {
+      view[key] = s[key];
+      s[key] = old[key];
+    }
+  }
+}
 export function tick(s, dt) {
   if (s.status !== 'playing') return;
   s.reserve = Math.max(0, Math.min(s.reserve, s.credits));
   s.clock += dt;
   airSupply(s);
   const grid = power(s);
+  const grids = {};
+  for (const side of Object.keys(s.pilots ?? {}))
+    grids[side] = withPilot(s, side, () => power(s).online);
   for (const e of [...s.objects]) {
     if (e.hp <= 0) continue;
-    e.cool = Math.max(0, e.cool - dt);
-    if (e.revert && e.revert <= s.clock) {
-      e.house = e.originalHouse;
-      delete e.originalHouse;
-      delete e.revert;
-      delete e.escortId;
-      e.order = e.kind === 'harvester' ? 'harvest' : 'guard';
-      e.target = 0;
-      e.path = [];
-    }
-    if (e.kind === 'palace') e.ready = Math.max(0, e.ready - dt);
-    if (e.repair) {
-      const n = Math.min(dt * 10, e.max - e.hp, s.credits * 2);
-      e.hp += n;
-      s.credits -= n / 2;
-      if (e.hp >= e.max || s.credits < 0.5) e.repair = false;
-    }
-    if (e.job) {
-      if (e.kind === 'starport') unloadFreight(s, e);
-      else runFactory(s, e, dt, grid.online);
-    }
-    if (!e.w) {
-      if (e.order === 'service') {
-        const bay = closest(
-          s.objects.filter((v) => v.house === e.house && v.kind === 'repairBay' && v.hp > 0),
-          e,
-        );
-        if (!bay) e.order = 'guard';
-        else if (
-          Math.abs(e.x - center(bay).x) <= bay.w / 2 + 0.72 &&
-          Math.abs(e.y - center(bay).y) <= bay.h / 2 + 0.72
-        ) {
-          const n = Math.min(dt * 19, e.max - e.hp, s.credits * 3);
-          e.hp += n;
-          s.credits -= n / 3;
-          if (e.hp >= e.max || s.credits < 0.34) e.order = 'guard';
-        } else if (!(e.planAt > s.clock)) {
-          e.path = pathTo(s, e, bay, 0.72);
-          e.planAt = s.clock + 1.5;
-        }
-      }
-      if (e.kind === 'carryall' && e.order === 'guard') {
-        const harv = s.objects.find(
-          (v) =>
-            v.house === e.house &&
-            v.kind === 'harvester' &&
-            v.order === 'return' &&
-            v.cargo > 0 &&
-            near(e, v) < 1.5,
-        );
-        if (harv) {
-          const r = closest(
-              s.objects.filter((v) => v.kind === 'refinery' && v.house === e.house && v.hp > 0),
-              e,
-            ),
-            p = r && freeNear(s, center(r));
-          if (p) {
-            harv.x = p.x;
-            harv.y = p.y;
-            harv.path = [];
-            e.x = p.x;
-            e.y = p.y;
-          }
-        } else if (!e.path.length) {
-          const v = s.objects.find(
-            (u) =>
-              u.house === e.house && u.kind === 'harvester' && u.order === 'return' && u.cargo > 0,
-          );
-          if (v) e.path = [center(v)];
-        }
-      }
-      if (e.order === 'escort') followHarvester(s, e);
-      if (e.kind === 'harvester' && ['return', 'harvest'].includes(e.order)) harvest(s, e, dt);
-      if (e.path.length) walk(e, dt);
-      else if (e.order === 'move') {
-        e.order = e.kind === 'harvester' ? 'harvest' : 'guard';
-        e.dest = null;
-      }
-      if (e.house === s.house) reveal(s, e.x, e.y, e.kind === 'trike' ? 5.8 : 4);
-    }
-    fight(s, e);
+    const pilot = s.pilots?.[e.house];
+    if (pilot) withPilot(s, e.house, () => tickObject(s, e, dt, grids[e.house]));
+    else tickObject(s, e, dt, grid.online);
   }
   if (s.clock >= s.think) {
     s.think = s.clock + 1;
@@ -1097,6 +1141,19 @@ export function tick(s, dt) {
   }
   s.effects = s.effects.filter((f) => (f.ttl -= dt) > 0);
   s.objects = s.objects.filter((e) => e.hp > 0);
+  if (s.teams) {
+    for (const e of s.objects)
+      if (!e.w && s.ai?.[e.house] && s.teams[e.house])
+        revealForTeams(s, e, e.kind === 'trike' ? 5.8 : 4);
+    const standing = s.objects.filter((e) => e.w && e.hp > 0).map((e) => e.house);
+    const teamAlive = (side) => standing.some((other) => allied(s, side, other));
+    const contenders = [s.house, ...Object.keys(s.pilots ?? {})];
+    if (!contenders.some(teamAlive) || !standing.some((h) => !allied(s, h, standing[0]))) {
+      s.status = teamAlive(s.house) ? 'won' : 'lost';
+      s.winners = standing;
+    }
+    return;
+  }
   const quota = missions[s.level - 1][3],
     enemyBuildings = s.objects.some((e) => e.house !== s.house && e.w);
   if (!s.objects.some((e) => e.house === s.house && (e.w || types[e.kind].damage)))
@@ -1108,6 +1165,100 @@ export function tick(s, dt) {
     s.status = 'won';
   // Без двора и завода квоту первого сектора выполнить уже невозможно.
   else if (s.level === 1 && !has(s, 'yard') && !has(s, 'refinery')) s.status = 'lost';
+}
+function tickObject(s, e, dt, online) {
+  e.cool = Math.max(0, e.cool - dt);
+  if (e.revert && e.revert <= s.clock) {
+    e.house = e.originalHouse;
+    delete e.originalHouse;
+    delete e.revert;
+    delete e.escortId;
+    e.order = e.kind === 'harvester' ? 'harvest' : 'guard';
+    e.target = 0;
+    e.path = [];
+  }
+  if (e.kind === 'palace') e.ready = Math.max(0, e.ready - dt);
+  if (e.repair) {
+    const n = Math.min(dt * 10, e.max - e.hp, s.credits * 2);
+    e.hp += n;
+    s.credits -= n / 2;
+    if (e.hp >= e.max || s.credits < 0.5) e.repair = false;
+  }
+  if (e.job) {
+    if (e.kind === 'starport') unloadFreight(s, e);
+    else runFactory(s, e, dt, online);
+  }
+  if (!e.w) {
+    if (e.order === 'service') {
+      const bay = closest(
+        s.objects.filter((v) => v.house === e.house && v.kind === 'repairBay' && v.hp > 0),
+        e,
+      );
+      if (!bay) e.order = 'guard';
+      else if (
+        Math.abs(e.x - center(bay).x) <= bay.w / 2 + 0.72 &&
+        Math.abs(e.y - center(bay).y) <= bay.h / 2 + 0.72
+      ) {
+        const n = Math.min(dt * 19, e.max - e.hp, s.credits * 3);
+        e.hp += n;
+        s.credits -= n / 3;
+        if (e.hp >= e.max || s.credits < 0.34) e.order = 'guard';
+      } else if (!(e.planAt > s.clock)) {
+        e.path = pathTo(s, e, bay, 0.72);
+        e.planAt = s.clock + 1.5;
+      }
+    }
+    if (e.kind === 'carryall' && e.order === 'guard') {
+      const harv = s.objects.find(
+        (v) =>
+          v.house === e.house &&
+          v.kind === 'harvester' &&
+          v.order === 'return' &&
+          v.cargo > 0 &&
+          near(e, v) < 1.5,
+      );
+      if (harv) {
+        const r = closest(
+            s.objects.filter((v) => v.kind === 'refinery' && v.house === e.house && v.hp > 0),
+            e,
+          ),
+          p = r && freeNear(s, center(r));
+        if (p) {
+          harv.x = p.x;
+          harv.y = p.y;
+          harv.path = [];
+          e.x = p.x;
+          e.y = p.y;
+        }
+      } else if (!e.path.length) {
+        const v = s.objects.find(
+          (u) =>
+            u.house === e.house && u.kind === 'harvester' && u.order === 'return' && u.cargo > 0,
+        );
+        if (v) e.path = [center(v)];
+      }
+    }
+    if (e.order === 'scout' && !e.path.length) {
+      const route = groundRoute(s, e, (x, y) => !s.seen[cellIndex(s, x, y)]);
+      if (route) {
+        e.path = route.path;
+        e.dest = route.point;
+      } else {
+        e.order = 'guard';
+        e.dest = null;
+        note(s, 'Разведка завершена.');
+      }
+    }
+    if (e.order === 'escort') followHarvester(s, e);
+    if (e.kind === 'harvester' && ['return', 'harvest'].includes(e.order)) harvest(s, e, dt);
+    if (e.path.length) walk(e, dt);
+    else if (e.order === 'move') {
+      e.order = e.kind === 'harvester' ? 'harvest' : 'guard';
+      e.dest = null;
+    }
+    if (e.house === s.house) reveal(s, e.x, e.y, e.kind === 'trike' ? 5.8 : 4);
+  }
+  fight(s, e);
 }
 function validJob(j) {
   return (
@@ -1124,7 +1275,7 @@ export function restore(raw, { live = false } = {}) {
     const s = JSON.parse(raw);
     if (
       s?.version !== 1 ||
-      !houseOrder.includes(s.house) ||
+      !(houseOrder.includes(s.house) || (live && validSide(s.house))) ||
       !Number.isInteger(s.level) ||
       !missions[s.level - 1] ||
       !['playing', 'won', 'lost'].includes(s.status)
@@ -1156,7 +1307,7 @@ export function restore(raw, { live = false } = {}) {
         (e) =>
           Object.hasOwn(types, e.kind) &&
           validSide(e.house) &&
-          (!e.house.includes('-') || s.opponents?.includes(e.house)) &&
+          (!e.house.includes('-') || e.house === s.house || s.opponents?.includes(e.house)) &&
           inBounds(s, e.x, e.y) &&
           Number.isFinite(e.hp) &&
           Number.isFinite(e.max) &&
@@ -1272,6 +1423,7 @@ export function restore(raw, { live = false } = {}) {
           )
         : [];
     s.deliveries ??= [];
+    if (s.pilots) shareTeamVision(s);
     return s;
   } catch {
     return null;

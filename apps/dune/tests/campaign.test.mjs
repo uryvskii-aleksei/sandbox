@@ -165,7 +165,11 @@ test('Технологии и стартовые состояния всех д�
         assert.ok(location(s, 'wind'));
         assert.equal(available(s, yard(s), 'research'), false);
         if (level === 9)
-          assert.ok(s.objects.some((e) => e.house === 'corrino' && e.kind === 'palace'));
+          assert.ok(
+            s.objects.some(
+              (e) => e.house === (h === 'corrino' ? 'harkonnen' : 'corrino') && e.kind === 'palace',
+            ),
+          );
         assert.ok(restore(JSON.stringify(s)));
         advance(s, 0.5);
         assert.equal(s.status, 'playing');

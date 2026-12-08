@@ -1,4 +1,4 @@
-import { types, flying, foot } from './data.js';
+import { types, flying, foot, allied } from './data.js';
 import { inBounds, cellIndex, blocked, groundRoute } from './map.js';
 import { order } from './game.js';
 
@@ -54,7 +54,7 @@ export function commandUnits(s, units, mode, point = null, target = null) {
     if (escort && !types[unit.kind].damage) continue;
     let action = escort ? 'escort' : mode;
     if (!action) {
-      if (target && target.house !== s.house) action = 'attack';
+      if (target && !allied(s, target.house, s.house)) action = 'attack';
       else if (unit.kind === 'harvester' && target?.kind === 'refinery' && target.house === s.house)
         action = 'return';
       else if (

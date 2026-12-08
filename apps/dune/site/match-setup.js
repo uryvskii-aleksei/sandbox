@@ -4,6 +4,21 @@ import { mapSizes, landscapes, makeMap } from './map.js';
 export function matchSetup() {
   const el = (id) => document.getElementById(id);
   const rivals = ['ordos'];
+  const defaults = () => ({ type: 'ai', team: 0, difficulty: 'normal', email: '' });
+  const details = [{ ...defaults(), type: 'host' }, defaults()];
+  let network = false,
+    room = null;
+  function selectField(label, values, value, change) {
+    const wrap = document.createElement('label'),
+      select = document.createElement('select');
+    wrap.textContent = label;
+    select.setAttribute('aria-label', label);
+    for (const [id, text] of values) select.add(new Option(text, id));
+    select.value = String(value);
+    select.onchange = () => change(select.value);
+    wrap.append(select);
+    return wrap;
+  }
   let player = 'atreides',
     size = mapSizes[0],
     seed = Math.floor(Math.random() * 1000000);
@@ -12,6 +27,12 @@ export function matchSetup() {
     landscape: el('landscape').value,
     opponents: assignSides(player, rivals),
     seed,
+    seats: [player, ...assignSides(player, rivals)].map((side, i) => ({
+      ...details[i],
+      side,
+      house: i ? rivals[i - 1] : player,
+      type: i ? (network ? details[i].type : 'ai') : 'host',
+    })),
   });
   function draw() {
     const { landscape, opponents } = options(),
@@ -52,8 +73,13 @@ export function matchSetup() {
       (h) => rivals.filter((r) => r === h).length + Number(h === player),
     );
     rivals.push(houseOrder[counts.indexOf(Math.min(...counts))]);
+    details.push(defaults());
   }
   function render() {
+    if (network && !room)
+      el('start').textContent = details.some((p, i) => i && p.type === 'human')
+        ? 'Создать лобби и отправить приглашения'
+        : 'Открыть сетевую игру →';
     el('baseCount').value = String(rivals.length + 1);
     const list = el('participants');
     list.replaceChildren();
@@ -66,8 +92,78 @@ export function matchSetup() {
       spot.className = 'base-marker';
       spot.style.setProperty('--side', sideColor(side));
       spot.textContent = String(i + 1);
-      title.textContent = i ? 'Компьютер ' + i : 'Вы';
+      title.textContent = i
+        ? (network ? 'Место ' : 'Компьютер ') + i
+        : room?.self > 0
+          ? 'Владелец'
+          : 'Вы';
       row.append(spot, title);
+      const detail = details[i],
+        opts = document.createElement('div');
+      opts.className = 'seat-options';
+      if (i && network)
+        opts.append(
+          selectField(
+            'Участник ' + i,
+            [
+              ['ai', 'Компьютер'],
+              ['human', 'Человек'],
+            ],
+            detail.type,
+            (v) => {
+              detail.type = v;
+              render();
+              list.querySelector('[aria-label="Участник ' + i + '"]').focus();
+            },
+          ),
+        );
+      opts.append(
+        selectField(
+          'Команда базы ' + (i + 1),
+          [
+            ['0', 'Сам за себя'],
+            ...Array.from({ length: 6 }, (_, k) => [k + 1, 'Команда ' + (k + 1)]),
+          ],
+          detail.team,
+          (v) => (detail.team = Number(v)),
+        ),
+      );
+      if (i && (!network || detail.type === 'ai'))
+        opts.append(
+          selectField(
+            'Сложность ИИ ' + i,
+            [
+              ['easy', 'Лёгкая'],
+              ['normal', 'Обычная'],
+              ['hard', 'Тяжёлая'],
+            ],
+            detail.difficulty,
+            (v) => (detail.difficulty = v),
+          ),
+        );
+      if (i && network && detail.type === 'human') {
+        if (!room) {
+          const label = document.createElement('label'),
+            email = document.createElement('input');
+          label.textContent = 'Почта для приглашения';
+          email.type = 'email';
+          email.required = true;
+          email.value = detail.email;
+          email.oninput = () => (detail.email = email.value);
+          label.append(email);
+          opts.append(label);
+        } else {
+          const status = document.createElement('span');
+          status.className = 'seat-status';
+          status.textContent =
+            ([, 'Письмо передано почте', 'Игрок открыл лобби', 'Приглашение принято'][
+              detail.status
+            ] ?? 'Ожидает отправки') +
+            (detail.status === 3 ? (detail.present ? ' · в лобби' : ' · вне лобби') : '');
+          if (i === room.self) status.textContent += ' · Вы';
+          opts.append(status);
+        }
+      }
       if (i) {
         const select = document.createElement('select');
         select.setAttribute('aria-label', 'Дом соперника ' + i);
@@ -76,7 +172,9 @@ export function matchSetup() {
         select.onchange = () => {
           rivals[i - 1] = select.value;
           render();
-          list.querySelectorAll('select')[i - 1].focus({ preventScroll: true });
+          list
+            .querySelector('[aria-label="Дом соперника ' + i + '"]')
+            .focus({ preventScroll: true });
         };
         const remove = document.createElement('button');
         remove.className = 'remove-rival';
@@ -85,6 +183,7 @@ export function matchSetup() {
         remove.disabled = rivals.length === 1;
         remove.onclick = () => {
           rivals.splice(i - 1, 1);
+          details.splice(i, 1);
           render();
           el('addRival').focus({ preventScroll: true });
         };
@@ -94,10 +193,13 @@ export function matchSetup() {
         name.textContent = sideName(side);
         row.append(name);
       }
+      row.append(opts);
       list.append(row);
     });
     el('addRival').disabled = rivals.length >= 11;
     el('landscapeNote').textContent = landscapes[el('landscape').value].desc;
+    for (const control of el('matchSetup').querySelectorAll('select,input,button'))
+      if (room) control.disabled = true;
     draw();
   }
   for (const m of mapSizes) {
@@ -132,6 +234,7 @@ export function matchSetup() {
     const n = Number(el('baseCount').value) - 1;
     while (rivals.length < n) addDefault();
     rivals.length = n;
+    details.length = n + 1;
     render();
   };
   el('addRival').onclick = () => {
@@ -146,6 +249,28 @@ export function matchSetup() {
   }
   return {
     options,
+    forgetEmails() {
+      for (const p of details) p.email = '';
+      render();
+    },
+    network(value) {
+      network = value;
+    },
+    display(data) {
+      room = data;
+      for (const c of el('matchSetup').querySelectorAll('select,input,button')) c.disabled = false;
+      if (room) {
+        const config = room.config;
+        player = config.seats[0].house;
+        seed = config.seed;
+        size = mapSizes.find((m) => m.width === config.width);
+        el('landscape').value = config.landscape;
+        el('sizeChoices').querySelector('[value="' + size.width + '"]').checked = true;
+        rivals.splice(0, rivals.length, ...config.seats.slice(1).map((p) => p.house));
+        details.splice(0, details.length, ...config.seats.map((p) => ({ ...defaults(), ...p })));
+      }
+      render();
+    },
     selectHouse(h) {
       player = h;
       render();

@@ -1,4 +1,4 @@
-import { houses } from './data.js';
+import { baseHouse, houses } from './data.js';
 
 const purpose = {
   yard: 'Готовит здания и бетонные плиты для расширения базы. Готовую постройку разместите на скале рядом с базой.',
@@ -65,6 +65,7 @@ const specials = {
     'Тяжело бронированный танк с мощной пушкой. Может самоуничтожиться и поразить все цели рядом.',
 };
 export function productionHelp(kind, house) {
+  house = baseHouse(house);
   if (kind === 'palace') return palace[house] + ' После применения способность перезаряжается.';
   if (kind === 'research')
     return (

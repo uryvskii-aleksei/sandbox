@@ -65,7 +65,18 @@ export async function loadArt() {
   g.drawImage(extra, 0, width, width, width);
   return { sheet: combined, headings, frames: new Map(), terrain, frigate };
 }
-export function sprite(g, art, kind, house, x, y, w, h, angle = Math.PI * 0.75) {
+export function sprite(
+  g,
+  art,
+  kind,
+  house,
+  x,
+  y,
+  w,
+  h,
+  angle = Math.PI * 0.75,
+  castShadow = false,
+) {
   const n = stats(kind, house).sprite,
     row = mobileRows.get(n);
   if (n < 0) {
@@ -99,6 +110,25 @@ export function sprite(g, art, kind, house, x, y, w, h, angle = Math.PI * 0.75) 
       );
     image = houseArt(cell, house);
     art.frames.set(key, image);
+  }
+  if (castShadow) {
+    const shadowKey = 'shadow:' + n + ':' + (row === undefined ? 0 : frame);
+    let shadow = art.frames.get(shadowKey);
+    if (!shadow) {
+      shadow = makeCanvas(image.width, image.height);
+      const ctx = shadow.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = '#352a26';
+      ctx.fillRect(0, 0, shadow.width, shadow.height);
+      art.frames.set(shadowKey, shadow);
+    }
+    g.save();
+    g.translate(x + w * 0.15, y + h * 0.22);
+    g.transform(1, 0, -0.23, 0.79, 0, 0);
+    g.globalAlpha = 0.3;
+    g.drawImage(shadow, -w / 2, -h / 2, w, h);
+    g.restore();
   }
   g.drawImage(image, x - w / 2, y - h / 2, w, h);
 }
@@ -291,6 +321,7 @@ export class Field {
         w * 1.06,
         h * 1.08,
         (e.angle || 0) - (e.kind === 'harvester' ? Math.PI : 0),
+        true,
       );
       if (e.w && e.kind !== 'wall') {
         g.fillStyle = sideColor(e.house);
@@ -315,6 +346,44 @@ export class Field {
           g.stroke();
           g.setLineDash([]);
         }
+      }
+    }
+    for (const depot of s.objects) {
+      const delivery = depot.unloading;
+      if (!delivery || s.clock - delivery.at > 1.15 || !s.seen[cellIndex(s, depot.x, depot.y)])
+        continue;
+      const p = center(depot),
+        unit = s.objects.find((u) => u.id === delivery.unit);
+      const dock = { x: p.x, y: p.y + 0.28 };
+      if (unit && s.clock - delivery.at < 0.3) {
+        g.fillStyle = '#ffc463';
+        for (let i = 0; i < 4; i++) {
+          const f = this.reducedMotion.matches ? (i + 0.5) / 4 : (s.clock * 1.1 + i / 4) % 1;
+          g.beginPath();
+          g.arc(
+            unit.x + (dock.x - unit.x) * f,
+            unit.y + (dock.y - unit.y) * f - 0.1 * Math.sin(f * Math.PI),
+            0.038,
+            0,
+            Math.PI * 2,
+          );
+          g.fill();
+        }
+      }
+      g.fillStyle = '#ffb44e';
+      g.fillRect(dock.x - 0.22, dock.y, 0.44, 0.07);
+      if (depot.house === s.house) {
+        g.save();
+        g.translate(p.x, depot.y - 0.18);
+        g.scale(1 / cell, 1 / cell);
+        g.font = 'bold 12px system-ui';
+        g.textAlign = 'center';
+        g.fillStyle = '#26221cee';
+        g.fillRect(-32, -17, 64, 20);
+        g.fillStyle = '#ffcf77';
+        g.fillText('+' + Math.floor(delivery.delivered) + ' кр.', 0, -3);
+        g.fillRect(-30, 0, 60 * Math.min(1, delivery.delivered / delivery.total), 2);
+        g.restore();
       }
     }
     for (const run of s.deliveries || []) {

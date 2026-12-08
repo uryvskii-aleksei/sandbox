@@ -85,8 +85,7 @@ button:hover:enabled {
   display: flex;
   gap: 18px;
 }
-.utility,
-.gamefoot button {
+.utility {
   background: transparent;
   border: 0;
   color: #cbc9ba;
@@ -200,7 +199,6 @@ button:hover:enabled {
 .warhead,
 .panelbar,
 .statusline,
-.gamefoot,
 .selection,
 .warstats,
 .househead {
@@ -315,10 +313,52 @@ button:hover:enabled {
 .tool {
   padding: 6px 12px;
 }
+body.in-battle {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.in-battle .mast {
+  height: auto;
+  min-height: 56px;
+  padding: 6px 14px;
+  gap: 16px;
+}
+.in-battle .warhead {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  gap: 10px;
+}
+.in-battle .warhead h1 {
+  font-size: clamp(15px, 1.4vw, 23px);
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.in-battle .househead,
+.in-battle .househead > div {
+  min-width: 0;
+}
+.in-battle .househead .emblem {
+  width: 36px;
+  flex-shrink: 0;
+}
+.in-battle .warstats {
+  gap: 4px;
+  flex-shrink: 0;
+}
+.in-battle .mast nav {
+  margin-left: 0;
+}
 #battle {
-  max-width: 1920px;
-  margin: auto;
-  padding: 0 clamp(10px, 2.4vw, 40px);
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
 }
 .warhead {
   padding: 14px 0;
@@ -353,12 +393,16 @@ button:hover:enabled {
   white-space: nowrap;
 }
 .console {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(235px, 23vw, 365px);
   border: 1px solid #535548;
   background: #21241e;
 }
 .fieldpanel {
+  min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -385,9 +429,8 @@ button:hover:enabled {
 }
 .fieldwrap {
   position: relative;
-  min-height: 345px;
-  height: clamp(390px, calc(100dvh - 237px), 920px);
-  flex: 1 0 auto;
+  min-height: 0;
+  flex: 1 1 0;
   background: #191d16;
 }
 #field {
@@ -432,7 +475,10 @@ button:hover:enabled {
 .console aside {
   border-left: 1px solid var(--line);
   min-width: 0;
-  max-height: calc(100dvh - 175px);
+  min-height: 0;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
   overflow: auto;
 }
 .intel {
@@ -519,22 +565,6 @@ button:hover:enabled {
   display: block;
   height: 100%;
   background: var(--gold);
-}
-.gamefoot {
-  justify-content: flex-start;
-  font: 11px var(--mono);
-  color: #a9aa9a;
-  min-height: 43px;
-}
-.gamefoot button {
-  font-size: 12px;
-}
-.gamefoot #time {
-  margin-left: auto;
-}
-.gamefoot button + button {
-  border-left: 1px solid var(--line);
-  padding-left: 14px;
 }
 dialog {
   padding: 0;
@@ -701,6 +731,7 @@ dialog .actions button {
   }
   .console {
     grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
   }
   .console aside {
     border-left: 0;
@@ -760,13 +791,7 @@ dialog .actions button {
   .tool {
     padding: 5px 8px;
   }
-  .fieldwrap {
-    height: 45dvh;
-    min-height: 275px;
-  }
-  .gamefoot {
-    gap: 4px;
-  }
+
   .radarbox .panelbar {
     display: block;
   }
@@ -778,9 +803,6 @@ dialog .actions button {
   }
   .statusline {
     font-size: 10px;
-  }
-  .gamefoot button {
-    font-size: 11px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -887,8 +909,73 @@ dialog .actions button {
   .mast {
     flex-wrap: wrap;
   }
-  .mast nav,
-  .gamefoot {
+  .mast nav {
     flex-wrap: wrap;
+  }
+}
+.production-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  gap: 4px;
+  align-items: stretch;
+}
+.production-choice .choice {
+  width: 100%;
+}
+.info-button {
+  background: #242820;
+  color: #ded0ae;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  align-self: stretch;
+  margin: 2px 0;
+  font: 600 14px var(--mono);
+}
+.production-tip {
+  position: fixed;
+  z-index: 20;
+  width: min(250px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid #a18d62;
+  background: #20251f;
+  color: #fff1d5;
+  box-shadow: 0 3px 12px #0007;
+  line-height: 1.45;
+  font-size: 13px;
+  pointer-events: none;
+}
+.statusline {
+  flex: 0 0 29px;
+  min-width: 0;
+}
+#message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1020px) {
+  .in-battle .mast {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 12px;
+  }
+  .in-battle .mast nav {
+    justify-self: end;
+  }
+  .in-battle .warhead {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 650px) {
+  .in-battle .mast {
+    min-height: 0;
+    padding: 4px 8px;
+  }
+  .in-battle .househead .emblem {
+    display: none;
+  }
+  .in-battle .warstats strong {
+    font-size: 14px;
   }
 }

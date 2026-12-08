@@ -76,11 +76,10 @@ function profile(PDO $db, array $user): array {
 }
 
 function authenticate(PDO $db, string $action, bool $local): never {
-    $body = input(2048);
+    $body = input(65536);
     $login = is_string($body->login ?? null) ? strtolower(trim($body->login)) : '';
     $password = $body->password ?? null;
-    if (!preg_match('/^[a-z0-9_.-]{3,32}$/D',$login) || !is_string($password) ||
-        !preg_match('/^.{8,128}$/usD',$password)) throw new GameError('Логин — 3–32 латинских символа, цифры, точка, дефис или подчёркивание. Пароль — 8–128 символов.',400);
+    if ($login==='' || !is_string($password) || $password==='') throw new GameError('Введите почту или логин и пароль.',400);
     $minute = intdiv(time(),60);
     dbQuery($db,'DELETE FROM attempts WHERE minute < ?',[$minute-1]);
     $attempt=dbQuery($db,'INSERT INTO attempts VALUES(?,?,1) ON CONFLICT(client,minute) DO UPDATE SET total=total+1 WHERE total<30',
@@ -113,8 +112,11 @@ function validateWorld(string $raw, string $slot): void {
         !in_array($s->status ?? null,['playing','won','lost'],true) ||
         !is_int($s->level ?? null) || $s->level<1 || $s->level>9 ||
         !is_array($s->objects ?? null) || !isset($s->clock,$s->camera,$s->credits)) throw new GameError('Несовместимое сохранение.',400);
+    $width=$s->width ?? 34;
+    $height=$s->height ?? 28;
+    if (!(($width===34 && $height===28) || ($width===52 && $height===40))) throw new GameError('Неверный размер карты.',400);
     foreach (['cells','seen','slabs','spice'] as $field) {
-        if (!is_array($s->$field ?? null) || count($s->$field)!==34*28) throw new GameError('Неверный размер карты.',400);
+        if (!is_array($s->$field ?? null) || count($s->$field)!==$width*$height) throw new GameError('Неверный размер карты.',400);
     }
 }
 

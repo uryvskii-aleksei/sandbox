@@ -13,8 +13,8 @@ import {
 import {
   W,
   H,
-  index,
-  inside,
+  cellIndex,
+  inBounds,
   near,
   center,
   makeMap,
@@ -27,9 +27,19 @@ import {
 } from './map.js';
 
 export function createSkirmish(house, opponent, seed = Math.floor(Math.random() * 1000000)) {
-  if (!houseOrder.includes(house) || !houseOrder.includes(opponent) || house === opponent)
-    throw new Error('Выберите два разных дома.');
-  return createGame(house, 8, seed % 2, { seed, opponent });
+  const opponents = Array.isArray(opponent) ? [...opponent] : [opponent];
+  if (!houseOrder.includes(house) || !validRivals(house, opponents))
+    throw new Error('Выберите один или два разных вражеских дома.');
+  return createGame(house, 8, seed % 2, { seed, opponents });
+}
+function validRivals(house, opponents) {
+  return (
+    Array.isArray(opponents) &&
+    opponents.length >= 1 &&
+    opponents.length <= 2 &&
+    new Set(opponents).size === opponents.length &&
+    opponents.every((h) => houseOrder.includes(h) && h !== house)
+  );
 }
 function startingCredits(house, level, skirmish) {
   if (skirmish) return 2000;
@@ -41,7 +51,13 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
   const s = {
     version: 1,
     mode: skirmish ? 'skirmish' : 'campaign',
-    ...(skirmish ? { opponent: skirmish.opponent } : {}),
+    ...(skirmish
+      ? {
+          opponent: skirmish.opponents[0],
+          opponents: skirmish.opponents,
+          rivalCredits: Object.fromEntries(skirmish.opponents.map((h) => [h, 500 + level * 170])),
+        }
+      : {}),
     house,
     level,
     route,
@@ -58,7 +74,7 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
     nextId: 1,
     clock: 0,
     think: 4,
-    raid: level === 1 ? 105 : level === 2 ? 100 : 155,
+    raid: level === 1 ? 105 : level === 2 ? 220 : 155,
     enemyBuild: 20,
     wormAt: 105,
     worm: null,
@@ -76,8 +92,9 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
   spawn(s, house === 'harkonnen' ? 'quad' : 'trike', house, { x: home.x + 2, y: home.y - 2 });
   if (level > 2) spawn(s, 'tank', house, { x: home.x, y: home.y + 3 });
   const rival =
-    skirmish?.opponent ?? houseOrder[(houseOrder.indexOf(house) + (level % 2 ? 1 : 2)) % 3];
+    skirmish?.opponents[0] ?? houseOrder[(houseOrder.indexOf(house) + (level % 2 ? 1 : 2)) % 3];
   if (level >= 2) enemyBase(s, rival, enemy, skirmish ? 3 : level);
+  if (skirmish?.opponents[1]) enemyBase(s, skirmish.opponents[1], ally, 3);
   if (!skirmish && level >= 8)
     enemyBase(
       s,
@@ -86,17 +103,32 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
       level - 3,
     );
   if (!skirmish && level === 9) enemyBase(s, emperor, s.throne, 9);
-  for (let n = 0; n < Math.min(2 + level, 8); n++)
-    spawn(s, n === 0 && level > 2 ? 'tank' : n % 3 ? 'infantry' : 'trike', rival, {
-      x: enemy.x - 2 + (n % 3),
-      y: enemy.y + 2 + Math.floor(n / 3),
-    });
+  for (const [house, base] of [
+    [rival, enemy],
+    ...(skirmish?.opponents[1] ? [[skirmish.opponents[1], ally]] : []),
+  ]) {
+    for (let n = 0; n < Math.min(2 + level, 8); n++)
+      spawn(s, n === 0 && level > 2 ? 'tank' : n % 3 ? 'infantry' : 'trike', house, {
+        x: base.x - 2 + (n % 3),
+        y: base.y + 2 + Math.floor(n / 3),
+      });
+  }
+  for (const e of s.objects) if (e.w) layConcrete(s, e.x, e.y, e.w, e.h);
   s.enemySites = s.objects
     .filter((e) => e.w && e.house !== house && e.kind !== 'yard')
     .map(({ kind, house, x, y }) => ({ kind, house, x, y }));
   reveal(s, home.x + 0.5, home.y + 0.5, 8.7);
   note(s, 'Строительный двор на связи.');
   return s;
+}
+function layConcrete(s, x, y, width, height) {
+  for (let row = y; row < y + height; row++)
+    for (let col = x; col < x + width; col++) {
+      const k = cellIndex(s, col, row);
+      s.cells[k] = 'rock';
+      s.spice[k] = 0;
+      s.slabs[k] = true;
+    }
 }
 function enemyBase(s, house, p, level) {
   add(s, 'yard', house, p.x - 2, p.y - 2);
@@ -187,6 +219,42 @@ export function available(s, e, kind) {
     (!need || has(s, need) || e.job?.kind === need || e.queue?.some((j) => j.kind === need))
   );
 }
+const unitProducers = new Set([
+  ...Object.values(types)
+    .filter((t) => !t.building && t.producer)
+    .map((t) => t.producer),
+  'starport',
+]);
+export const canRally = (building) => unitProducers.has(building?.kind);
+
+export function setRallyPoint(s, id, point) {
+  const building = byId(s, id);
+  if (s.status !== 'playing' || building?.house !== s.house || !canRally(building)) return false;
+  if (point === null) {
+    delete building.rally;
+    return true;
+  }
+  if (!Number.isFinite(point?.x) || !Number.isFinite(point.y) || !inBounds(s, point.x, point.y))
+    return false;
+  building.rally = { x: Math.floor(point.x) + 0.5, y: Math.floor(point.y) + 0.5 };
+  return true;
+}
+
+function sendToRally(s, unit, goal) {
+  // Следующие юниты занимают соседние клетки, если союзник уже стоит или идёт к флагу.
+  const occupied = new Set();
+  for (const other of s.objects) {
+    if (other === unit || other.w || other.hp <= 0 || other.house !== unit.house) continue;
+    occupied.add(cellIndex(s, other.x, other.y));
+    if (other.order === 'move' && other.dest)
+      occupied.add(cellIndex(s, other.dest.x, other.dest.y));
+  }
+  const distance = (x, y) =>
+    occupied.has(cellIndex(s, x, y)) ? Infinity : Math.hypot(x - goal.x, y - goal.y);
+  const route = groundRoute(s, unit, (x, y) => distance(x, y) === 0, distance);
+  if (route) order(s, unit.id, 'move', route.point);
+}
+
 export const tradeGoods = [
   'trike',
   'quad',
@@ -262,7 +330,11 @@ export function placement(s, kind, x, y) {
     foundation = 0;
   for (let j = y; j < y + t.h; j++)
     for (let i = x; i < x + t.w; i++) {
-      if (!inside(i, j) || s.cells[index(i, j)] !== 'rock' || !s.seen[index(i, j)])
+      if (
+        !inBounds(s, i, j) ||
+        s.cells[cellIndex(s, i, j)] !== 'rock' ||
+        !s.seen[cellIndex(s, i, j)]
+      )
         return { ok: false, reason: 'Нужна разведанная скала' };
       if (
         s.objects.some(
@@ -272,7 +344,7 @@ export function placement(s, kind, x, y) {
         )
       )
         return { ok: false, reason: 'Площадка занята' };
-      if (s.slabs[index(i, j)]) {
+      if (s.slabs[cellIndex(s, i, j)]) {
         if (pavement(kind)) return { ok: false, reason: 'Здесь уже есть плита' };
         foundation++;
         adjacent = true;
@@ -281,8 +353,9 @@ export function placement(s, kind, x, y) {
   for (let j = y - 1; j <= y + t.h && !adjacent; j++)
     for (let i = x - 1; i <= x + t.w && !adjacent; i++) {
       if (
-        inside(i, j) &&
-        (s.slabs[index(i, j)] ||
+        inBounds(s, i, j) &&
+        ((s.slabs[cellIndex(s, i, j)] &&
+          !s.objects.some((e) => e.hp > 0 && e.house !== s.house && occupies(e, i, j))) ||
           s.objects.some((e) => e.house === s.house && e.hp > 0 && occupies(e, i, j)))
       )
         adjacent = true;
@@ -302,7 +375,7 @@ export function place(s, id, x, y) {
   const check = placement(s, kind, x, y);
   if (!check.ok) return false;
   if (pavement(kind)) {
-    for (let j = y; j < y + t.h; j++) for (let i = x; i < x + t.w; i++) s.slabs[index(i, j)] = true;
+    layConcrete(s, x, y, t.w, t.h);
   } else {
     const b = add(s, kind, s.house, x, y);
     b.hp = t.hp * (0.5 + 0.5 * check.fraction);
@@ -354,8 +427,8 @@ export function deploy(s, id) {
   for (let j = y; j < y + 2; j++)
     for (let i = x; i < x + 2; i++)
       if (
-        !inside(i, j) ||
-        s.cells[index(i, j)] !== 'rock' ||
+        !inBounds(s, i, j) ||
+        s.cells[cellIndex(s, i, j)] !== 'rock' ||
         s.objects.some(
           (e) =>
             e !== u &&
@@ -407,17 +480,17 @@ export function order(s, id, action, point = null, target = 0) {
     u.kind === 'harvester' &&
     action === 'move' &&
     point &&
-    inside(point.x, point.y) &&
-    s.seen[index(point.x, point.y)] &&
-    s.spice[index(point.x, point.y)] > 0
+    inBounds(s, point.x, point.y) &&
+    s.seen[cellIndex(s, point.x, point.y)] &&
+    s.spice[cellIndex(s, point.x, point.y)] > 0
   )
     action = 'harvest';
   if (
     action === 'harvest' &&
     point &&
-    (!inside(point.x, point.y) ||
-      !s.seen[index(point.x, point.y)] ||
-      !s.spice[index(point.x, point.y)])
+    (!inBounds(s, point.x, point.y) ||
+      !s.seen[cellIndex(s, point.x, point.y)] ||
+      !s.spice[cellIndex(s, point.x, point.y)])
   )
     return false;
   if (action === 'return' && target && !isRefinery(byId(s, target), u)) return false;
@@ -425,7 +498,7 @@ export function order(s, id, action, point = null, target = 0) {
   if (
     action === 'move' &&
     (!point ||
-      !inside(point.x, point.y) ||
+      !inBounds(s, point.x, point.y) ||
       (!flying(u.kind) && blocked(s, Math.floor(point.x), Math.floor(point.y), foot(u.kind))))
   )
     return false;
@@ -472,7 +545,7 @@ function unload(s, u, home, dt) {
   if (u.house === s.house) {
     s.credits += amount;
     s.earned += amount;
-  } else s.enemyCredits += amount;
+  } else changeEnemyCredits(s, u.house, amount);
   if (u.cargo < 0.001) {
     u.cargo = 0;
     u.order = 'harvest';
@@ -515,15 +588,17 @@ function harvest(s, u, dt) {
     return;
   }
   const hasSpice = (x, y) =>
-    inside(x, y) && s.spice[index(x, y)] > 0 && (u.house !== s.house || s.seen[index(x, y)]);
+    inBounds(s, x, y) &&
+    s.spice[cellIndex(s, x, y)] > 0 &&
+    (u.house !== s.house || s.seen[cellIndex(s, x, y)]);
   if (u.dest && !hasSpice(u.dest.x, u.dest.y)) {
     u.dest = null;
     u.path = [];
     u.planAt = 0;
   }
-  if (u.dest && index(u.x, u.y) === index(u.dest.x, u.dest.y)) {
+  if (u.dest && cellIndex(s, u.x, u.y) === cellIndex(s, u.dest.x, u.dest.y)) {
     u.path = [];
-    const k = index(u.dest.x, u.dest.y),
+    const k = cellIndex(s, u.dest.x, u.dest.y),
       amount = Math.min(180 - u.cargo, s.spice[k], dt * 25);
     u.cargo += amount;
     s.spice[k] -= amount;
@@ -532,7 +607,7 @@ function harvest(s, u, dt) {
   }
   if (u.path.length || u.planAt > s.clock) return;
   const preferred =
-    u.dest && groundRoute(s, u, (x, y) => index(x, y) === index(u.dest.x, u.dest.y));
+    u.dest && groundRoute(s, u, (x, y) => cellIndex(s, x, y) === cellIndex(s, u.dest.x, u.dest.y));
   const route = preferred || groundRoute(s, u, hasSpice);
   if (route) {
     u.dest = route.point;
@@ -561,8 +636,10 @@ function fight(s, u) {
   const pos = center(u),
     hostile = (e) =>
       e.hp > 0 &&
-      (e.house === s.house) !== (u.house === s.house) &&
-      (u.house !== s.house || s.seen[index(center(e).x, center(e).y)]);
+      (s.mode === 'skirmish'
+        ? e.house !== u.house
+        : (e.house === s.house) !== (u.house === s.house)) &&
+      (u.house !== s.house || s.seen[cellIndex(s, center(e).x, center(e).y)]);
   let v = byId(s, u.target);
   if (!v || !hostile(v)) {
     v = null;
@@ -608,6 +685,7 @@ function fight(s, u) {
     v.house = u.house;
     v.job = null;
     v.queue = [];
+    delete v.rally;
     v.repair = false;
     v.hp = Math.max(v.hp, v.max * 0.25);
     u.hp = 0;
@@ -655,8 +733,8 @@ export function palacePower(s, id, point) {
     e?.house !== s.house ||
     e.kind !== 'palace' ||
     e.ready > 0 ||
-    !inside(point.x, point.y) ||
-    !s.seen[index(point.x, point.y)]
+    !inBounds(s, point.x, point.y) ||
+    !s.seen[cellIndex(s, point.x, point.y)]
   )
     return false;
   e.ready = 75;
@@ -680,48 +758,47 @@ export function palacePower(s, id, point) {
   note(s, houses[e.house].power + ' — приказ выполнен.');
   return true;
 }
-function enemyTurn(s) {
-  const enemies = s.objects.filter((e) => e.house !== s.house && e.hp > 0);
-  if (s.level > 1 && s.clock >= s.enemyBuild) {
-    s.enemyBuild = s.clock + Math.max(12, 34 - s.level * 2);
-    const site = (s.enemySites || []).find((p) => {
-      const t = types[p.kind];
-      if (!has(s, 'yard', p.house) || s.enemyCredits < t.cost) return false;
-      for (let y = p.y; y < p.y + t.h; y++)
-        for (let x = p.x; x < p.x + t.w; x++)
-          if (
-            s.objects.some(
-              (e) =>
-                e.hp > 0 &&
-                (occupies(e, x, y) || (!e.w && Math.floor(e.x) === x && Math.floor(e.y) === y)),
-            )
+function changeEnemyCredits(s, house, amount) {
+  if (s.rivalCredits && Object.hasOwn(s.rivalCredits, house)) s.rivalCredits[house] += amount;
+  else s.enemyCredits += amount;
+}
+function buildForEnemy(s, house, enemies) {
+  const credits = s.rivalCredits?.[house] ?? s.enemyCredits;
+  const site = (s.enemySites || []).find((p) => {
+    const t = types[p.kind];
+    if ((house && p.house !== house) || !has(s, 'yard', p.house) || credits < t.cost) return false;
+    for (let y = p.y; y < p.y + t.h; y++)
+      for (let x = p.x; x < p.x + t.w; x++)
+        if (
+          s.objects.some(
+            (e) =>
+              e.hp > 0 &&
+              (occupies(e, x, y) || (!e.w && Math.floor(e.x) === x && Math.floor(e.y) === y)),
           )
-            return false;
-      return true;
-    });
-    if (site) {
-      add(s, site.kind, site.house, site.x, site.y);
-      s.enemyCredits -= types[site.kind].cost;
-      return;
-    }
-    const producers = enemies.filter((e) => ['heavy', 'barracks', 'yard'].includes(e.kind));
-    const b = producers[Math.floor(s.clock) % Math.max(1, producers.length)];
-    if (b && enemies.filter((e) => !e.w).length < 8 + s.level * 2) {
-      const kind = b.kind === 'heavy' ? 'tank' : b.kind === 'barracks' ? 'infantry' : 'trike';
-      if (s.enemyCredits >= types[kind].cost) {
-        spawn(s, kind, b.house, center(b));
-        s.enemyCredits -= types[kind].cost;
-      }
-    }
+        )
+          return false;
+    return true;
+  });
+  if (site) {
+    add(s, site.kind, site.house, site.x, site.y);
+    changeEnemyCredits(s, site.house, -types[site.kind].cost);
+    return;
   }
-  if (s.clock < s.raid) return;
-  s.raid = s.clock + (s.level <= 2 ? 145 : Math.max(65, 120 - s.level * 4));
+  const producers = enemies.filter((e) => ['heavy', 'barracks', 'yard'].includes(e.kind));
+  const b = producers[Math.floor(s.clock) % Math.max(1, producers.length)];
+  if (b && enemies.filter((e) => !e.w).length < 8 + s.level * 2) {
+    const kind = b.kind === 'heavy' ? 'tank' : b.kind === 'barracks' ? 'infantry' : 'trike';
+    if (credits >= types[kind].cost && spawn(s, kind, b.house, center(b)))
+      changeEnemyCredits(s, b.house, -types[kind].cost);
+  }
+}
+function sendRaid(s, house, enemies) {
   const troops = enemies
     .filter((e) => !e.w && types[e.kind].damage && e.order !== 'attack')
     .slice(0, s.level <= 2 ? 1 : Math.min(2 + Math.floor(s.clock / 160), s.level + 1, 8));
   for (const u of troops) {
     const v = closest(
-      s.objects.filter((e) => e.house === s.house && e.hp > 0),
+      s.objects.filter((e) => (house ? e.house !== house : e.house === s.house) && e.hp > 0),
       u,
     );
     if (v) {
@@ -730,11 +807,25 @@ function enemyTurn(s) {
     }
   }
 }
+function enemyTurn(s) {
+  const build = s.level > 1 && s.clock >= s.enemyBuild,
+    raid = s.clock >= s.raid;
+  if (!build && !raid) return;
+  if (build) s.enemyBuild = s.clock + Math.max(12, 34 - s.level * 2);
+  if (raid) s.raid = s.clock + (s.level <= 2 ? 145 : Math.max(65, 120 - s.level * 4));
+  for (const house of s.opponents ?? [null]) {
+    const enemies = s.objects.filter(
+      (e) => e.hp > 0 && (house ? e.house === house : e.house !== s.house),
+    );
+    if (build) buildForEnemy(s, house, enemies);
+    if (raid) sendRaid(s, house, enemies);
+  }
+}
 function wormTurn(s) {
   if (s.level < 3) return;
   if (s.worm && s.clock >= s.worm.at) {
     const v = byId(s, s.worm.id);
-    if (v && near(v, s.worm) < 1.8 && !['rock', 'ridge'].includes(s.cells[index(v.x, v.y)]))
+    if (v && near(v, s.worm) < 1.8 && !['rock', 'ridge'].includes(s.cells[cellIndex(s, v.x, v.y)]))
       hit(s, s.worm, v, v.max, 'blast');
     s.worm = null;
   }
@@ -746,7 +837,7 @@ function wormTurn(s) {
       e.hp > 0 &&
       !foot(e.kind) &&
       !flying(e.kind) &&
-      !['rock', 'ridge'].includes(s.cells[index(e.x, e.y)]),
+      !['rock', 'ridge'].includes(s.cells[cellIndex(s, e.x, e.y)]),
   );
   if (v) {
     s.worm = { x: v.x, y: v.y, id: v.id, at: s.clock + 5 };
@@ -783,7 +874,9 @@ export function tick(s, dt) {
       if (e.job.progress >= 1 && t.building) note(s, t.name + ' — выберите площадку.');
     }
     if (e.job && e.job.progress >= 1 && !types[e.job.kind].building) {
-      if (spawn(s, e.job.kind, e.house, center(e))) {
+      const unit = spawn(s, e.job.kind, e.house, center(e));
+      if (unit) {
+        if (e.rally) sendToRally(s, unit, e.rally);
         note(s, nameOf(e.job.kind, e.house) + ' в строю.');
         e.job = null;
         advanceQueue(s, e);
@@ -889,8 +982,13 @@ export function restore(raw, { live = false } = {}) {
       !['playing', 'won', 'lost'].includes(s.status)
     )
       return null;
+    if (s.width === undefined && s.height === undefined) {
+      s.width = 34;
+      s.height = 28;
+    }
+    if (!((s.width === W && s.height === H) || (s.width === 34 && s.height === 28))) return null;
     for (const key of ['cells', 'spice', 'seen', 'slabs'])
-      if (!Array.isArray(s[key]) || s[key].length !== W * H) return null;
+      if (!Array.isArray(s[key]) || s[key].length !== s.width * s.height) return null;
     if (
       !Array.isArray(s.objects) ||
       !Array.isArray(s.log) ||
@@ -898,7 +996,7 @@ export function restore(raw, { live = false } = {}) {
       ![1, 2, 4].includes(s.speed) ||
       !Number.isFinite(s.clock) ||
       !Number.isFinite(s.credits) ||
-      !inside(s.camera.x, s.camera.y)
+      !inBounds(s, s.camera.x, s.camera.y)
     )
       return null;
     if (
@@ -906,12 +1004,17 @@ export function restore(raw, { live = false } = {}) {
         (e) =>
           Object.hasOwn(types, e.kind) &&
           Object.hasOwn(houses, e.house) &&
-          inside(e.x, e.y) &&
+          inBounds(s, e.x, e.y) &&
           Number.isFinite(e.hp) &&
           Number.isFinite(e.max) &&
           e.max > 0 &&
           Array.isArray(e.path) &&
-          e.path.every((p) => inside(p.x, p.y)) &&
+          e.path.every((p) => inBounds(s, p.x, p.y)) &&
+          (e.rally === undefined ||
+            (canRally(e) &&
+              Number.isFinite(e.rally?.x) &&
+              Number.isFinite(e.rally.y) &&
+              inBounds(s, e.rally.x, e.rally.y))) &&
           (!e.job || validJob(e.job)) &&
           (e.queue === undefined ||
             (Array.isArray(e.queue) &&
@@ -925,7 +1028,7 @@ export function restore(raw, { live = false } = {}) {
       s.enemySites &&
       (!Array.isArray(s.enemySites) ||
         !s.enemySites.every(
-          (p) => types[p.kind]?.building && inside(p.x, p.y) && Object.hasOwn(houses, p.house),
+          (p) => types[p.kind]?.building && inBounds(s, p.x, p.y) && Object.hasOwn(houses, p.house),
         ))
     )
       return null;
@@ -936,6 +1039,13 @@ export function restore(raw, { live = false } = {}) {
         (!houseOrder.includes(s.opponent) || s.opponent === s.house || s.level !== 8))
     )
       return null;
+    if (s.mode === 'skirmish') {
+      s.opponents ??= [s.opponent];
+      if (!validRivals(s.house, s.opponents) || s.opponents[0] !== s.opponent) return null;
+      s.rivalCredits ??= Object.fromEntries(s.opponents.map((h) => [h, s.enemyCredits]));
+      if (!s.opponents.every((h) => Number.isFinite(s.rivalCredits[h]) && s.rivalCredits[h] >= 0))
+        return null;
+    }
     const grant = startingCredits(s.house, s.level, s.mode === 'skirmish');
     s.reserve = Math.max(
       0,
@@ -954,7 +1064,11 @@ export function restore(raw, { live = false } = {}) {
       live && Array.isArray(s.effects)
         ? s.effects.filter(
             (f) =>
-              f?.a && f.b && inside(f.a.x, f.a.y) && inside(f.b.x, f.b.y) && Number.isFinite(f.ttl),
+              f?.a &&
+              f.b &&
+              inBounds(s, f.a.x, f.a.y) &&
+              inBounds(s, f.b.x, f.b.y) &&
+              Number.isFinite(f.ttl),
           )
         : [];
     s.deliveries ??= [];

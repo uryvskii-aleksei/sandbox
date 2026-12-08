@@ -18,6 +18,7 @@ import {
   deploy,
   palacePower,
 } from '../site/game.js';
+import { productionHelp } from '../site/production-help.js';
 import { applyCommand } from '../site/commands.js';
 import { W, H, index, blocked, pathTo } from '../site/map.js';
 const advance = (s, seconds) => {
@@ -281,4 +282,94 @@ test('Отмена ветроловушки возвращает оплату з
   assert.equal(b.job.kind, 'slab');
   assert.equal(s.credits, initial - types.slab.cost);
   assert.deepEqual(b.queue, []);
+});
+test('Стартовые сооружения всех домов занимают бетон по всему основанию', () => {
+  for (const s of [
+    createGame('ordos', 1),
+    createGame('atreides', 9),
+    createSkirmish('harkonnen', ['ordos', 'atreides'], 17),
+  ]) {
+    const paved = new Set();
+    for (const e of s.objects.filter((e) => e.w))
+      for (let y = e.y; y < e.y + e.h; y++)
+        for (let x = e.x; x < e.x + e.w; x++) {
+          const i = index(x, y);
+          paved.add(i);
+          assert.equal(s.slabs[i], true);
+          assert.equal(s.cells[i], 'rock');
+        }
+    assert.equal(s.slabs.filter(Boolean).length, paved.size);
+  }
+});
+test('Две независимые базы ведут производство, сражаются между собой и обе нужны для победы', () => {
+  const s = createSkirmish('atreides', ['ordos', 'harkonnen'], 17);
+  assert.equal(s.width, 52);
+  assert.equal(s.height, 40);
+  const yards = s.objects.filter((e) => e.kind === 'yard');
+  assert.equal(new Set(yards.map((e) => e.house)).size, 3);
+  assert.equal(new Set(yards.map((e) => index(e.x, e.y))).size, 3);
+  const count = (h) => s.objects.filter((e) => !e.w && e.house === h).length;
+  const before = count('harkonnen');
+  s.rivalCredits.ordos = 0;
+  s.enemyBuild = 0;
+  s.think = 0;
+  s.raid = 0;
+  tick(s, 0.1);
+  assert.equal(count('harkonnen'), before + 1);
+  assert.equal(s.rivalCredits.ordos, 0);
+  assert.ok(s.objects.some((e) => e.house === 'ordos' && byId(s, e.target)?.house === 'harkonnen'));
+  assert.deepEqual(restore(JSON.stringify(s)).opponents, ['ordos', 'harkonnen']);
+  for (const h of s.opponents) {
+    s.objects.filter((e) => e.w && e.house === h).forEach((e) => (e.hp = 0));
+    tick(s, 0.1);
+    assert.equal(s.status, h === 'ordos' ? 'playing' : 'won');
+  }
+  assert.throws(() => createSkirmish('ordos', ['ordos', 'atreides']));
+  assert.throws(() => createSkirmish('ordos', ['atreides', 'atreides']));
+});
+test('Партия со старой сеткой сохраняет индексы и одиночного соперника', () => {
+  const s = createSkirmish('atreides', 'harkonnen', 21);
+  delete s.width;
+  delete s.height;
+  delete s.opponents;
+  delete s.rivalCredits;
+  for (const key of ['seen', 'cells', 'spice', 'slabs']) s[key] = s[key].slice(0, 34 * 28);
+  s.objects = s.objects.filter((e) => e.x < 30 && e.y < 26);
+  s.enemySites = [];
+  s.camera = { x: 33, y: 27 };
+  s.cells[27 * 34 + 33] = 'ridge';
+  const old = restore(JSON.stringify(s));
+  assert.ok(old);
+  assert.equal(old.width, 34);
+  assert.equal(blocked(old, 33, 27), true);
+  assert.equal(blocked(old, 34, 1), true);
+  assert.deepEqual(old.opponents, ['harkonnen']);
+});
+test('Очередь казарм использует текущий флаг при выпуске и сохраняет его отдельно от заказов', () => {
+  const s = createSkirmish('atreides', 'ordos', 191);
+  const b = s.objects.find((e) => e.kind === 'barracks' && e.house === s.house);
+  const cmd = (point) => ({ type: 'rally', id: b.id, point });
+  assert.ok(produce(s, b.id, 'infantry'));
+  assert.ok(produce(s, b.id, 'infantry'));
+  const goal = { x: s.home.x - 4 + 0.5, y: s.home.y + 0.5 };
+  assert.ok(applyCommand(s, cmd(goal)));
+  assert.deepEqual(restore(JSON.stringify(s)).objects.find((e) => e.id === b.id).rally, goal);
+  assert.equal(applyCommand(s, { ...cmd(goal), id: yard(s).id }), false);
+  assert.equal(applyCommand(s, cmd({ x: -1, y: 0 })), false);
+  const first = s.nextId;
+  advance(s, 35);
+  const troops = s.objects.filter(
+    (e) => e.kind === 'infantry' && e.house === s.house && e.id >= first,
+  );
+  assert.equal(troops.length, 2);
+  assert.ok(troops.some((e) => e.x === goal.x && e.y === goal.y));
+  assert.equal(new Set(troops.map((e) => index(e.x, e.y))).size, 2);
+  assert.ok(applyCommand(s, cmd(null)));
+  assert.equal(b.rally, undefined);
+});
+test('У всех заказов каждого дома есть описание назначения', () => {
+  for (const h of houseOrder)
+    for (const [k, t] of Object.entries(types))
+      if (t.producer) assert.ok(productionHelp(k, h)?.trim(), h + ' ' + k);
+  assert.equal(new Set(houseOrder.map((h) => productionHelp('palace', h))).size, 3);
 });

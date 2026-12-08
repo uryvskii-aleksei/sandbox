@@ -1,5 +1,5 @@
 import { types, flying, foot } from './data.js';
-import { inside, index, blocked, groundRoute } from './map.js';
+import { inBounds, cellIndex, blocked, groundRoute } from './map.js';
 import { order } from './game.js';
 
 export function controllable(s, ids) {
@@ -31,12 +31,12 @@ function destinations(s, units, point) {
     assigned = new Map();
   for (const unit of units) {
     const valid = (x, y) =>
-      inside(x, y) &&
-      !taken.has(index(x, y)) &&
+      inBounds(s, x, y) &&
+      !taken.has(cellIndex(s, x, y)) &&
       (flying(unit.kind) || !blocked(s, Math.floor(x), Math.floor(y), foot(unit.kind)));
     const route = groundRoute(s, { ...unit, x: point.x, y: point.y }, valid);
     if (route) {
-      taken.add(index(route.point.x, route.point.y));
+      taken.add(cellIndex(s, route.point.x, route.point.y));
       assigned.set(unit.id, route.point);
     }
   }
@@ -54,8 +54,8 @@ export function commandUnits(s, units, mode, point = null, target = null) {
       else if (
         unit.kind === 'harvester' &&
         point &&
-        s.seen[index(point.x, point.y)] &&
-        s.spice[index(point.x, point.y)] > 0
+        s.seen[cellIndex(s, point.x, point.y)] &&
+        s.spice[cellIndex(s, point.x, point.y)] > 0
       )
         action = 'harvest';
       else action = 'move';

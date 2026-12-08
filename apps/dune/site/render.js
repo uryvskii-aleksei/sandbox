@@ -1,4 +1,4 @@
-import { W, H, index, inside, center, ring } from './map.js';
+import { cellIndex, inBounds, center, ring } from './map.js';
 import { types, houses, stats } from './data.js';
 import { placement, power } from './game.js';
 
@@ -101,7 +101,7 @@ export class Field {
     this.mini = mini;
     this.art = art;
     this.zoom = 1;
-    this.fog = makeCanvas(W * FOG_SCALE, H * FOG_SCALE);
+    this.fog = makeCanvas(1, 1);
     this.fogBrush = makeFogBrush();
     this.reset();
   }
@@ -121,14 +121,14 @@ export class Field {
       this.el.height = Math.round(h * scale);
     }
     const cell = Math.max(
-      w / W,
-      h / H,
+      w / s.width,
+      h / s.height,
       Math.min(70, Math.max(33, Math.min(w / 15, h / 10.5))) * this.zoom,
     );
     const cw = w / cell,
       ch = h / cell;
-    s.camera.x = Math.max(cw / 2, Math.min(W - cw / 2, s.camera.x));
-    s.camera.y = Math.max(ch / 2, Math.min(H - ch / 2, s.camera.y));
+    s.camera.x = Math.max(cw / 2, Math.min(s.width - cw / 2, s.camera.x));
+    s.camera.y = Math.max(ch / 2, Math.min(s.height - ch / 2, s.camera.y));
     Object.assign(this, { w, h, cell, scale, left: s.camera.x - cw / 2, top: s.camera.y - ch / 2 });
   }
   point(clientX, clientY) {
@@ -145,6 +145,11 @@ export class Field {
       this.terrain = new Terrain(s, this.art.terrain);
     else this.terrain.update(s);
     const key = s.seen.join('');
+    if (this.fog.width !== s.width * FOG_SCALE || this.fog.height !== s.height * FOG_SCALE) {
+      this.fog.width = s.width * FOG_SCALE;
+      this.fog.height = s.height * FOG_SCALE;
+      this.fogKey = '';
+    }
     if (this.fogKey !== key) {
       this.fogKey = key;
       const f = this.fog.getContext('2d');
@@ -153,10 +158,14 @@ export class Field {
       const radius = this.fogBrush.width / 2;
       for (let i = 0; i < s.seen.length; i++) {
         if (s.seen[i]) continue;
-        const x = i % W,
-          y = Math.floor(i / W);
+        const x = i % s.width,
+          y = Math.floor(i / s.width);
         f.fillRect(x * FOG_SCALE, y * FOG_SCALE, FOG_SCALE, FOG_SCALE);
-        if (ring.some(([dx, dy]) => inside(x + dx, y + dy) && s.seen[index(x + dx, y + dy)])) {
+        if (
+          ring.some(
+            ([dx, dy]) => inBounds(s, x + dx, y + dy) && s.seen[cellIndex(s, x + dx, y + dy)],
+          )
+        ) {
           f.drawImage(
             this.fogBrush,
             (x + 0.5) * FOG_SCALE - radius,
@@ -172,11 +181,11 @@ export class Field {
     g.save();
     g.scale(cell, cell);
     g.translate(-this.left, -this.top);
-    g.drawImage(this.terrain.canvas, 0, 0, W, H);
+    g.drawImage(this.terrain.canvas, 0, 0, s.width, s.height);
     for (let k = 0; k < s.slabs.length; k++)
       if (s.slabs[k]) {
-        const x = k % W,
-          y = Math.floor(k / W);
+        const x = k % s.width,
+          y = Math.floor(k / s.width);
         g.fillStyle = '#afa48d';
         g.fillRect(x + 0.015, y + 0.015, 0.97, 0.97);
         g.strokeStyle = '#796f61';
@@ -193,19 +202,20 @@ export class Field {
       g.strokeStyle = '#e4d6ae55';
       for (
         let y = Math.max(0, Math.floor(this.top));
-        y < Math.min(H, this.top + this.h / cell + 1);
+        y < Math.min(s.height, this.top + this.h / cell + 1);
         y++
       )
         for (
           let x = Math.max(0, Math.floor(this.left));
-          x < Math.min(W, this.left + this.w / cell + 1);
+          x < Math.min(s.width, this.left + this.w / cell + 1);
           x++
         )
-          if (s.seen[index(x, y)] && s.cells[index(x, y)] === 'rock') g.strokeRect(x, y, 1, 1);
+          if (s.seen[cellIndex(s, x, y)] && s.cells[cellIndex(s, x, y)] === 'rock')
+            g.strokeRect(x, y, 1, 1);
     }
     for (const e of [...s.objects].sort((a, b) => a.y + a.h - b.y - b.h)) {
       const p = center(e);
-      if (!inside(p.x, p.y) || !s.seen[index(p.x, p.y)]) continue;
+      if (!inBounds(s, p.x, p.y) || !s.seen[cellIndex(s, p.x, p.y)]) continue;
       const selected = selection.includes(e.id);
       const w = e.w || { infantry: 0.66, trike: 0.85, harvester: 1.32 }[e.kind] || 1.06,
         h = e.h || w;
@@ -261,10 +271,10 @@ export class Field {
         p = center(r);
       const x = p.x + 1.8 - (1 - f) * 8,
         y = p.y + 1.5 - (1 - f) * 4;
-      if (inside(x, y) && s.seen[index(x, y)])
+      if (inBounds(s, x, y) && s.seen[cellIndex(s, x, y)])
         sprite(g, this.art, 'carryall', run.house, x, y, 1.8, 1.8, 2);
     }
-    if (s.worm && s.seen[index(s.worm.x, s.worm.y)]) {
+    if (s.worm && s.seen[cellIndex(s, s.worm.x, s.worm.y)]) {
       g.strokeStyle = '#edb460';
       g.lineWidth = 0.08;
       for (let k = 0; k < 3; k++) {
@@ -282,7 +292,7 @@ export class Field {
       }
     }
     for (const f of s.effects) {
-      if (!s.seen[index(f.b.x, f.b.y)]) continue;
+      if (!s.seen[cellIndex(s, f.b.x, f.b.y)]) continue;
       g.beginPath();
       if (f.style === 'blast') {
         g.fillStyle = '#f9b74d99';
@@ -299,7 +309,8 @@ export class Field {
       }
     }
     for (const e of s.objects) {
-      if (!e.w || !e.job || e.hp <= 0 || e.house !== s.house || !s.seen[index(e.x, e.y)]) continue;
+      if (!e.w || !e.job || e.hp <= 0 || e.house !== s.house || !s.seen[cellIndex(s, e.x, e.y)])
+        continue;
       const width = Math.min(82, Math.max(48, e.w * cell * 0.74));
       const progress = e.job.progress;
       g.save();
@@ -315,8 +326,11 @@ export class Field {
       g.fillText(Math.floor(progress * 100) + '%', 0, -10);
       g.restore();
     }
-    g.drawImage(this.fog, 0, 0, W, H);
-    if (hover && inside(hover.x, hover.y)) {
+    g.drawImage(this.fog, 0, 0, s.width, s.height);
+    const producer =
+      selection.length === 1 && s.objects.find((e) => e.id === selection[0] && e.house === s.house);
+    if (producer?.rally) this.drawRally(g, producer);
+    if (hover && inBounds(s, hover.x, hover.y)) {
       const x = Math.floor(hover.x),
         y = Math.floor(hover.y);
       if (placing) {
@@ -344,6 +358,31 @@ export class Field {
     g.restore();
     this.drawMini(s);
   }
+  drawRally(g, building) {
+    const from = center(building),
+      { x, y } = building.rally;
+    g.save();
+    g.strokeStyle = '#ffda86';
+    g.lineWidth = 1.5 / this.cell;
+    g.setLineDash([0.13, 0.11]);
+    g.beginPath();
+    g.moveTo(from.x, from.y);
+    g.lineTo(x, y);
+    g.stroke();
+    g.setLineDash([]);
+    g.lineWidth = 2 / this.cell;
+    g.strokeStyle = '#2b281f';
+    g.fillStyle = '#ffda86';
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x, y - 0.56);
+    g.lineTo(x + 0.38, y - 0.44);
+    g.lineTo(x, y - 0.32);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
   brackets(g, x, y, w, h, col) {
     g.strokeStyle = col;
     g.lineWidth = 0.035;
@@ -366,17 +405,17 @@ export class Field {
     const g = this.mini.getContext('2d'),
       w = this.mini.width,
       h = this.mini.height;
-    g.setTransform(w / W, 0, 0, h / H, 0, 0);
+    g.setTransform(w / s.width, 0, 0, h / s.height, 0, 0);
     for (let k = 0; k < s.cells.length; k++) {
       g.fillStyle = s.seen[k] ? miniColor[biome[s.cells[k]]] : '#222a24';
-      g.fillRect(k % W, Math.floor(k / W), 1.02, 1.02);
+      g.fillRect(k % s.width, Math.floor(k / s.width), 1.02, 1.02);
     }
-    g.drawImage(this.fog, 0, 0, W, H);
+    g.drawImage(this.fog, 0, 0, s.width, s.height);
     const radar =
       s.objects.some((e) => e.house === s.house && e.kind === 'radar') && power(s).online;
     for (const e of s.objects) {
       const p = center(e);
-      if (!s.seen[index(p.x, p.y)] || (e.house !== s.house && !radar)) continue;
+      if (!s.seen[cellIndex(s, p.x, p.y)] || (e.house !== s.house && !radar)) continue;
       g.fillStyle = houses[e.house].color;
       g.fillRect(e.x, e.y, e.w || 0.85, e.h || 0.85);
     }

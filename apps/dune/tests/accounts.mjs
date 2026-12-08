@@ -68,6 +68,15 @@ test('Реальный PHP API: регистрация, две партии, п�
   assert.equal(reg.status, 201);
   const id = reg.data.account.id;
   assert.equal((await api('register', credentials)).status, 409);
+  const email = 'qa+' + randomUUID() + '@example.test';
+  const mail = await api('register', { login: email, password: 'ю' });
+  assert.equal(mail.status, 201);
+  assert.equal(
+    (await api('login', { login: ' ' + email.toUpperCase() + ' ', password: 'ю' })).data.account.id,
+    mail.data.account.id,
+  );
+  assert.equal((await api('register', { login: email, password: '' })).status, 400);
+  assert.equal((await api('register', { login: '  ', password: 'ю' })).status, 400);
   const raw = JSON.stringify(createGame()),
     args = { owner: id, slot: 'campaign', rev: 0, raw };
   assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
@@ -103,7 +112,7 @@ test('Реальный PHP API: регистрация, две партии, п�
       const { invite, writer } = opened.data;
       assert.equal((await api('roomPoll', { invite })).data.raw, raw);
       assert.equal((await api('roomPoll', { invite, rev: 1 })).data.raw, undefined);
-      const command = { type: 'produce', id: 1, kind: 'wind' },
+      const command = { type: 'rally', id: 1, point: { x: 49.5, y: 37.5 } },
         nonce = randomUUID();
       const first = await api('roomOrder', { invite, command, nonce });
       assert.equal(first.status, 200);

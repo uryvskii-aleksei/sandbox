@@ -108,24 +108,16 @@ export function connectAccount(progress, { modal, close, leave, persist, refresh
       form.append(l);
       return input;
     };
-    const login = field('Логин', 'login', 'text', 'username'),
+    const login = field('Почта или логин', 'login', 'text', 'username'),
       password = field(
         'Пароль',
         'password',
         'password',
         register ? 'new-password' : 'current-password',
       );
-    login.minLength = 3;
-    login.maxLength = 32;
-    login.pattern = '[A-Za-z0-9_.\\-]{3,32}';
-    password.minLength = 8;
-    password.maxLength = 128;
-    if (register) {
-      const hint = document.createElement('small');
-      hint.textContent =
-        'Логин — 3–32 латинских символа, цифры, точка, дефис или подчёркивание. Пароль — от 8 символов.';
-      form.append(hint);
-    }
+    login.autocapitalize = 'none';
+    login.spellcheck = false;
+    login.inputMode = 'email';
     const msg = document.createElement('p');
     msg.setAttribute('role', 'status');
     form.append(msg);

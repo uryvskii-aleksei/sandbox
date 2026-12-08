@@ -108,13 +108,13 @@ function authenticate(PDO $db, string $action, bool $local): never {
 function validateWorld(string $raw, string $slot): void {
     $s=json_decode($raw,false,32);
     if (!$s instanceof stdClass || ($s->version ?? null)!==1 || ($s->mode ?? 'campaign')!==$slot ||
-        !in_array($s->house ?? null,['atreides','ordos','harkonnen'],true) ||
+        !in_array($s->house ?? null,$slot==='campaign'?['atreides','ordos','harkonnen']:['atreides','ordos','harkonnen','corrino','ecaz','vernius'],true) ||
         !in_array($s->status ?? null,['playing','won','lost'],true) ||
         !is_int($s->level ?? null) || $s->level<1 || $s->level>9 ||
         !is_array($s->objects ?? null) || !isset($s->clock,$s->camera,$s->credits)) throw new GameError('Несовместимое сохранение.',400);
     $width=$s->width ?? 34;
     $height=$s->height ?? 28;
-    if (!(($width===34 && $height===28) || ($width===52 && $height===40))) throw new GameError('Неверный размер карты.',400);
+    if (!in_array([$width,$height],[[34,28],[52,40],[72,56],[96,72]], true) || ($slot==='campaign' && $width>52)) throw new GameError('Неверный размер карты.',400);
     foreach (['cells','seen','slabs','spice'] as $field) {
         if (!is_array($s->$field ?? null) || count($s->$field)!==$width*$height) throw new GameError('Неверный размер карты.',400);
     }

@@ -1,5 +1,5 @@
 import { cellIndex, inBounds, center, ring } from './map.js';
-import { types, houses, stats } from './data.js';
+import { types, sideColor, stats, flying, foot } from './data.js';
 import { placement, power } from './game.js';
 
 import { Terrain } from './terrain.js';
@@ -35,12 +35,14 @@ function houseArt(source, house) {
   g.drawImage(source, 0, 0);
   const pixels = g.getImageData(0, 0, c.width, c.height),
     p = pixels.data;
+  const hex = sideColor(house).slice(1),
+    tint = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 220);
   for (let i = 0; i < p.length; i += 4) {
     if (p[i + 2] > p[i] * 1.17 && p[i + 2] > p[i + 1] * 1.07 && p[i + 3]) {
       const l = p[i + 2];
-      p[i] = house === 'ordos' ? l * 0.51 : l * 1.4;
-      p[i + 1] = house === 'ordos' ? l * 1.21 : l * 0.44;
-      p[i + 2] = house === 'corrino' ? l * 1.25 : l * 0.43;
+      p[i] = l * tint[0];
+      p[i + 1] = l * tint[1];
+      p[i + 2] = l * tint[2];
     }
   }
   g.putImageData(pixels, 0, 0);
@@ -61,24 +63,11 @@ export async function loadArt() {
     g = combined.getContext('2d');
   g.drawImage(sheet, 0, 0, width, width);
   g.drawImage(extra, 0, width, width, width);
-  const sprites = {},
-    mobile = {};
-  for (const h of Object.keys(houses)) {
-    sprites[h] = houseArt(combined, h);
-    mobile[h] = houseArt(headings, h);
-  }
-  return { sprites, mobile, terrain, frigate };
+  return { sheet: combined, headings, frames: new Map(), terrain, frigate };
 }
 export function sprite(g, art, kind, house, x, y, w, h, angle = Math.PI * 0.75) {
   const n = stats(kind, house).sprite,
     row = mobileRows.get(n);
-  if (row !== undefined) {
-    const frame = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8,
-      img = art.mobile[house],
-      size = img.width / 8;
-    g.drawImage(img, frame * size, row * size, size, size, x - w / 2, y - h / 2, w, h);
-    return;
-  }
   if (n < 0) {
     g.fillStyle = n === -2 ? '#65594a' : '#b4aa94';
     g.fillRect(x - w * 0.46, y - h * 0.43, w * 0.92, h * 0.86);
@@ -86,13 +75,32 @@ export function sprite(g, art, kind, house, x, y, w, h, angle = Math.PI * 0.75) 
     g.strokeRect(x - w * 0.46, y - h * 0.43, w * 0.92, h * 0.86);
     return;
   }
-  const img = art.sprites[house],
-    sw = img.width / 4,
-    sh = img.height / 8;
-  g.save();
-  g.translate(x, y);
-  g.drawImage(img, (n % 4) * sw, Math.floor(n / 4) * sh, sw, sh, -w / 2, -h / 2, w, h);
-  g.restore();
+  const frame = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
+  const key = house + ':' + n + ':' + (row === undefined ? 0 : frame);
+  let image = art.frames.get(key);
+  if (!image) {
+    const mobile = row !== undefined,
+      sheet = mobile ? art.headings : art.sheet;
+    const sw = sheet.width / (mobile ? 8 : 4),
+      sh = mobile ? sw : sheet.height / 8;
+    const cell = makeCanvas(sw, sh);
+    cell
+      .getContext('2d')
+      .drawImage(
+        sheet,
+        (mobile ? frame : n % 4) * sw,
+        (mobile ? row : Math.floor(n / 4)) * sh,
+        sw,
+        sh,
+        0,
+        0,
+        sw,
+        sh,
+      );
+    image = houseArt(cell, house);
+    art.frames.set(key, image);
+  }
+  g.drawImage(image, x - w / 2, y - h / 2, w, h);
 }
 export class Field {
   constructor(canvas, mini, art) {
@@ -103,6 +111,7 @@ export class Field {
     this.zoom = 1;
     this.fog = makeCanvas(1, 1);
     this.fogBrush = makeFogBrush();
+    this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     this.reset();
   }
   reset() {
@@ -130,6 +139,29 @@ export class Field {
     s.camera.x = Math.max(cw / 2, Math.min(s.width - cw / 2, s.camera.x));
     s.camera.y = Math.max(ch / 2, Math.min(s.height - ch / 2, s.camera.y));
     Object.assign(this, { w, h, cell, scale, left: s.camera.x - cw / 2, top: s.camera.y - ch / 2 });
+  }
+  panAtEdge(s, pointer, seconds) {
+    const r = this.el.getBoundingClientRect();
+    if (
+      !this.cell ||
+      pointer.x < r.left ||
+      pointer.x >= r.right ||
+      pointer.y < r.top ||
+      pointer.y >= r.bottom
+    )
+      return null;
+    const band = Math.min(32, r.width / 8, r.height / 8);
+    if (!band) return null;
+    const axis = (offset, extent) =>
+      Math.max(0, 1 - (extent - offset) / band) - Math.max(0, 1 - offset / band);
+    const dx = axis(pointer.x - r.left, r.width),
+      dy = axis(pointer.y - r.top, r.height);
+    if (!dx && !dy) return null;
+    const step = (620 * seconds) / (this.cell * Math.max(1, Math.hypot(dx, dy)));
+    s.camera.x += dx * step;
+    s.camera.y += dy * step;
+    this.layout(s);
+    return this.point(pointer.x, pointer.y);
   }
   point(clientX, clientY) {
     const r = this.el.getBoundingClientRect();
@@ -219,6 +251,27 @@ export class Field {
       const selected = selection.includes(e.id);
       const w = e.w || { infantry: 0.66, trike: 0.85, harvester: 1.32 }[e.kind] || 1.06,
         h = e.h || w;
+      if (!this.reducedMotion.matches && !e.w && !flying(e.kind) && !foot(e.kind)) {
+        const ground = s.cells[cellIndex(s, e.x, e.y)];
+        const gathering =
+          e.kind === 'harvester' && e.order === 'harvest' && !e.path.length && ground === 'spice';
+        if ((ground === 'sand' || ground === 'spice') && (e.path.length || gathering)) {
+          const heading = e.angle + (e.kind === 'harvester' ? Math.PI : 0);
+          for (let i = 0; i < 3; i++) {
+            const phase = (s.clock * 0.95 + e.id * 0.37 + i / 3) % 1;
+            const behind = (gathering ? 0.38 : 0.3) + phase * (gathering ? 0.3 : 0.9);
+            const spread = Math.sin(e.id + i * 2.6 + phase * 2) * (0.1 + 0.14 * phase);
+            const x = e.x - Math.sin(heading) * behind + Math.cos(heading) * spread;
+            const y = e.y + Math.cos(heading) * behind + Math.sin(heading) * spread;
+            g.beginPath();
+            g.fillStyle = gathering
+              ? 'rgba(190,94,40,' + (1 - phase) * 0.43 + ')'
+              : 'rgba(226,187,125,' + (1 - phase) * 0.36 + ')';
+            g.ellipse(x, y, 0.09 + phase * 0.21, 0.06 + phase * 0.12, 0, 0, 2 * Math.PI);
+            g.fill();
+          }
+        }
+      }
       // Мягкая полутень и плотная контактная тень лежат на поверхности при любом курсе.
       g.fillStyle = 'rgba(41,27,17,.14)';
       g.beginPath();
@@ -240,14 +293,14 @@ export class Field {
         (e.angle || 0) - (e.kind === 'harvester' ? Math.PI : 0),
       );
       if (e.w && e.kind !== 'wall') {
-        g.fillStyle = houses[e.house].color;
+        g.fillStyle = sideColor(e.house);
         g.fillRect(p.x - 0.23, p.y + h * 0.33, 0.46, 0.046);
       }
       if (selected || e.hp / e.max < 0.99) {
         const bw = Math.min(w, 1.55);
         g.fillStyle = '#191c19';
         g.fillRect(p.x - bw / 2, p.y - h * 0.59, bw, 0.065);
-        g.fillStyle = e.hp / e.max < 0.4 ? '#ef8b58' : houses[e.house].color;
+        g.fillStyle = e.hp / e.max < 0.4 ? '#ef8b58' : sideColor(e.house);
         g.fillRect(p.x - bw / 2, p.y - h * 0.59, (bw * e.hp) / e.max, 0.065);
       }
       if (selected) {
@@ -452,7 +505,7 @@ export class Field {
     for (const e of s.objects) {
       const p = center(e);
       if (!s.seen[cellIndex(s, p.x, p.y)] || (e.house !== s.house && !radar)) continue;
-      g.fillStyle = houses[e.house].color;
+      g.fillStyle = sideColor(e.house);
       g.fillRect(e.x, e.y, e.w || 0.85, e.h || 0.85);
     }
     g.strokeStyle = '#f8dc9e';

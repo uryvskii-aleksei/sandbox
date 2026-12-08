@@ -22,36 +22,93 @@ export function random(seed) {
     return seed / 4294967296;
   };
 }
-export function makeMap(seed, level, route) {
+export const mapSizes = [
+  { width: 52, height: 40, label: 'Маленькая' },
+  { width: 72, height: 56, label: 'Средняя' },
+  { width: 96, height: 72, label: 'Большая' },
+];
+export const landscapes = {
+  classic: { name: 'Дюны', desc: 'Открытые пески и отдельные скальные острова.' },
+  ridges: { name: 'Каменные гряды', desc: 'Вытянутые гряды образуют проходы для бронетехники.' },
+  basin: {
+    name: 'Пряный бассейн',
+    desc: 'Богатые залежи в центре притягивают харвестеры соперников.',
+  },
+};
+function startGrid(width, height, count, rand) {
+  const cols = Math.min(count, Math.ceil(Math.sqrt((count * width) / height))),
+    rows = Math.ceil(count / cols);
+  const pool = [];
+  for (let row = 0; row < rows; row++)
+    for (let col = 0; col < cols; col++)
+      pool.push({
+        x: Math.floor(((col + 0.5) * width) / cols),
+        y: Math.floor(((row + 0.5) * height) / rows),
+      });
+  const starts = pool.splice(Math.floor(rand() * pool.length), 1);
+  while (starts.length < count) {
+    const distance = (p) => Math.min(...starts.map((q) => near(p, q)));
+    pool.sort((a, b) => distance(b) - distance(a));
+    starts.push(pool.shift());
+  }
+  return starts;
+}
+export function makeMap(seed, level, route, size = mapSizes[0], bases = 0, landscape = 'classic') {
+  const { width, height } = size;
   const rand = random(seed),
     cells = [],
     spice = [];
   const variation = level === 1 ? 0 : Math.floor(rand() * 4) - 2;
-  const home = { x: (route ? 8 : 9) + variation, y: (route ? 10 : H - 10) - variation },
+  let home = { x: (route ? 8 : 9) + variation, y: (route ? 10 : H - 10) - variation },
     enemy = { x: W - 10 + variation, y: route ? H - 9 : 8 },
     ally = { x: W - 12, y: route ? 8 : H - 8 },
     throne = { x: 8, y: route ? H - 7 : 7 };
-  const shapes = [
-    [home.x, home.y, 6.8, 5.6, 'rock'],
-    [enemy.x, enemy.y, 5.6, 4.8, 'rock'],
-    [ally.x, ally.y, 5.8, 4.9, 'rock'],
-    [ally.x - 5, ally.y + (route ? 5 : -5), 3.3, 2.8, 'spice'],
-    [W / 2, H / 2, 4.4, 3.3, 'rock'],
-    [home.x + 7, home.y + (route ? 4 : -3), 3.5, 3.0, 'spice'],
-    [home.x - 5, home.y + (route ? 8 : -8), 3.4, 2.9, 'spice'],
-    [enemy.x - 4, enemy.y + (route ? -5 : 5), 3.2, 3.2, 'spice'],
-  ];
+  const starts = bases ? startGrid(width, height, bases, rand) : null;
+  if (starts) [home, enemy, ally = starts[0]] = starts;
+  const shapes = starts
+    ? [
+        ...starts.map((p) => [p.x, p.y, 4.7, 4.1, 'rock']),
+        ...starts.map((p) => [
+          p.x + (p.x < width / 2 ? 5 : -5),
+          p.y + (p.y < height / 2 ? 3 : -3),
+          2.8,
+          2.6,
+          'spice',
+        ]),
+      ]
+    : [
+        [home.x, home.y, 6.8, 5.6, 'rock'],
+        [enemy.x, enemy.y, 5.6, 4.8, 'rock'],
+        [ally.x, ally.y, 5.8, 4.9, 'rock'],
+        [ally.x - 5, ally.y + (route ? 5 : -5), 3.3, 2.8, 'spice'],
+        [W / 2, H / 2, 4.4, 3.3, 'rock'],
+        [home.x + 7, home.y + (route ? 4 : -3), 3.5, 3.0, 'spice'],
+        [home.x - 5, home.y + (route ? 8 : -8), 3.4, 2.9, 'spice'],
+        [enemy.x - 4, enemy.y + (route ? -5 : 5), 3.2, 3.2, 'spice'],
+      ];
+  if (landscape === 'basin')
+    shapes.push([width / 2, height / 2, width * 0.19, height * 0.16, 'spice']);
   if (level === 9) shapes.unshift([throne.x, throne.y, 5, 4.8, 'rock']);
-  for (let j = 0; j < 20 + 2 * level; j++)
+  for (let j = 0; j < ((20 + 2 * level) * width * height) / (W * H); j++)
     shapes.push([
-      rand() * W,
-      rand() * H,
+      rand() * width,
+      rand() * height,
       1 + rand() * 2,
       1 + rand() * 1.6,
       j % 3 ? 'ridge' : 'spice',
     ]);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
+  if (landscape === 'ridges') {
+    for (let n = 0; n < Math.ceil((width * height) / 170); n++)
+      shapes.splice(starts.length * 2, 0, [
+        rand() * width,
+        rand() * height,
+        4 + rand() * 4,
+        1 + rand(),
+        'ridge',
+      ]);
+  }
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
       let t = 'sand';
       for (const [cx, cy, rx, ry, kind] of shapes) {
         const dx = (x - cx) / rx,
@@ -62,9 +119,16 @@ export function makeMap(seed, level, route) {
         }
       }
       cells.push(t);
-      spice.push(t === 'spice' ? 140 + Math.floor(rand() * 160) : 0);
+      spice.push(
+        t === 'spice'
+          ? (landscape === 'basin' &&
+            Math.hypot((x - width / 2) / width, (y - height / 2) / height) < 0.2
+              ? 360
+              : 140) + Math.floor(rand() * 160)
+          : 0,
+      );
     }
-  return { width: W, height: H, cells, spice, home, enemy, ally, throne };
+  return { width, height, cells, spice, home, enemy, ally, throne, ...(starts ? { starts } : {}) };
 }
 export function occupies(e, x, y) {
   return e.w && x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h;
@@ -110,7 +174,15 @@ export function groundRoute(s, unit, accepts, fallbackDistance) {
     reached = false;
   const flies = flying(unit.kind),
     onFoot = foot(unit.kind);
-  const impassable = (x, y) => !flies && blocked(s, x, y, onFoot);
+  const occupied = new Uint8Array(s.width * s.height);
+  if (!flies)
+    for (const e of s.objects) {
+      if (!e.w || e.hp <= 0) continue;
+      for (let j = e.y; j < e.y + e.h; j++)
+        occupied.fill(1, j * s.width + e.x, j * s.width + e.x + e.w);
+    }
+  const impassable = (x, y) =>
+    !flies && (occupied[y * s.width + x] || (!onFoot && s.cells[y * s.width + x] === 'ridge'));
   const dirs = ring;
   for (let i = 0; i < q.length; i++) {
     const id = q[i],

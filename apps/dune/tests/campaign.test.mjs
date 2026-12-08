@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { houseOrder, stats, types } from '../site/data.js';
+import { campaignHouses, houseOrder, assignSides, stats, types } from '../site/data.js';
 import {
   createGame,
   createSkirmish,
@@ -20,7 +20,7 @@ import {
 } from '../site/game.js';
 import { productionHelp } from '../site/production-help.js';
 import { applyCommand } from '../site/commands.js';
-import { W, H, index, blocked, pathTo } from '../site/map.js';
+import { W, H, index, blocked, pathTo, mapSizes, landscapes, groundRoute } from '../site/map.js';
 const advance = (s, seconds) => {
   for (let i = 0; i < Math.ceil(seconds * 10) && s.status === 'playing'; i++) tick(s, 0.1);
 };
@@ -41,7 +41,7 @@ function build(s, kind, point = location(s, kind)) {
   advance(s, types[kind].time * 2 + 0.2);
   assert.ok(place(s, b.id, point.x, point.y), kind);
 }
-for (const h of houseOrder)
+for (const h of campaignHouses)
   test('Первый урожай, полный рейс и победа — ' + h, () => {
     const s = createGame(h),
       b = yard(s);
@@ -156,7 +156,7 @@ test('Маршрут бронетехники огибает скалы и зд�
   for (const p of path) assert.equal(blocked(s, Math.floor(p.x), Math.floor(p.y)), false);
 });
 test('Технологии и стартовые состояния всех домов, секторов и развилок', () => {
-  for (const h of houseOrder)
+  for (const h of campaignHouses)
     for (let level = 1; level <= 9; level++)
       for (let route = 0; route <= 1; route++) {
         const s = createGame(h, level, route);
@@ -173,7 +173,7 @@ test('Технологии и стартовые состояния всех д�
   assert.ok(stats('special', 'harkonnen').hp > stats('special', 'atreides').hp);
   assert.ok(stats('trike', 'ordos').speed > stats('trike', 'atreides').speed);
 });
-for (const h of houseOrder)
+for (const h of campaignHouses)
   test('Вторая квота и расширение хранилища — ' + h, () => {
     const s = createGame(h, 2);
     build(s, 'wind');
@@ -374,7 +374,7 @@ test('У всех заказов каждого дома есть описани
   for (const h of houseOrder)
     for (const [k, t] of Object.entries(types))
       if (t.producer) assert.ok(productionHelp(k, h)?.trim(), h + ' ' + k);
-  assert.equal(new Set(houseOrder.map((h) => productionHelp('palace', h))).size, 3);
+  assert.equal(new Set(houseOrder.map((h) => productionHelp('palace', h))).size, 6);
 });
 test('Космопорт доставляет весь оплаченный груз одним рейсом и разводит технику к флагу', () => {
   let s = createSkirmish('atreides', 'ordos', 240);
@@ -494,4 +494,87 @@ test('Сохранение со старым готовым заказом пр�
   assert.equal(yard(s).job, null);
   assert.equal(applyCommand(s, cancel), false);
   assert.equal(s.credits, initialCredits);
+});
+
+test('Размер, ландшафт и 2–12 независимых баз сохраняются вместе с составом схватки', () => {
+  for (const size of mapSizes)
+    for (const land of Object.keys(landscapes))
+      for (const n of [2, 6, 8, 12]) {
+        const player = 'vernius',
+          sides = assignSides(
+            player,
+            Array.from({ length: n - 1 }, (_, i) => houseOrder[(i + 3) % 6]),
+          );
+        const s = createSkirmish(player, sides, 81, size, land);
+        assert.equal(s.width, size.width);
+        assert.equal(s.height, size.height);
+        assert.equal(s.cells.length, size.width * size.height);
+        const yards = s.objects.filter((e) => e.kind === 'yard');
+        assert.equal(yards.length, n);
+        assert.equal(new Set(yards.map((e) => e.house)).size, n);
+        const covered = new Set();
+        for (const b of s.objects.filter((e) => e.w))
+          for (let j = b.y; j < b.y + b.h; j++)
+            for (let i = b.x; i < b.x + b.w; i++) {
+              const k = j * s.width + i;
+              assert.ok(s.slabs[k] && !covered.has(k));
+              covered.add(k);
+            }
+        const copy = restore(JSON.stringify(s));
+        assert.deepEqual(copy.opponents, sides);
+        assert.equal(copy.landscape, land);
+        const crew = s.objects.find((e) => e.kind === 'harvester' && e.house === player);
+        for (const b of yards)
+          assert.ok(
+            groundRoute(s, crew, (x, y) => Math.hypot(x - b.x, y - b.y) < 3.5),
+            'путь к ' + b.house,
+          );
+      }
+});
+test('Несколько экспедиций одного дома противостоят друг другу до падения последней базы', () => {
+  const sides = assignSides('corrino', Array(11).fill('corrino'));
+  const s = createSkirmish('corrino', sides, 10, mapSizes[2], 'basin');
+  assert.equal(sides.at(-1), 'corrino-12');
+  assert.ok(restore(JSON.stringify(s)));
+  s.rivalCredits[sides[0]] = 0;
+  s.enemyBuild = s.raid = s.think = 0;
+  tick(s, 0.1);
+  assert.equal(s.rivalCredits[sides[0]], 0);
+  assert.ok(s.rivalCredits[sides[1]] > 0);
+  for (const h of sides) {
+    for (const b of s.objects.filter((e) => e.house === h && e.w)) b.hp = 0;
+    tick(s, 0.1);
+    assert.equal(s.status, h === sides.at(-1) ? 'won' : 'playing');
+  }
+});
+test('Тип карты изменяет рельеф и запас пряности при одинаковых стартах', () => {
+  const sides = assignSides('ecaz', ['corrino', 'vernius', 'ordos', 'atreides', 'harkonnen']);
+  const make = (land) => createSkirmish('ecaz', sides, 21, mapSizes[1], land);
+  const plain = make('classic'),
+    ridge = make('ridges'),
+    basin = make('basin');
+  assert.deepEqual(plain.starts, ridge.starts);
+  assert.deepEqual(ridge.starts, basin.starts);
+  assert.ok(
+    ridge.cells.filter((t) => t === 'ridge').length >
+      plain.cells.filter((t) => t === 'ridge').length,
+  );
+  assert.ok(basin.spice.reduce((a, b) => a + b) > plain.spice.reduce((a, b) => a + b));
+});
+test('Способности новых домов действуют на карте и указываются в справке', () => {
+  for (const h of ['corrino', 'ecaz', 'vernius']) {
+    const s = createSkirmish(h, 'ordos', 81),
+      b = yard(s);
+    b.kind = 'palace';
+    b.ready = 0;
+    const u = s.objects.find((e) => e.house === h && e.kind === 'tank');
+    u.hp = 1;
+    const before = s.objects.length;
+    const p = h === 'vernius' ? { x: 30, y: 20 } : u;
+    assert.ok(palacePower(s, b.id, p));
+    if (h === 'corrino') assert.equal(s.objects.length, before + 4);
+    if (h === 'ecaz') assert.ok(u.hp > 1);
+    if (h === 'vernius') assert.ok(s.seen[20 * s.width + 30]);
+    assert.ok(productionHelp('special', h));
+  }
 });

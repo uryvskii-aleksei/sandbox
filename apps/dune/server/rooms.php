@@ -14,7 +14,7 @@ function roomWorld(stdClass $body): string {
 
 function roomPoint(mixed $p): bool {
     return $p instanceof stdClass && (is_int($p->x ?? null) || is_float($p->x ?? null)) &&
-        (is_int($p->y ?? null) || is_float($p->y ?? null)) && $p->x>=0 && $p->x<34 && $p->y>=0 && $p->y<28;
+        (is_int($p->y ?? null) || is_float($p->y ?? null)) && $p->x>=0 && $p->x<52 && $p->y>=0 && $p->y<40;
 }
 
 function roomOrderValid(mixed $c): bool {
@@ -32,6 +32,7 @@ function roomOrderValid(mixed $c): bool {
     return match ($type) {
         'produce' => is_string($c->kind ?? null) && (bool)preg_match('/^[a-z][a-zA-Z]{1,24}$/D',$c->kind),
         'place' => roomPoint($c->point ?? null) && is_int($c->point->x) && is_int($c->point->y) && is_int($c->serial ?? null),
+        'rally' => property_exists($c,'point') && ($c->point===null || roomPoint($c->point)),
         'palace' => roomPoint($c->point ?? null),
         'cancel' => is_int($c->serial ?? null) && $c->serial>=0,
         'repair','deploy','destruct' => true,

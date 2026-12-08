@@ -15,6 +15,20 @@
     <header class="mast">
       <div class="brand"><span class="brandmark" aria-hidden="true">◈</span> Dune</div>
 
+      <div class="warhead" id="battleHead" hidden>
+        <div class="househead">
+          <div id="crest" class="emblem"></div>
+          <div>
+            <div id="houseName" class="kicker"></div>
+            <h1 id="missionName"></h1>
+          </div>
+        </div>
+        <div class="warstats">
+          <div><small>КРЕДИТЫ</small><strong id="credits"></strong></div>
+          <div><small>ЭНЕРГИЯ</small><strong id="energy"></strong></div>
+          <button class="tool" id="pause" aria-label="Меню паузы">Ⅱ</button>
+        </div>
+      </div>
       <nav aria-label="Настройки">
         <button id="coop" class="utility" aria-haspopup="dialog" hidden disabled>Пригласить</button>
         <button id="account" class="utility" disabled>Войти</button>
@@ -50,10 +64,12 @@
           <button id="resume" class="outline" hidden>Продолжить сохранение ↗</button>
         </div>
         <div id="houses" role="group" aria-label="Великие дома"></div>
-        <label class="opponent" id="opponentField" hidden
-          >Дом противника
-          <select id="opponent"></select
-        ></label>
+        <div class="opponent" id="opponentField" hidden>
+          <label><input type="checkbox" id="twoRivals" /> Два соперника</label>
+          <label id="opponentLabel" for="opponent">Дом противника</label>
+          <select id="opponent"></select>
+          <span id="bothNames" hidden></span>
+        </div>
         <div class="launch">
           <span id="campaignInfo"></span
           ><button class="gold" id="start">Начать кампанию <span>→</span></button>
@@ -61,20 +77,6 @@
       </section>
     </main>
     <main id="battle" hidden>
-      <header class="warhead">
-        <div class="househead">
-          <div id="crest" class="emblem"></div>
-          <div>
-            <div id="houseName" class="kicker"></div>
-            <h1 id="missionName"></h1>
-          </div>
-        </div>
-        <div class="warstats">
-          <div><small>КРЕДИТЫ</small><strong id="credits"></strong></div>
-          <div><small>ЭНЕРГИЯ</small><strong id="energy"></strong></div>
-          <button class="tool" id="pause" aria-label="Меню паузы">Ⅱ</button>
-        </div>
-      </header>
       <div class="console">
         <section class="fieldpanel">
           <div class="panelbar">
@@ -98,6 +100,7 @@
         </section>
         <aside aria-label="Командная панель">
           <div class="intel">
+            <span id="roomStatus" role="status" hidden></span>
             <div class="kicker">ПРИКАЗ МЕНТАТА</div>
             <p id="objective"></p>
           </div>
@@ -123,11 +126,6 @@
           </div>
         </aside>
       </div>
-      <footer class="gamefoot">
-        <span id="roomStatus" role="status" hidden></span>
-        <button id="mentat">◇ &nbsp; Ментат</button><span id="time"></span
-        ><button id="speed">Скорость ×1</button><button id="save">Сохранить</button>
-      </footer>
     </main>
     <button class="sync-notice" id="syncNotice" hidden></button>
     <dialog id="dialog"><div id="dialogBody"></div></dialog>

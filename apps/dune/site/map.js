@@ -1,8 +1,9 @@
 import { flying, foot } from './data.js';
-export const W = 34,
-  H = 28;
+export const W = 52,
+  H = 40;
 export const index = (x, y) => Math.floor(y) * W + Math.floor(x);
-export const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+export const cellIndex = (s, x, y) => Math.floor(y) * s.width + Math.floor(x);
+export const inBounds = (s, x, y) => x >= 0 && y >= 0 && x < s.width && y < s.height;
 export const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 export const center = (e) => ({ x: e.x + (e.w || 0) / 2, y: e.y + (e.h || 0) / 2 });
 export const ring = [
@@ -26,20 +27,22 @@ export function makeMap(seed, level, route) {
     cells = [],
     spice = [];
   const variation = level === 1 ? 0 : Math.floor(rand() * 4) - 2;
-  const home = { x: (route ? 8 : 9) + variation, y: (route ? 9 : 18) - variation },
-    enemy = { x: 26 + variation, y: route ? 19 : 7 },
-    ally = { x: 25, y: route ? 5 : 21 },
-    throne = { x: 6, y: route ? 22 : 5 };
+  const home = { x: (route ? 8 : 9) + variation, y: (route ? 10 : H - 10) - variation },
+    enemy = { x: W - 10 + variation, y: route ? H - 9 : 8 },
+    ally = { x: W - 12, y: route ? 8 : H - 8 },
+    throne = { x: 8, y: route ? H - 7 : 7 };
   const shapes = [
     [home.x, home.y, 6.8, 5.6, 'rock'],
     [enemy.x, enemy.y, 5.6, 4.8, 'rock'],
-    [ally.x, ally.y, 4.0, 3.5, 'rock'],
+    [ally.x, ally.y, 5.8, 4.9, 'rock'],
+    [ally.x - 5, ally.y + (route ? 5 : -5), 3.3, 2.8, 'spice'],
+    [W / 2, H / 2, 4.4, 3.3, 'rock'],
     [home.x + 7, home.y + (route ? 4 : -3), 3.5, 3.0, 'spice'],
     [home.x - 5, home.y + (route ? 8 : -8), 3.4, 2.9, 'spice'],
     [enemy.x - 4, enemy.y + (route ? -5 : 5), 3.2, 3.2, 'spice'],
   ];
   if (level === 9) shapes.unshift([throne.x, throne.y, 5, 4.8, 'rock']);
-  for (let j = 0; j < 8 + level; j++)
+  for (let j = 0; j < 20 + 2 * level; j++)
     shapes.push([
       rand() * W,
       rand() * H,
@@ -61,15 +64,15 @@ export function makeMap(seed, level, route) {
       cells.push(t);
       spice.push(t === 'spice' ? 140 + Math.floor(rand() * 160) : 0);
     }
-  return { cells, spice, home, enemy, ally, throne };
+  return { width: W, height: H, cells, spice, home, enemy, ally, throne };
 }
 export function occupies(e, x, y) {
   return e.w && x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h;
 }
 export function blocked(s, x, y, foot = false) {
   return (
-    !inside(x, y) ||
-    (!foot && s.cells[index(x, y)] === 'ridge') ||
+    !inBounds(s, x, y) ||
+    (!foot && s.cells[cellIndex(s, x, y)] === 'ridge') ||
     s.objects.some((e) => e.hp > 0 && occupies(e, x, y))
   );
 }
@@ -98,18 +101,21 @@ export function pathTo(s, unit, goal, reach = 0.15) {
 export function groundRoute(s, unit, accepts, fallbackDistance) {
   const sx = Math.floor(unit.x),
     sy = Math.floor(unit.y),
-    start = index(sx, sy);
-  const prev = new Int16Array(W * H).fill(-2),
+    start = cellIndex(s, sx, sy);
+  const prev = new Int16Array(s.width * s.height).fill(-2),
     q = [start];
   prev[start] = -1;
   let best = start,
     min = Infinity,
     reached = false;
+  const flies = flying(unit.kind),
+    onFoot = foot(unit.kind);
+  const impassable = (x, y) => !flies && blocked(s, x, y, onFoot);
   const dirs = ring;
   for (let i = 0; i < q.length; i++) {
     const id = q[i],
-      x = id % W,
-      y = Math.floor(id / W),
+      x = id % s.width,
+      y = Math.floor(id / s.width),
       d = fallbackDistance?.(x + 0.5, y + 0.5) ?? Infinity;
     if (d < min) {
       min = d;
@@ -123,10 +129,9 @@ export function groundRoute(s, unit, accepts, fallbackDistance) {
     for (const [dx, dy] of dirs) {
       const nx = x + dx,
         ny = y + dy,
-        k = index(nx, ny);
-      if (!inside(nx, ny) || prev[k] !== -2 || blocked(s, nx, ny, foot(unit.kind))) continue;
-      if (dx && dy && (blocked(s, nx, y, foot(unit.kind)) || blocked(s, x, ny, foot(unit.kind))))
-        continue;
+        k = cellIndex(s, nx, ny);
+      if (!inBounds(s, nx, ny) || prev[k] !== -2 || impassable(nx, ny)) continue;
+      if (dx && dy && (impassable(nx, y) || impassable(x, ny))) continue;
       prev[k] = id;
       q.push(k);
     }
@@ -134,18 +139,21 @@ export function groundRoute(s, unit, accepts, fallbackDistance) {
   if (!reached && !fallbackDistance) return null;
   const result = [];
   for (let id = best; id !== start && id >= 0; id = prev[id])
-    result.push({ x: (id % W) + 0.5, y: Math.floor(id / W) + 0.5 });
-  return { path: result.reverse(), point: { x: (best % W) + 0.5, y: Math.floor(best / W) + 0.5 } };
+    result.push({ x: (id % s.width) + 0.5, y: Math.floor(id / s.width) + 0.5 });
+  return {
+    path: result.reverse(),
+    point: { x: (best % s.width) + 0.5, y: Math.floor(best / s.width) + 0.5 },
+  };
 }
 export function reveal(s, x, y, r) {
-  for (let j = Math.max(0, Math.floor(y - r)); j < Math.min(H, y + r + 1); j++)
-    for (let i = Math.max(0, Math.floor(x - r)); i < Math.min(W, x + r + 1); i++)
-      if (Math.hypot(i + 0.5 - x, j + 0.5 - y) <= r) s.seen[index(i, j)] = 1;
+  for (let j = Math.max(0, Math.floor(y - r)); j < Math.min(s.height, y + r + 1); j++)
+    for (let i = Math.max(0, Math.floor(x - r)); i < Math.min(s.width, x + r + 1); i++)
+      if (Math.hypot(i + 0.5 - x, j + 0.5 - y) <= r) s.seen[cellIndex(s, i, j)] = 1;
 }
 export function freeNear(s, p) {
   const px = Math.floor(p.x),
     py = Math.floor(p.y);
-  for (let r = 0; r < W; r++)
+  for (let r = 0; r < s.width; r++)
     for (let y = py - r; y <= py + r; y++)
       for (let x = px - r; x <= px + r; x++) {
         if (Math.max(Math.abs(x - px), Math.abs(y - py)) !== r || blocked(s, x, y)) continue;

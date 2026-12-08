@@ -1,11 +1,12 @@
 import { houses, houseOrder, missions, types, nameOf, objective, foot } from './data.js';
-import { W, H, inside, index, occupies, center, near } from './map.js';
+import { inBounds, cellIndex, occupies, center, near } from './map.js';
 import {
   createGame,
   createSkirmish,
   tick,
   byId,
   available,
+  canRally,
   placement,
   power,
   storage,
@@ -16,10 +17,12 @@ import {
 import { loadArt, Field, sprite } from './render.js';
 
 import { controllable, unitsInBox, saveGroup } from './groups.js';
+import { initProductionHelp, closeProductionHelp, productionChoice } from './production-help.js';
 import { CoOp } from './coop.js';
 import { accountRequest, Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
+initProductionHelp();
 const progress = new Progress({
   getItem: (k) => localStorage.getItem(k),
   setItem: (k, v) => localStorage.setItem(k, v),
@@ -34,7 +37,7 @@ const battleName = () => (isSkirmish() ? 'Одиночная игра' : mission
 const restart = () =>
   enter(
     isSkirmish()
-      ? createSkirmish(s.house, s.opponent, s.seed)
+      ? createSkirmish(s.house, s.opponents, s.seed)
       : createGame(s.house, s.level, s.route),
   );
 let s = null,
@@ -145,9 +148,8 @@ function roomStatus() {
   if ($('roomStatus').textContent !== status) $('roomStatus').textContent = status;
   $('coop').hidden = !s;
   $('coop').textContent = guest() ? 'Общая карта' : 'Пригласить';
-  $('speed').disabled = guest();
+
   $('account').hidden = Boolean(r);
-  $('save').hidden = Boolean(r);
 }
 function readSave() {
   try {
@@ -206,6 +208,22 @@ function button(text, cls, action) {
   b.onclick = action;
   return b;
 }
+function chosenRivals() {
+  return $('twoRivals').checked ? houseOrder.filter((h) => h !== chosen) : [$('opponent').value];
+}
+function rivalNames() {
+  return s.opponents.map((h) => houses[h].name).join(' и ');
+}
+function showRivals() {
+  $('opponent').hidden = $('twoRivals').checked;
+  $('opponentLabel').hidden = $('twoRivals').checked;
+  $('bothNames').hidden = !$('twoRivals').checked;
+  $('bothNames').textContent = houseOrder
+    .filter((h) => h !== chosen)
+    .map((h) => houses[h].name)
+    .join(' и ');
+}
+$('twoRivals').onchange = showRivals;
 function setHouse(h) {
   chosen = h;
   for (const el of $('houses').children)
@@ -216,6 +234,7 @@ function setHouse(h) {
   for (const rival of houseOrder.filter((v) => v !== h))
     pick.add(new Option(houses[rival].name, rival));
   if (prior !== h && houseOrder.includes(prior)) pick.value = prior;
+  showRivals();
   $('campaignInfo').textContent =
     'Дом ' +
     houses[h].gen +
@@ -262,10 +281,13 @@ for (const b of document.querySelectorAll('[data-mode]'))
   b.onclick = () => chooseMode(b.dataset.mode);
 chooseMode(lobbyMode);
 function lobby() {
+  closeProductionHelp();
   document.title = 'Dune';
   s = null;
   roomStatus();
   paused = false;
+  document.body.classList.remove('in-battle');
+  $('battleHead').hidden = true;
   $('lobby').hidden = false;
   $('battle').hidden = true;
   $('resume').hidden = !readSave();
@@ -315,6 +337,7 @@ function showHelp() {
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
       'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Перетаскивайте карту правой или средней кнопкой, пальцем или нажмите на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
       'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
     ],
     [['Понятно', closeModal]],
@@ -343,6 +366,8 @@ function enter(game) {
   previous = 0;
   acc = 0;
   lastFx = null;
+  document.body.classList.add('in-battle');
+  $('battleHead').hidden = false;
   $('lobby').hidden = true;
   $('battle').hidden = false;
   roomStatus();
@@ -355,7 +380,7 @@ function enter(game) {
   $('missionName').textContent = battleName();
   $('objective').textContent = objective(s.level);
   $('sector').textContent = isSkirmish()
-    ? 'Противник · ' + houses[s.opponent].name
+    ? (s.opponents.length > 1 ? 'Противники · ' : 'Противник · ') + rivalNames()
     : missions[s.level - 1][1];
   document.title = battleName() + ' · Dune';
   window.scrollTo(0, 0);
@@ -525,7 +550,7 @@ async function openNetworkGame() {
               const game =
                 s ??
                 (lobbyMode === 'skirmish'
-                  ? createSkirmish(chosen, $('opponent').value)
+                  ? createSkirmish(chosen, chosenRivals())
                   : createGame(chosen));
               await coop.host(owner, game);
               invitePanel();
@@ -548,9 +573,7 @@ async function openNetworkGame() {
 $('networkGame').onclick = openNetworkGame;
 $('coop').onclick = openNetworkGame;
 function start() {
-  enter(
-    lobbyMode === 'skirmish' ? createSkirmish(chosen, $('opponent').value) : createGame(chosen),
-  );
+  enter(lobbyMode === 'skirmish' ? createSkirmish(chosen, chosenRivals()) : createGame(chosen));
   tone(460, 0.15);
 }
 $('start').onclick = () => {
@@ -586,6 +609,15 @@ async function toLobby() {
 }
 function menu() {
   if (!s || s.status !== 'playing') return;
+  const gameActions = [['Ментат', mentat]];
+  if (!guest())
+    gameActions.push([
+      'Скорость ×' + s.speed,
+      (event) => {
+        s.speed = s.speed === 1 ? 2 : s.speed === 2 ? 4 : 1;
+        event.currentTarget.textContent = 'Скорость ×' + s.speed;
+      },
+    ]);
   if (coop.room) {
     modal(
       'pause',
@@ -596,10 +628,7 @@ function menu() {
           ? 'Карта продолжает жить у владельца.'
           : 'Союзники смогут продолжить, когда вы вернётесь к карте.',
       ],
-      [
-        ['Продолжить', closeModal],
-        ['Выйти к выбору игры', toLobby],
-      ],
+      [['Продолжить', closeModal], ...gameActions, ['Выйти к выбору игры', toLobby]],
     );
     return;
   }
@@ -610,6 +639,14 @@ function menu() {
     [houses[s.house].name + ' · ' + battleName()],
     [
       ['Продолжить', closeModal],
+      ...gameActions,
+      [
+        'Сохранить',
+        () => {
+          closeModal();
+          persist(true);
+        },
+      ],
       ['Сохранить и выйти', toLobby],
       [
         'Начать миссию заново',
@@ -647,7 +684,7 @@ function result() {
       'result',
       'ОДИНОЧНАЯ ИГРА',
       win ? 'Победа в схватке' : 'Поражение в схватке',
-      ['Дом противника — ' + houses[s.opponent].name + '.'],
+      ['Противники в схватке — ' + rivalNames() + '.'],
       [
         ['К выбору игры', toLobby],
         ['Сыграть ещё раз', restart],
@@ -688,14 +725,14 @@ function result() {
     row.classList.add('sector-choices');
     sectors.forEach((sector, i) => {
       const map = document.createElement('canvas');
-      map.width = W * 4;
-      map.height = H * 4;
+      map.width = sector.width * 4;
+      map.height = sector.height * 4;
       map.setAttribute('aria-hidden', 'true');
       const g = map.getContext('2d'),
         colors = { sand: '#ae946b', rock: '#726a57', spice: '#c47d41', ridge: '#473f35' };
       sector.cells.forEach((v, k) => {
         g.fillStyle = colors[v];
-        g.fillRect((k % W) * 4, Math.floor(k / W) * 4, 4, 4);
+        g.fillRect((k % sector.width) * 4, Math.floor(k / sector.width) * 4, 4, 4);
       });
       g.translate(sector.home.x * 4, sector.home.y * 4);
       g.rotate(Math.PI / 4);
@@ -721,12 +758,6 @@ function mentat() {
   if (s.log.length) tips.push('Последняя передача. ' + s.log[0].msg);
   modal('mentat', 'ДОМ ' + houses[s.house].gen, 'Ментат', tips, [['К операции', closeModal]]);
 }
-$('mentat').onclick = mentat;
-$('save').onclick = () => persist(true);
-$('speed').onclick = () => {
-  s.speed = s.speed === 1 ? 2 : s.speed === 2 ? 4 : 1;
-  $('speed').textContent = 'Скорость ×' + s.speed;
-};
 function home() {
   const e =
     s.objects.find((o) => o.kind === 'yard' && o.house === s.house) ||
@@ -776,11 +807,27 @@ function setMode(action) {
   paint();
 }
 function interact(p, context = false) {
-  if (!s || paused || !inside(p.x, p.y)) return;
+  if (!s || paused || !inBounds(s, p.x, p.y)) return;
   const x = Math.floor(p.x),
     y = Math.floor(p.y),
     unit = selectedUnit();
-  if (placingKind() && !context) {
+  if (context && canRally(unit)) {
+    const point = occupies(unit, x, y) ? null : { x, y };
+    if (issue({ type: 'rally', id: unit.id, point })) {
+      mode = '';
+      notice(point ? 'Точка сбора назначена.' : 'Точка сбора снята.');
+      persist();
+      paint();
+    }
+    return;
+  }
+  const visible = s.seen[cellIndex(s, x, y)];
+  const target = visible
+    ? s.objects
+        .filter((e) => !e.w && near(e, p) < 0.62)
+        .sort((a, b) => near(a, p) - near(b, p))[0] || s.objects.find((e) => occupies(e, x, y))
+    : null;
+  if (placingKind() && !context && (!target || target.house !== s.house || target.id === unit.id)) {
     if (
       placement(s, placingKind(), x, y).ok &&
       issue({ type: 'place', id: selection[0], serial: unit.job.serial ?? 0, point: { x, y } })
@@ -793,12 +840,6 @@ function interact(p, context = false) {
     paint();
     return;
   }
-  const visible = s.seen[index(x, y)];
-  const target = visible
-    ? s.objects
-        .filter((e) => !e.w && near(e, p) < 0.62)
-        .sort((a, b) => near(a, p) - near(b, p))[0] || s.objects.find((e) => occupies(e, x, y))
-    : null;
   if (mode === 'palace') {
     if (issue({ type: 'palace', id: selection[0], point: p })) {
       mode = '';
@@ -817,7 +858,7 @@ function interact(p, context = false) {
     !mode &&
     target?.house === s.house &&
     !docking &&
-    !(target.id === unit?.id && unit.kind === 'harvester' && s.spice[index(x, y)] > 0)
+    !(target.id === unit?.id && unit.kind === 'harvester' && s.spice[cellIndex(s, x, y)] > 0)
   ) {
     select(target);
     return;
@@ -851,6 +892,7 @@ canvas.onpointerdown = (ev) => {
     moved: false,
     id: ev.pointerId,
     button: ev.button,
+    touchStart: ev.pointerType === 'touch' ? performance.now() : null,
     box: ev.button === 0 && ev.pointerType !== 'touch',
     from: field.point(ev.clientX, ev.clientY),
   };
@@ -876,7 +918,14 @@ canvas.onpointerup = (ev) => {
   const end = field.point(ev.clientX, ev.clientY);
   if (d.box && (d.moved || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 5))
     pick(unitsInBox(s, d.from, end));
-  else if (!d.moved && d.button !== 1) interact(end, d.button === 2);
+  else if (!d.moved && d.button !== 1)
+    interact(
+      end,
+      d.button === 2 ||
+        (d.touchStart !== null &&
+          performance.now() - d.touchStart >= 450 &&
+          canRally(selectedUnit())),
+    );
 };
 canvas.onpointercancel = () => (drag = null);
 canvas.onpointerleave = () => {
@@ -892,10 +941,17 @@ canvas.addEventListener(
 );
 $('mini').onpointerdown = (ev) => {
   const r = $('mini').getBoundingClientRect();
-  s.camera = { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
+  s.camera = {
+    x: ((ev.clientX - r.left) / r.width) * s.width,
+    y: ((ev.clientY - r.top) / r.height) * s.height,
+  };
   paint();
 };
 document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && closeProductionHelp()) {
+    ev.preventDefault();
+    return;
+  }
   if (ev.code === 'F1') {
     ev.preventDefault();
     if (!dialogType) {
@@ -953,8 +1009,8 @@ document.addEventListener('keydown', (ev) => {
       dx = ev.key === 'ArrowLeft' ? -1 : ev.key === 'ArrowRight' ? 1 : 0,
       dy = ev.key === 'ArrowUp' ? -1 : ev.key === 'ArrowDown' ? 1 : 0;
     hover = {
-      x: Math.max(0.5, Math.min(W - 0.5, Math.floor(p.x) + 0.5 + dx)),
-      y: Math.max(0.5, Math.min(H - 0.5, Math.floor(p.y) + 0.5 + dy)),
+      x: Math.max(0.5, Math.min(s.width - 0.5, Math.floor(p.x) + 0.5 + dx)),
+      y: Math.max(0.5, Math.min(s.height - 0.5, Math.floor(p.y) + 0.5 + dy)),
     };
     if (hover.x < field.left + 1 || hover.x > field.left + field.w / field.cell - 1)
       s.camera.x += dx;
@@ -964,7 +1020,7 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.code === 'Enter' && ev.target === canvas) {
     ev.preventDefault();
-    interact(hover || s.camera);
+    interact(hover || s.camera, ev.shiftKey);
     return;
   }
   const u = selectedUnit();
@@ -1002,20 +1058,25 @@ function control(e) {
     const focus = document.activeElement?.dataset?.order;
     lastPanel = key;
     const box = $('orders');
+    const sidebar = box.closest('aside'),
+      scroll = sidebar.scrollTop;
+    closeProductionHelp();
     box.replaceChildren();
-    const action = (title, detail, fn, disabled = false, active = false) => {
+    const action = (title, detail, fn, disabled = false, active = false, kind = null) => {
       const b = button('', 'choice' + (active ? ' active' : ''), () => {
+        if (disabled) return;
         fn();
         paint();
       });
       b.dataset.order = title;
-      b.disabled = disabled;
+      if (kind) b.setAttribute('aria-disabled', String(disabled));
+      else b.disabled = disabled;
       const l = document.createElement('span'),
         r = document.createElement('span');
       l.textContent = title;
       r.textContent = detail;
       b.append(l, r);
-      box.append(b);
+      box.append(kind ? productionChoice(b, kind, s.house) : b);
     };
     const hint = (text) => {
       const p = document.createElement('p');
@@ -1045,6 +1106,29 @@ function control(e) {
     } else if (!e) {
       hint('Нажмите на свой отряд или здание на карте.');
     } else if (e.w) {
+      for (const [k, t] of Object.entries(types)) {
+        if (
+          k === 'yard' ||
+          (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
+          t.level > s.level
+        )
+          continue;
+        const open = available(s, e, k);
+        const need = t.needs || 'research';
+        action(
+          nameOf(k, s.house),
+          open ? price(s, e, k) + ' кр.' : 'Нужно: ' + types[need].name,
+          () => {
+            if (issue({ type: 'produce', id: e.id, kind: k })) {
+              tone(470);
+              notice('Заказ принят.');
+            }
+          },
+          !open || s.credits < price(s, e, k),
+          false,
+          k,
+        );
+      }
       if (e.job) {
         const j = e.job;
         hint(
@@ -1069,27 +1153,6 @@ function control(e) {
             issue({ type: 'cancel', id: e.id, serial: job.serial }),
           );
         }
-      }
-      for (const [k, t] of Object.entries(types)) {
-        if (
-          k === 'yard' ||
-          (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
-          t.level > s.level
-        )
-          continue;
-        const open = available(s, e, k);
-        const need = t.needs || 'research';
-        action(
-          nameOf(k, s.house),
-          open ? price(s, e, k) + ' кр.' : 'Нужно: ' + types[need].name,
-          () => {
-            if (issue({ type: 'produce', id: e.id, kind: k })) {
-              tone(470);
-              notice('Заказ принят.');
-            }
-          },
-          !open || s.credits < price(s, e, k),
-        );
       }
       if (e.kind === 'palace')
         action(
@@ -1153,9 +1216,12 @@ function control(e) {
       });
     }
     if (focus) {
-      const b = [...box.children].find((x) => x.dataset.order === focus && !x.disabled);
+      const b = [...box.querySelectorAll('button')].find(
+        (x) => x.dataset.order === focus && !x.disabled,
+      );
       b?.focus({ preventScroll: true });
     }
+    sidebar.scrollTop = scroll;
   }
   $('health').textContent = multi
     ? [...new Set(units.map((v) => nameOf(v.kind, v.house)))].join(' · ')
@@ -1220,11 +1286,6 @@ function paint() {
         ? 'Выберите скалу рядом с базой.'
         : s.log[0]?.msg || '';
   if ($('message').textContent !== statusMessage) $('message').textContent = statusMessage;
-  $('speed').textContent = 'Скорость ×' + s.speed;
-  $('time').textContent =
-    String(Math.floor(s.clock / 60)).padStart(2, '0') +
-    ':' +
-    String(Math.floor(s.clock % 60)).padStart(2, '0');
 }
 function frame(now) {
   if (s && (!paused || (coop.room?.writer && !hostPaused())) && !document.hidden) {
@@ -1235,7 +1296,8 @@ function frame(now) {
     }
     if (s.effects.length && s.effects.at(-1) !== lastFx) {
       lastFx = s.effects.at(-1);
-      if (s.seen[index(lastFx.b.x, lastFx.b.y)]) tone(lastFx.style === 'blast' ? 58 : 97, 0.08);
+      if (s.seen[cellIndex(s, lastFx.b.x, lastFx.b.y)])
+        tone(lastFx.style === 'blast' ? 58 : 97, 0.08);
     }
     if (s.status !== 'playing') {
       paint();

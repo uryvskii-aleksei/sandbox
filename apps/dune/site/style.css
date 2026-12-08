@@ -29,7 +29,8 @@ button {
   color: inherit;
   cursor: pointer;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -547,7 +548,8 @@ body.in-battle {
   border-color: var(--gold);
   background: #3c382a;
 }
-.choice:disabled span:last-child {
+.choice:disabled span:last-child,
+.choice[aria-disabled='true'] span:last-child {
   max-width: 48%;
   text-align: right;
 }
@@ -912,24 +914,6 @@ dialog .actions button {
   .mast nav {
     flex-wrap: wrap;
   }
-}
-.production-choice {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
-  gap: 4px;
-  align-items: stretch;
-}
-.production-choice .choice {
-  width: 100%;
-}
-.info-button {
-  background: #242820;
-  color: #ded0ae;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  align-self: stretch;
-  margin: 2px 0;
-  font: 600 14px var(--mono);
 }
 .production-tip {
   position: fixed;

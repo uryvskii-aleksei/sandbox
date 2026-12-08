@@ -1,4 +1,4 @@
-import { houses, nameOf } from './data.js';
+import { houses } from './data.js';
 
 const purpose = {
   yard: 'Готовит здания и бетонные плиты для расширения базы. Готовую постройку разместите на скале рядом с базой.',
@@ -73,15 +73,13 @@ let active = null;
 export function closeProductionHelp() {
   if (!active) return false;
   active.tip.hidden = true;
-  active.info.setAttribute('aria-expanded', 'false');
   active = null;
   return true;
 }
-function showHelp(row, tip, info) {
+function showHelp(row, tip) {
   closeProductionHelp();
-  active = { row, tip, info };
+  active = { row, tip };
   tip.hidden = false;
-  info.setAttribute('aria-expanded', 'true');
   const gap = 6,
     r = row.getBoundingClientRect(),
     w = tip.offsetWidth,
@@ -96,8 +94,7 @@ function showHelp(row, tip, info) {
 }
 export function productionChoice(button, kind, house) {
   const row = document.createElement('div'),
-    tip = document.createElement('div'),
-    info = document.createElement('button');
+    tip = document.createElement('div');
   row.className = 'production-choice';
   tip.className = 'production-tip';
   tip.id = 'help-' + kind;
@@ -105,26 +102,41 @@ export function productionChoice(button, kind, house) {
   tip.setAttribute('role', 'tooltip');
   tip.textContent = productionHelp(kind, house);
   button.setAttribute('aria-describedby', tip.id);
-  info.type = 'button';
-  info.className = 'info-button';
-  info.textContent = '?';
-  info.dataset.order = 'help-' + kind;
-  info.setAttribute('aria-label', 'Справка о заказе «' + nameOf(kind, house) + '»');
-  info.setAttribute('aria-describedby', tip.id);
-  info.setAttribute('aria-expanded', 'false');
-  const show = () => showHelp(row, tip, info);
+  const show = () => showHelp(row, tip);
+  let pressTimer,
+    consumed = false;
+  row.onpointerdown = (e) => {
+    if (e.pointerType !== 'touch') return;
+    consumed = false;
+    pressTimer = setTimeout(() => {
+      consumed = true;
+      show();
+    }, 450);
+  };
+  row.onpointerup = row.onpointercancel = () => clearTimeout(pressTimer);
+  row.addEventListener(
+    'click',
+    (e) => {
+      if (consumed) {
+        consumed = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
   row.onpointerenter = (e) => {
     if (e.pointerType !== 'touch') show();
   };
   row.onpointerleave = () => {
-    if (active?.row === row && !row.contains(document.activeElement)) closeProductionHelp();
+    clearTimeout(pressTimer);
+    if (active?.row === row && !button.matches(':focus-visible')) closeProductionHelp();
   };
   row.onfocusin = show;
   row.onfocusout = (e) => {
     if (active?.row === row && !row.contains(e.relatedTarget)) closeProductionHelp();
   };
-  info.onclick = show;
-  row.append(button, info, tip);
+  row.append(button, tip);
   return row;
 }
 export function initProductionHelp() {

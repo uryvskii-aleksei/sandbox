@@ -337,6 +337,7 @@ function showHelp() {
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
       'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Перетаскивайте карту правой или средней кнопкой, пальцем или нажмите на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
       'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
     ],
     [['Понятно', closeModal]],
@@ -801,7 +802,6 @@ function setMode(action) {
       attack: 'Укажите противника.',
       harvest: 'Укажите поле пряности.',
       palace: 'Укажите разведанную цель.',
-      rally: 'Укажите точку сбора на карте.',
     }[action],
   );
   paint();
@@ -811,10 +811,11 @@ function interact(p, context = false) {
   const x = Math.floor(p.x),
     y = Math.floor(p.y),
     unit = selectedUnit();
-  if (canRally(unit) && (mode === 'rally' || context)) {
-    if (issue({ type: 'rally', id: unit.id, point: { x, y } })) {
+  if (context && canRally(unit)) {
+    const point = occupies(unit, x, y) ? null : { x, y };
+    if (issue({ type: 'rally', id: unit.id, point })) {
       mode = '';
-      notice('Точка сбора назначена.');
+      notice(point ? 'Точка сбора назначена.' : 'Точка сбора снята.');
       persist();
       paint();
     }
@@ -891,6 +892,7 @@ canvas.onpointerdown = (ev) => {
     moved: false,
     id: ev.pointerId,
     button: ev.button,
+    touchStart: ev.pointerType === 'touch' ? performance.now() : null,
     box: ev.button === 0 && ev.pointerType !== 'touch',
     from: field.point(ev.clientX, ev.clientY),
   };
@@ -916,7 +918,14 @@ canvas.onpointerup = (ev) => {
   const end = field.point(ev.clientX, ev.clientY);
   if (d.box && (d.moved || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 5))
     pick(unitsInBox(s, d.from, end));
-  else if (!d.moved && d.button !== 1) interact(end, d.button === 2);
+  else if (!d.moved && d.button !== 1)
+    interact(
+      end,
+      d.button === 2 ||
+        (d.touchStart !== null &&
+          performance.now() - d.touchStart >= 450 &&
+          canRally(selectedUnit())),
+    );
 };
 canvas.onpointercancel = () => (drag = null);
 canvas.onpointerleave = () => {
@@ -1011,7 +1020,7 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.code === 'Enter' && ev.target === canvas) {
     ev.preventDefault();
-    interact(hover || s.camera);
+    interact(hover || s.camera, ev.shiftKey);
     return;
   }
   const u = selectedUnit();
@@ -1031,7 +1040,6 @@ function control(e) {
     selection,
     e?.id,
     e?.kind,
-    e?.rally,
     e?.job?.kind,
     e?.job?.serial,
     e?.queue?.map((j) => [j.kind, j.serial]),
@@ -1056,11 +1064,13 @@ function control(e) {
     box.replaceChildren();
     const action = (title, detail, fn, disabled = false, active = false, kind = null) => {
       const b = button('', 'choice' + (active ? ' active' : ''), () => {
+        if (disabled) return;
         fn();
         paint();
       });
       b.dataset.order = title;
-      b.disabled = disabled;
+      if (kind) b.setAttribute('aria-disabled', String(disabled));
+      else b.disabled = disabled;
       const l = document.createElement('span'),
         r = document.createElement('span');
       l.textContent = title;
@@ -1096,23 +1106,6 @@ function control(e) {
     } else if (!e) {
       hint('Нажмите на свой отряд или здание на карте.');
     } else if (e.w) {
-      if (canRally(e)) {
-        action(
-          'Точка сбора',
-          e.rally ? Math.floor(e.rally.x) + ' / ' + Math.floor(e.rally.y) : 'Указать',
-          () => setMode('rally'),
-          false,
-          mode === 'rally',
-        );
-        if (e.rally)
-          action('Убрать точку сбора', '×', () => {
-            if (issue({ type: 'rally', id: e.id, point: null })) {
-              mode = '';
-              persist();
-              notice('Точка сбора снята.');
-            }
-          });
-      }
       for (const [k, t] of Object.entries(types)) {
         if (
           k === 'yard' ||

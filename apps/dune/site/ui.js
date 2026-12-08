@@ -143,7 +143,8 @@ function roomStatus() {
           : 'Карта на паузе · ждём владельца'
     : '';
   if ($('roomStatus').textContent !== status) $('roomStatus').textContent = status;
-  $('coop').textContent = r?.writer ? 'Пригласить' : r ? 'Общая карта' : 'Совместная игра';
+  $('coop').hidden = !s;
+  $('coop').textContent = guest() ? 'Общая карта' : 'Пригласить';
   $('speed').disabled = guest();
   $('account').hidden = Boolean(r);
   $('save').hidden = Boolean(r);
@@ -261,9 +262,9 @@ for (const b of document.querySelectorAll('[data-mode]'))
   b.onclick = () => chooseMode(b.dataset.mode);
 chooseMode(lobbyMode);
 function lobby() {
-  roomStatus();
   document.title = 'Dune';
   s = null;
+  roomStatus();
   paused = false;
   $('lobby').hidden = false;
   $('battle').hidden = true;
@@ -477,7 +478,7 @@ function checkInvite() {
   );
 }
 window.addEventListener('hashchange', checkInvite);
-$('coop').onclick = async () => {
+async function openNetworkGame() {
   if (coop.room?.writer) return invitePanel();
   if (guest()) return menu();
   if (!progress.account) {
@@ -543,7 +544,9 @@ $('coop').onclick = async () => {
         [['Назад', closeModal]],
       );
   }
-};
+}
+$('networkGame').onclick = openNetworkGame;
+$('coop').onclick = openNetworkGame;
 function start() {
   enter(
     lobbyMode === 'skirmish' ? createSkirmish(chosen, $('opponent').value) : createGame(chosen),
@@ -1270,6 +1273,7 @@ try {
   $('start').disabled = false;
   $('resume').disabled = false;
   $('coop').disabled = false;
+  $('networkGame').disabled = false;
   checkInvite();
   requestAnimationFrame(frame);
 } catch {

@@ -16,7 +16,7 @@
       <div class="brand"><span class="brandmark" aria-hidden="true">◈</span> Dune</div>
 
       <nav aria-label="Настройки">
-        <button id="coop" class="utility" disabled>Совместная игра</button>
+        <button id="coop" class="utility" aria-haspopup="dialog" hidden disabled>Пригласить</button>
         <button id="account" class="utility" disabled>Войти</button>
         <button id="audio" class="utility" aria-pressed="false">
           <span aria-hidden="true">◖))</span> <span id="audioLabel">Звук выкл.</span></button
@@ -38,6 +38,9 @@
         <div class="modes" role="group" aria-label="Режим игры">
           <button type="button" data-mode="campaign" aria-pressed="true">Кампания</button
           ><button type="button" data-mode="skirmish" aria-pressed="false">Одиночная игра</button>
+          <button type="button" id="networkGame" aria-haspopup="dialog" disabled>
+            Сетевая игра
+          </button>
         </div>
         <div class="section-heading">
           <div>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { houseOrder, stats, types } from '../site/data.js';
 import {
   createGame,
+  createSkirmish,
   tick,
   placement,
   produce,
@@ -17,6 +18,7 @@ import {
   deploy,
   palacePower,
 } from '../site/game.js';
+import { applyCommand } from '../site/commands.js';
 import { W, H, index, blocked, pathTo } from '../site/map.js';
 const advance = (s, seconds) => {
   for (let i = 0; i < Math.ceil(seconds * 10) && s.status === 'playing'; i++) tick(s, 0.1);
@@ -94,7 +96,11 @@ test('Отмена, сохранение незавершённого заказ
   const s = createGame(),
     b = yard(s);
   assert.ok(produce(s, b.id, 'wind'));
-  assert.equal(produce(s, b.id, 'slab'), false);
+  assert.ok(produce(s, b.id, 'slab'));
+  assert.deepEqual(
+    b.queue.map((j) => j.kind),
+    ['slab'],
+  );
   advance(s, 2);
   const resumed = restore(JSON.stringify(s));
   assert.ok(resumed);
@@ -245,4 +251,34 @@ test('Червь поглощает машину на песке, уход на 
     advance(s, 6);
     assert.equal(Boolean(byId(s, u.id)), escape);
   }
+});
+test('Двор ждёт размещения, казармы выпускают очередь независимо, устаревшая отмена безопасна', () => {
+  const s = createSkirmish('atreides', 'ordos', 11),
+    b = yard(s);
+  const barracks = s.objects.find((e) => e.kind === 'barracks' && e.house === s.house);
+  for (const kind of ['slab', 'wind']) assert.ok(produce(s, b.id, kind));
+  const cancelled = b.queue[0].serial;
+  for (const kind of ['infantry', 'infantry']) assert.ok(produce(s, barracks.id, kind));
+  const count = () => s.objects.filter((e) => e.kind === 'infantry' && e.house === s.house).length;
+  const before = count();
+  advance(s, 2 * Math.max(types.slab.time, types.infantry.time) * 2 + 1);
+  assert.equal(count(), before + 2);
+  assert.equal(barracks.job, null);
+  assert.equal(b.job.progress, 1);
+  assert.equal(b.queue[0].progress, 0);
+  const p = location(s, 'slab');
+  assert.ok(place(s, b.id, p.x, p.y));
+  assert.equal(b.job.serial, cancelled);
+  assert.ok(applyCommand(s, { type: 'cancel', id: b.id, serial: cancelled }));
+  assert.equal(applyCommand(s, { type: 'cancel', id: b.id, serial: cancelled }), false);
+});
+test('Отмена ветроловушки возвращает оплату за зависимый завод', () => {
+  const s = createGame(),
+    b = yard(s),
+    initial = s.credits;
+  for (const kind of ['wind', 'refinery', 'slab']) assert.ok(produce(s, b.id, kind));
+  assert.ok(cancelJob(s, b.id));
+  assert.equal(b.job.kind, 'slab');
+  assert.equal(s.credits, initial - types.slab.cost);
+  assert.deepEqual(b.queue, []);
 });

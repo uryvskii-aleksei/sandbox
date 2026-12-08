@@ -106,12 +106,7 @@ function authenticate(PDO $db, string $action, bool $local): never {
     reply(profile($db,$user),$action==='register'?201:200);
 }
 
-function saveGame(PDO $db, int $owner, stdClass $body): never {
-    $slot=$body->slot ?? null;
-    $raw=$body->raw ?? null;
-    $rev=$body->rev ?? null;
-    if (!in_array($slot,['campaign','skirmish'],true) || !is_int($rev) || $rev<0 ||
-        !is_string($raw) || strlen($raw)>MAX_SAVE) throw new GameError('Неверное сохранение.',400);
+function validateWorld(string $raw, string $slot): void {
     $s=json_decode($raw,false,32);
     if (!$s instanceof stdClass || ($s->version ?? null)!==1 || ($s->mode ?? 'campaign')!==$slot ||
         !in_array($s->house ?? null,['atreides','ordos','harkonnen'],true) ||
@@ -121,6 +116,15 @@ function saveGame(PDO $db, int $owner, stdClass $body): never {
     foreach (['cells','seen','slabs','spice'] as $field) {
         if (!is_array($s->$field ?? null) || count($s->$field)!==34*28) throw new GameError('Неверный размер карты.',400);
     }
+}
+
+function saveGame(PDO $db, int $owner, stdClass $body): never {
+    $slot=$body->slot ?? null;
+    $raw=$body->raw ?? null;
+    $rev=$body->rev ?? null;
+    if (!in_array($slot,['campaign','skirmish'],true) || !is_int($rev) || $rev<0 ||
+        !is_string($raw) || strlen($raw)>MAX_SAVE) throw new GameError('Неверное сохранение.',400);
+    validateWorld($raw,$slot);
     $changed = $rev===0
         ? dbQuery($db,'INSERT INTO saves(owner,slot,rev,raw) VALUES(?,?,1,?) ON CONFLICT(owner,slot) DO NOTHING',[$owner,$slot,$raw])
         : dbQuery($db,'UPDATE saves SET raw=?,rev=rev+1 WHERE owner=? AND slot=? AND rev=?',[$raw,$owner,$slot,$rev]);
@@ -141,12 +145,15 @@ try {
     $action=$_GET['action'] ?? 'session';
     $method=$_SERVER['REQUEST_METHOD'];
     $methods=['session'=>'GET','register'=>'POST','login'=>'POST','logout'=>'POST','save'=>'POST'];
+    require_once __DIR__.'/rooms.php';
+    foreach (ROOM_ACTIONS as $name) $methods[$name]='POST';
     if (!is_string($action) || ($methods[$action] ?? null)!==$method) throw new GameError('Действие недоступно.',405);
     if ($method!=='GET' && ($_SERVER['HTTP_ORIGIN'] ?? '')!==($local?'http://':'https://').$host) throw new GameError('Откройте игру на её сайте.',403);
     $db=database($local);
     if ($action==='register' || $action==='login') authenticate($db,$action,$local);
     $user=dbQuery($db,'SELECT p.id,p.login FROM players p JOIN sessions s ON s.owner=p.id WHERE s.token=? AND s.expires>?',[cookieId(),time()])->fetch();
     if ($action==='session') reply($user?profile($db,$user):['account'=>null]);
+    if (in_array($action, ROOM_ACTIONS, true)) roomRequest($db,$action,$user ?: null);
     $body=input($action==='save'?2*MAX_SAVE+1024:1024);
     if (!$user || ($body->owner ?? null)!==(int)$user['id']) throw new GameError('Сессия изменилась. Войдите снова.',401);
     if ($action==='save') saveGame($db,(int)$user['id'],$body);

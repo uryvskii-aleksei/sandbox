@@ -16,7 +16,7 @@ test('Реальный PHP API: регистрация, две партии, п�
     const pub = join(dir, 'site');
     await mkdir(join(pub, 'api'), { recursive: true });
     await mkdir(join(dir, 'data'));
-    await cp(new URL('../server/index.php', import.meta.url), join(pub, 'api', 'index.php'));
+    await cp(new URL('../server/', import.meta.url), join(pub, 'api'), { recursive: true });
     const portServer = createServer();
     portServer.listen(0, '127.0.0.1');
     await once(portServer, 'listening');
@@ -92,6 +92,67 @@ test('Реальный PHP API: регистрация, две партии, п�
   const other = await api('register', { ...credentials, login: credentials.login + 'x' });
   assert.deepEqual(other.data.slots, {});
   assert.equal((await api('save', args, other.cookie)).status, 401);
+
+  await t.test(
+    'Общая карта, вход по ссылке, очередь приказов, переподключение и закрытие',
+    async () => {
+      const owner = { owner: id };
+      assert.equal((await api('roomOpen', { ...owner, mode: 'campaign', raw })).status, 401);
+      const opened = await api('roomOpen', { ...owner, mode: 'campaign', raw }, reg.cookie);
+      assert.equal(opened.status, 200);
+      const { invite, writer } = opened.data;
+      assert.equal((await api('roomPoll', { invite })).data.raw, raw);
+      assert.equal((await api('roomPoll', { invite, rev: 1 })).data.raw, undefined);
+      const command = { type: 'produce', id: 1, kind: 'wind' },
+        nonce = randomUUID();
+      const first = await api('roomOrder', { invite, command, nonce });
+      assert.equal(first.status, 200);
+      assert.equal((await api('roomOrder', { invite, command, nonce })).data.seq, first.data.seq);
+      assert.equal(
+        (await api('roomOrder', { invite, command: { type: 'unknown' }, nonce: randomUUID() }))
+          .status,
+        400,
+      );
+      const sync = {
+        ...owner,
+        writer,
+        frame: 1,
+        ack: 0,
+        paused: false,
+        mode: 'campaign',
+        raw: newer,
+      };
+      assert.equal((await api('roomSync', sync, other.cookie)).status, 401);
+      assert.deepEqual((await api('roomSync', sync, reg.cookie)).data.orders, [
+        { seq: first.data.seq, command },
+      ]);
+      assert.equal((await api('roomPoll', { invite })).data.raw, newer);
+      assert.equal(
+        (
+          await api(
+            'roomSync',
+            { ...sync, frame: 2, ack: first.data.seq, paused: true },
+            reg.cookie,
+          )
+        ).data.orders.length,
+        0,
+      );
+      assert.equal((await api('roomPoll', { invite })).data.online, false);
+      assert.equal((await api('roomOrder', { invite, command, nonce: randomUUID() })).status, 409);
+      const again = await api('roomOpen', { ...owner, mode: 'campaign', raw }, login.cookie);
+      assert.equal(again.data.raw, newer);
+      assert.equal(again.data.invite, invite);
+      assert.equal(again.data.ack, first.data.seq);
+      assert.notEqual(again.data.writer, writer);
+      assert.equal((await api('roomSync', sync, reg.cookie)).status, 409);
+      assert.equal(
+        (await api('roomEnd', { ...owner, writer: again.data.writer }, login.cookie)).status,
+        200,
+      );
+      assert.equal((await api('roomPoll', { invite })).status, 404);
+      assert.equal((await api('session', null, login.cookie)).data.slots.campaign.rev, 2);
+    },
+  );
   await api('logout', { owner: id }, login.cookie);
   assert.equal((await api('session', null, login.cookie)).data.account, null);
   assert.equal((await api('session', null, reg.cookie)).data.account.id, id);

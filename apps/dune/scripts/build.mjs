@@ -32,4 +32,5 @@ const html = readFileSync(join(source, 'index.html'), 'utf8').replace(
 );
 writeFileSync(join(output, 'index.html'), html);
 mkdirSync(join(output, 'api'), { recursive: true });
-cpSync(join(root, 'server/index.php'), join(output, 'api/index.php'));
+for (const file of ['index.php', 'rooms.php'])
+  cpSync(join(root, 'server', file), join(output, 'api', file));

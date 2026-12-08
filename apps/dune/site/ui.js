@@ -6,25 +6,18 @@ import {
   tick,
   byId,
   available,
-  produce,
-  cancelJob,
   placement,
-  place,
-  order,
-  repair,
-  palacePower,
   power,
   storage,
   restore,
-  deploy,
-  destruct,
   price,
   tradeGoods,
 } from './game.js';
 import { loadArt, Field, sprite } from './render.js';
 
-import { controllable, unitsInBox, commandUnits, saveGroup } from './groups.js';
-import { Progress } from './progress.js';
+import { controllable, unitsInBox, saveGroup } from './groups.js';
+import { CoOp } from './coop.js';
+import { accountRequest, Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
 const progress = new Progress({
@@ -64,6 +57,97 @@ let lastPanel = '',
   lastFx = null;
 let previous = 0,
   acc = 0;
+const coop = new CoOp({
+  enter,
+  state: () => s,
+  paused: () => hostPaused() || document.hidden || s?.status !== 'playing',
+  update: receiveWorld,
+  status: roomStatus,
+  notice,
+  exit: (message) => {
+    closeModal();
+    lobby();
+    modal(
+      'room-exit',
+      'СОВМЕСТНАЯ ИГРА',
+      'Связь с картой завершена',
+      [message],
+      [['К выбору игры', closeModal]],
+    );
+  },
+});
+const guest = () => Boolean(coop.room && !coop.room.writer);
+const hostPaused = () => paused && dialogType !== 'invite';
+function issue(command) {
+  command.seed = s.seed;
+  return coop.order(command);
+}
+function issueUnits(units, mode, point = null, target = null) {
+  return issue({
+    type: 'units',
+    ids: units.map((e) => e.id),
+    mode,
+    point,
+    target: target?.id ?? 0,
+  });
+}
+let motion = null;
+function receiveWorld(game) {
+  if (!s || s.seed !== game.seed || s.level !== game.level) {
+    enter(game);
+    return;
+  }
+  const previousObjects = new Map(
+    (motion ? renderWorld() : s).objects.filter((e) => !e.w).map((e) => [e.id, e]),
+  );
+  motion = {
+    previousObjects,
+    at: performance.now(),
+    duration: Math.min(850, Math.max(150, (1000 * (game.clock - s.clock)) / s.speed)),
+  };
+  game.camera = s.camera;
+  game.groups = s.groups;
+  s = game;
+  // Обработчики панели используют идентификаторы. Выделение, камера и группы принадлежат этому экрану.
+  if (dialogType === 'result' && s.status === 'playing') closeModal();
+  if (s.status !== 'playing' && dialogType !== 'result') result();
+  paint();
+}
+// На экране союзника движения плавно переходят между подтверждёнными положениями.
+function renderWorld() {
+  if (!guest() || !motion) return s;
+  const part = Math.min(1, (performance.now() - motion.at) / motion.duration);
+  if (part >= 1) {
+    motion = null;
+    return s;
+  }
+  return {
+    ...s,
+    objects: s.objects.map((e) => {
+      const from = motion.previousObjects.get(e.id);
+      if (!from || e.w || Math.hypot(from.x - e.x, from.y - e.y) > 4) return e;
+      return { ...e, x: from.x + (e.x - from.x) * part, y: from.y + (e.y - from.y) * part };
+    }),
+  };
+}
+function roomStatus() {
+  const r = coop.room;
+  $('roomStatus').hidden = !r;
+  const status = r
+    ? r.error
+      ? 'Восстанавливаем связь…'
+      : r.writer
+        ? 'Общая карта · владелец'
+        : r.online
+          ? 'Общая карта · союзник'
+          : 'Карта на паузе · ждём владельца'
+    : '';
+  if ($('roomStatus').textContent !== status) $('roomStatus').textContent = status;
+  $('coop').textContent = r?.writer ? 'Пригласить' : r ? 'Общая карта' : 'Совместная игра';
+  $('speed').disabled = guest();
+  $('account').hidden = Boolean(r);
+  $('save').hidden = Boolean(r);
+}
 function readSave() {
   try {
     return restore(progress.read(lobbyMode));
@@ -72,7 +156,7 @@ function readSave() {
   }
 }
 function persist(announce = false) {
-  if (!s) return false;
+  if (!s || coop.room) return false;
   try {
     progress.write(s.mode || 'campaign', JSON.stringify(s));
     if (announce)
@@ -177,6 +261,7 @@ for (const b of document.querySelectorAll('[data-mode]'))
   b.onclick = () => chooseMode(b.dataset.mode);
 chooseMode(lobbyMode);
 function lobby() {
+  roomStatus();
   document.title = 'dune';
   s = null;
   paused = false;
@@ -236,6 +321,7 @@ function showHelp() {
 }
 $('help').onclick = showHelp;
 function enter(game) {
+  motion = null;
   closeModal();
   s = game;
   chooseMode(s.mode || 'campaign');
@@ -258,6 +344,7 @@ function enter(game) {
   lastFx = null;
   $('lobby').hidden = true;
   $('battle').hidden = false;
+  roomStatus();
   document.documentElement.style.setProperty('--house', houses[s.house].color);
   $('crest').style.backgroundPosition = houses[s.house].emblem * 50 + '% center';
   $('houseName').textContent =
@@ -275,6 +362,188 @@ function enter(game) {
   persist();
   if (s.status !== 'playing') result();
 }
+async function roomAction(fn) {
+  const dialog = $('dialog');
+  if (dialog.dataset.locked) return;
+  dialog.dataset.locked = 'true';
+  const buttons = [...dialog.querySelectorAll('button')];
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    await fn();
+  } catch (e) {
+    let msg = $('roomError');
+    if (!msg) {
+      msg = document.createElement('p');
+      msg.id = 'roomError';
+      msg.setAttribute('role', 'alert');
+      $('dialogBody').append(msg);
+    }
+    msg.textContent = e.message;
+  } finally {
+    dialog.dataset.locked = '';
+    buttons.forEach((b) => (b.disabled = false));
+  }
+}
+function invitePanel() {
+  const r = coop.room;
+  if (!r?.writer) return;
+  const url = new URL(location.href);
+  url.hash = 'join=' + r.invite;
+  modal(
+    'invite',
+    'СОВМЕСТНАЯ ИГРА',
+    'Пригласить на карту',
+    [
+      'Отправьте ссылку союзнику. Вы управляете одним домом, общей базой и войсками. Вход по ссылке доступен гостям.',
+    ],
+    [
+      [
+        'Скопировать ссылку',
+        async () => {
+          try {
+            await navigator.clipboard.writeText(url.href);
+            $('copyStatus').textContent = 'Ссылка скопирована.';
+          } catch {
+            $('inviteLink').select();
+            $('copyStatus').textContent = 'Скопируйте выделенную ссылку.';
+          }
+        },
+      ],
+      ['К карте', closeModal],
+      [
+        'Закрыть общую карту',
+        () => {
+          modal(
+            'end',
+            'СОВМЕСТНАЯ ИГРА',
+            'Закрыть общую карту?',
+            ['Сохранение общей карты будет удалено. Ссылка перестанет действовать.'],
+            [
+              [
+                'Закрыть карту',
+                () =>
+                  roomAction(async () => {
+                    if (await coop.leave(true)) {
+                      closeModal();
+                      lobby();
+                    }
+                  }),
+              ],
+              ['Назад', invitePanel],
+            ],
+          );
+        },
+      ],
+    ],
+  );
+  const link = document.createElement('input');
+  link.id = 'inviteLink';
+  link.readOnly = true;
+  link.value = url.href;
+  link.setAttribute('aria-label', 'Ссылка для приглашения');
+  const status = document.createElement('p');
+  status.id = 'copyStatus';
+  status.setAttribute('role', 'status');
+  const row = $('dialogBody').querySelector('.actions');
+  row.before(link, status);
+}
+function checkInvite() {
+  const invite = new URLSearchParams(location.hash.slice(1)).get('join');
+  if (invite === null || !field || coop.room) return;
+  modal(
+    'join',
+    'ПРИГЛАШЕНИЕ',
+    'Присоединиться к общей карте?',
+    [
+      'Вы будете командовать одной базой вместе с владельцем. Ваши личные сохранения останутся в меню выбора игры.',
+    ],
+    [
+      [
+        'Присоединиться',
+        () =>
+          roomAction(async () => {
+            persist();
+            await coop.join(invite);
+          }),
+      ],
+      [
+        'Назад',
+        () => {
+          history.replaceState(null, '', location.pathname + location.search);
+          closeModal();
+        },
+      ],
+    ],
+  );
+}
+window.addEventListener('hashchange', checkInvite);
+$('coop').onclick = async () => {
+  if (coop.room?.writer) return invitePanel();
+  if (guest()) return menu();
+  if (!progress.account) {
+    modal(
+      'coop',
+      'СОВМЕСТНАЯ ИГРА',
+      'Пригласить союзника',
+      ['Войдите, чтобы открыть общую карту и получить ссылку. По приглашению можно играть гостем.'],
+      [
+        ['Войти', () => $('account').click()],
+        ['Назад', closeModal],
+      ],
+    );
+    return;
+  }
+  const owner = progress.account.id;
+  modal(
+    'coop',
+    'СОВМЕСТНАЯ ИГРА',
+    'Общая карта',
+    ['Открываем список карт…'],
+    [['Назад', closeModal]],
+  );
+  try {
+    const { exists } = await accountRequest('roomInfo', { owner });
+    if (dialogType !== 'coop') return;
+    modal(
+      'coop',
+      'СОВМЕСТНАЯ ИГРА',
+      exists ? 'Продолжить общую карту?' : 'Пригласить союзника',
+      [
+        exists
+          ? 'Вы вернётесь на сохранённую общую карту. Управление владельца перейдёт в эту вкладку.'
+          : s
+            ? 'Совместная игра начнётся с копии текущей партии.'
+            : 'Совместная игра начнётся с выбранным домом и режимом.',
+      ],
+      [
+        [
+          exists ? 'Продолжить общую карту' : 'Создать общую карту',
+          () =>
+            roomAction(async () => {
+              persist();
+              const game =
+                s ??
+                (lobbyMode === 'skirmish'
+                  ? createSkirmish(chosen, $('opponent').value)
+                  : createGame(chosen));
+              await coop.host(owner, game);
+              invitePanel();
+            }),
+        ],
+        ['Назад', closeModal],
+      ],
+    );
+  } catch (e) {
+    if (dialogType === 'coop')
+      modal(
+        'coop',
+        'СОВМЕСТНАЯ ИГРА',
+        'Не удалось открыть карту',
+        [e.message],
+        [['Назад', closeModal]],
+      );
+  }
+};
 function start() {
   enter(
     lobbyMode === 'skirmish' ? createSkirmish(chosen, $('opponent').value) : createGame(chosen),
@@ -304,13 +573,33 @@ $('resume').onclick = () => {
   if (v) enter(v);
   else lobby();
 };
-function toLobby() {
-  persist();
+async function toLobby() {
+  if (coop.room) {
+    if (!(await coop.leave())) return;
+    history.replaceState(null, '', location.pathname + location.search);
+  } else persist();
   closeModal();
   lobby();
 }
 function menu() {
   if (!s || s.status !== 'playing') return;
+  if (coop.room) {
+    modal(
+      'pause',
+      'СОВМЕСТНАЯ ИГРА',
+      guest() ? 'Общая карта' : 'Игра на паузе',
+      [
+        guest()
+          ? 'Карта продолжает жить у владельца.'
+          : 'Союзники смогут продолжить, когда вы вернётесь к карте.',
+      ],
+      [
+        ['Продолжить', closeModal],
+        ['Выйти к выбору игры', toLobby],
+      ],
+    );
+    return;
+  }
   modal(
     'pause',
     'КОМАНДОВАНИЕ',
@@ -339,6 +628,16 @@ function menu() {
 $('pause').onclick = menu;
 function result() {
   const win = s.status === 'won';
+  if (guest()) {
+    modal(
+      'result',
+      'ОБЩАЯ КАРТА',
+      win ? 'Победа дома' : 'Сектор потерян',
+      ['Владелец выбирает продолжение игры.'],
+      [['К выбору игры', toLobby]],
+    );
+    return;
+  }
   persist();
   if (isSkirmish()) {
     modal(
@@ -479,7 +778,10 @@ function interact(p, context = false) {
     y = Math.floor(p.y),
     unit = selectedUnit();
   if (placingKind() && !context) {
-    if (place(s, selection[0], x, y)) {
+    if (
+      placement(s, placingKind(), x, y).ok &&
+      issue({ type: 'place', id: selection[0], serial: unit.job.serial ?? 0, point: { x, y } })
+    ) {
       tone(550);
       mode = '';
       persist();
@@ -495,7 +797,7 @@ function interact(p, context = false) {
         .sort((a, b) => near(a, p) - near(b, p))[0] || s.objects.find((e) => occupies(e, x, y))
     : null;
   if (mode === 'palace') {
-    if (palacePower(s, selection[0], p)) {
+    if (issue({ type: 'palace', id: selection[0], point: p })) {
       mode = '';
       lastPanel = '';
     } else notice('Цель должна находиться в разведанной зоне.');
@@ -522,7 +824,7 @@ function interact(p, context = false) {
       notice('Сначала разведайте поле.');
       return;
     }
-    if (commandUnits(s, units, mode, { x: x + 0.5, y: y + 0.5 }, target)) {
+    if (issueUnits(units, mode, { x: x + 0.5, y: y + 0.5 }, target)) {
       mode = '';
       tone(225);
       notice('Приказ принят.');
@@ -669,7 +971,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.code === 'KeyA' && units.some((v) => types[v.kind].damage)) setMode('attack');
   if (units.some((v) => v.kind === 'harvester')) {
     if (ev.code === 'KeyH') setMode('harvest');
-    if (ev.code === 'KeyR') commandUnits(s, units, 'return');
+    if (ev.code === 'KeyR') issueUnits(units, 'return');
   }
 });
 function control(e) {
@@ -680,6 +982,8 @@ function control(e) {
     e?.id,
     e?.kind,
     e?.job?.kind,
+    e?.job?.serial,
+    e?.queue?.map((j) => [j.kind, j.serial]),
     e?.job?.progress >= 1,
     e?.repair,
     e?.hp < e?.max,
@@ -729,10 +1033,10 @@ function control(e) {
         action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
       if (units.some((u) => u.kind === 'harvester')) {
         action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
-        action('На завод', 'R', () => commandUnits(s, units, 'return'));
+        action('На завод', 'R', () => issueUnits(units, 'return'));
       }
       action('Стоять', '■', () => {
-        commandUnits(s, units, 'guard');
+        issueUnits(units, 'guard');
         mode = '';
       });
     } else if (!e) {
@@ -742,55 +1046,62 @@ function control(e) {
         const j = e.job;
         hint(
           j.progress >= 1
-            ? 'Укажите площадку на карте.'
+            ? types[j.kind].building
+              ? 'Готово · укажите площадку на карте.'
+              : 'Готово · ожидает свободный выезд.'
             : 'Производство · ' + nameOf(j.kind, s.house),
         );
         const bar = document.createElement('div');
         bar.className = 'progress';
+        bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-label', nameOf(j.kind, s.house));
         bar.innerHTML = '<i id="progressFill"></i>';
         box.append(bar);
         action('Отменить заказ', '↩', () => {
-          cancelJob(s, e.id);
+          issue({ type: 'cancel', id: e.id, serial: j.serial ?? 0 });
           mode = '';
-          notice('Стоимость заказа возвращена.');
         });
-      } else {
-        for (const [k, t] of Object.entries(types)) {
-          if (
-            k === 'yard' ||
-            (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
-            t.level > s.level
-          )
-            continue;
-          const open = available(s, e, k);
-          const need = t.needs || 'research';
-          action(
-            nameOf(k, s.house),
-            open ? price(s, e, k) + ' кр.' : 'Нужно: ' + types[need].name,
-            () => {
-              if (produce(s, e.id, k)) {
-                tone(470);
-                notice('Заказ принят.');
-              }
-            },
-            !open || s.credits < price(s, e, k),
+        for (const [i, job] of (e.queue ?? []).entries()) {
+          action('Убрать из очереди · ' + (i + 1) + '. ' + nameOf(job.kind, s.house), '×', () =>
+            issue({ type: 'cancel', id: e.id, serial: job.serial }),
           );
         }
-        if (e.kind === 'palace')
-          action(
-            houses[e.house].power,
-            e.ready > 0 ? 'Заряжается' : 'Выбрать цель',
-            () => setMode('palace'),
-            e.ready > 0,
-          );
-        if (e.kind === 'refinery') hint('Харвестер разгружается у завода.');
-        if (e.kind === 'silo') hint('Вместимость — 1 000 кредитов.');
       }
+      for (const [k, t] of Object.entries(types)) {
+        if (
+          k === 'yard' ||
+          (t.producer !== e.kind && !(e.kind === 'starport' && tradeGoods.includes(k))) ||
+          t.level > s.level
+        )
+          continue;
+        const open = available(s, e, k);
+        const need = t.needs || 'research';
+        action(
+          nameOf(k, s.house),
+          open ? price(s, e, k) + ' кр.' : 'Нужно: ' + types[need].name,
+          () => {
+            if (issue({ type: 'produce', id: e.id, kind: k })) {
+              tone(470);
+              notice('Заказ принят.');
+            }
+          },
+          !open || s.credits < price(s, e, k),
+        );
+      }
+      if (e.kind === 'palace')
+        action(
+          houses[e.house].power,
+          e.ready > 0 ? 'Заряжается' : 'Выбрать цель',
+          () => setMode('palace'),
+          e.ready > 0,
+        );
+      if (e.kind === 'refinery') hint('Харвестер разгружается у завода.');
+      if (e.kind === 'silo') hint('Вместимость — 1 000 кредитов.');
       if (e.kind !== 'wall' && e.hp < e.max)
         action(
           e.repair ? 'Остановить ремонт' : 'Ремонт',
           '½ кр. / ед.',
-          () => repair(s, e.id),
+          () => issue({ type: 'repair', id: e.id }),
           false,
           e.repair,
         );
@@ -800,11 +1111,11 @@ function control(e) {
         action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
       if (e.kind === 'harvester') {
         action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
-        action('На завод', 'R', () => order(s, e.id, 'return'));
+        action('На завод', 'R', () => issueUnits([e], 'return'));
       }
       if (e.kind === 'mcv')
         action('Развернуть двор', '2 × 2', () => {
-          if (deploy(s, e.id)) home();
+          if (issue({ type: 'deploy', id: e.id })) home();
           else notice('Нужна свободная скала размером 2 × 2.');
         });
       if (e.kind === 'special' && e.house === 'harkonnen')
@@ -818,7 +1129,7 @@ function control(e) {
               [
                 'Подорвать',
                 () => {
-                  destruct(s, e.id);
+                  issue({ type: 'destruct', id: e.id });
                   closeModal();
                 },
               ],
@@ -831,9 +1142,9 @@ function control(e) {
         e.hp < e.max &&
         s.objects.some((v) => v.kind === 'repairBay' && v.house === s.house)
       )
-        action('В ремонтный цех', '↗', () => order(s, e.id, 'service'));
+        action('В ремонтный цех', '↗', () => issueUnits([e], 'service'));
       action('Стоять', '■', () => {
-        order(s, e.id, 'guard');
+        issueUnits([e], 'guard');
         mode = '';
         notice('Позиция удерживается.');
       });
@@ -866,7 +1177,11 @@ function control(e) {
           : '')
       : '';
   const fill = $('progressFill');
-  if (fill && e?.job) fill.style.width = 100 * e.job.progress + '%';
+  if (fill && e?.job) {
+    const percent = Math.floor(100 * e.job.progress);
+    fill.style.width = percent + '%';
+    fill.parentElement.setAttribute('aria-valuenow', percent);
+  }
 }
 function paint() {
   if (!s || !field) return;
@@ -874,7 +1189,13 @@ function paint() {
     const u = byId(s, id);
     return u?.house === s.house && u.hp > 0;
   });
-  field.draw(s, selection, hover, placingKind(), drag?.box && drag.moved ? drag.from : null);
+  field.draw(
+    renderWorld(),
+    selection,
+    hover,
+    placingKind(),
+    drag?.box && drag.moved ? drag.from : null,
+  );
   control(selectedUnit());
   $('credits').textContent = Math.floor(s.credits + 0.00001).toLocaleString('ru-RU');
   const p = power(s);
@@ -903,9 +1224,9 @@ function paint() {
     String(Math.floor(s.clock % 60)).padStart(2, '0');
 }
 function frame(now) {
-  if (s && !paused && !document.hidden) {
-    if (previous) acc += Math.min(0.2, (now - previous) / 1000) * s.speed;
-    while (acc >= 0.1 && s.status === 'playing') {
+  if (s && (!paused || (coop.room?.writer && !hostPaused())) && !document.hidden) {
+    if (!guest() && previous) acc += Math.min(0.2, (now - previous) / 1000) * s.speed;
+    while (!guest() && acc >= 0.1 && s.status === 'playing') {
       tick(s, 0.1);
       acc -= 0.1;
     }
@@ -948,6 +1269,8 @@ try {
   field = new Field(canvas, $('mini'), art);
   $('start').disabled = false;
   $('resume').disabled = false;
+  $('coop').disabled = false;
+  checkInvite();
   requestAnimationFrame(frame);
 } catch {
   modal(

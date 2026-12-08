@@ -16,6 +16,7 @@
       <div class="brand"><span class="brandmark" aria-hidden="true">◈</span> dune</div>
 
       <nav aria-label="Настройки">
+        <button id="coop" class="utility" disabled>Совместная игра</button>
         <button id="account" class="utility" disabled>Войти</button>
         <button id="audio" class="utility" aria-pressed="false">
           <span aria-hidden="true">◖))</span> <span id="audioLabel">Звук выкл.</span></button
@@ -120,6 +121,7 @@
         </aside>
       </div>
       <footer class="gamefoot">
+        <span id="roomStatus" role="status" hidden></span>
         <button id="mentat">◇ &nbsp; Ментат</button><span id="time"></span
         ><button id="speed">Скорость ×1</button><button id="save">Сохранить</button>
       </footer>

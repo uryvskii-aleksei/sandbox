@@ -298,6 +298,23 @@ export class Field {
         g.stroke();
       }
     }
+    for (const e of s.objects) {
+      if (!e.w || !e.job || e.hp <= 0 || e.house !== s.house || !s.seen[index(e.x, e.y)]) continue;
+      const width = Math.min(82, Math.max(48, e.w * cell * 0.74));
+      const progress = e.job.progress;
+      g.save();
+      g.translate(e.x + e.w / 2, e.y - e.h * 0.09);
+      g.scale(1 / cell, 1 / cell);
+      g.fillStyle = '#20211df2';
+      g.fillRect(-width / 2, -20, width, 15);
+      g.fillStyle = progress >= 1 ? '#9cce95' : '#e1ad5e';
+      g.fillRect(1 - width / 2, -8, (width - 2) * progress, 2);
+      g.fillStyle = '#fff0ce';
+      g.font = 'bold 10px system-ui';
+      g.textAlign = 'center';
+      g.fillText(Math.floor(progress * 100) + '%', 0, -10);
+      g.restore();
+    }
     g.drawImage(this.fog, 0, 0, W, H);
     if (hover && inside(hover.x, hover.y)) {
       const x = Math.floor(hover.x),

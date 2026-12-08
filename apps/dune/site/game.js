@@ -170,7 +170,11 @@ export function storage(s) {
     0,
   );
 }
+function prerequisite(kind) {
+  return types[kind]?.needs || (kind === 'special' ? 'research' : null);
+}
 export function available(s, e, kind) {
+  const need = prerequisite(kind);
   const t = types[kind];
   return !!(
     e &&
@@ -180,8 +184,7 @@ export function available(s, e, kind) {
     kind !== 'yard' &&
     (t.producer === e.kind || (e.kind === 'starport' && tradeGoods.includes(kind))) &&
     t.level <= s.level &&
-    (!t.needs || has(s, t.needs)) &&
-    (kind !== 'special' || has(s, 'research'))
+    (!need || has(s, need) || e.job?.kind === need || e.queue?.some((j) => j.kind === need))
   );
 }
 export const tradeGoods = [
@@ -201,20 +204,57 @@ export function price(s, e, k) {
     : types[k].cost;
 }
 export function produce(s, id, kind) {
-  const e = byId(s, id),
-    t = types[kind];
-  if (s.status !== 'playing' || !available(s, e, kind) || e.job || s.credits < price(s, e, kind))
+  const e = byId(s, id);
+  if (s.status !== 'playing' || !available(s, e, kind) || s.credits < price(s, e, kind))
     return false;
   const paid = price(s, e, kind);
   s.credits -= paid;
-  e.job = { kind, progress: 0, paid };
+  e.orderSerial = (e.orderSerial ?? 0) + 1;
+  const job = { kind, progress: 0, paid, serial: e.orderSerial };
+  if (e.job) (e.queue ??= []).push(job);
+  else e.job = job;
   return true;
 }
-export function cancelJob(s, id) {
+// При отмене раннего заказа возвращаем стоимость построек, потерявших предпосылку.
+function advanceQueue(s, e) {
+  if (!e.queue?.length) return;
+  const planned = new Set([e.job?.kind]);
+  e.queue = e.queue.filter((job) => {
+    const need = prerequisite(job.kind);
+    if (need && !planned.has(need) && !has(s, need, e.house)) {
+      s.credits += job.paid;
+      note(
+        s,
+        nameOf(job.kind, e.house) +
+          ' — заказ снят, возвращено ' +
+          job.paid +
+          ' кр. Требуется ' +
+          types[need].name +
+          '.',
+      );
+      return false;
+    }
+    planned.add(job.kind);
+    return true;
+  });
+  if (!e.job) e.job = e.queue.shift() ?? null;
+}
+export function cancelJob(s, id, position = 0) {
   const e = byId(s, id);
-  if (e?.house !== s.house || !e.job) return;
-  s.credits += e.job.paid ?? types[e.job.kind].cost;
-  e.job = null;
+  if (
+    s.status !== 'playing' ||
+    e?.house !== s.house ||
+    !e.job ||
+    !Number.isInteger(position) ||
+    position < 0 ||
+    position > (e.queue?.length ?? 0)
+  )
+    return false;
+  const job = position === 0 ? e.job : e.queue.splice(position - 1, 1)[0];
+  if (position === 0) e.job = null;
+  s.credits += job.paid ?? types[job.kind].cost;
+  advanceQueue(s, e);
+  return true;
 }
 export function placement(s, kind, x, y) {
   const t = types[kind];
@@ -269,6 +309,7 @@ export function place(s, id, x, y) {
     if (kind === 'refinery') scheduleHarvester(s, b);
   }
   e.job = null;
+  advanceQueue(s, e);
   reveal(s, x + 0.5, y + 0.5, 4);
   note(s, t.name + ' — готово.');
   return true;
@@ -566,6 +607,7 @@ function fight(s, u) {
     }
     v.house = u.house;
     v.job = null;
+    v.queue = [];
     v.repair = false;
     v.hp = Math.max(v.hp, v.max * 0.25);
     u.hp = 0;
@@ -744,6 +786,7 @@ export function tick(s, dt) {
       if (spawn(s, e.job.kind, e.house, center(e))) {
         note(s, nameOf(e.job.kind, e.house) + ' в строю.');
         e.job = null;
+        advanceQueue(s, e);
       }
     }
     if (!e.w) {
@@ -825,7 +868,17 @@ export function tick(s, dt) {
   // Без двора и завода квоту первого сектора выполнить уже невозможно.
   else if (s.level === 1 && !has(s, 'yard') && !has(s, 'refinery')) s.status = 'lost';
 }
-export function restore(raw) {
+function validJob(j) {
+  return (
+    j &&
+    Object.hasOwn(types, j.kind) &&
+    Number.isFinite(j.progress) &&
+    j.progress >= 0 &&
+    j.progress <= 1 &&
+    (j.paid === undefined || (Number.isFinite(j.paid) && j.paid >= 0))
+  );
+}
+export function restore(raw, { live = false } = {}) {
   try {
     const s = JSON.parse(raw);
     if (
@@ -859,7 +912,11 @@ export function restore(raw) {
           e.max > 0 &&
           Array.isArray(e.path) &&
           e.path.every((p) => inside(p.x, p.y)) &&
-          (!e.job || Object.hasOwn(types, e.job.kind)),
+          (!e.job || validJob(e.job)) &&
+          (e.queue === undefined ||
+            (Array.isArray(e.queue) &&
+              (!e.queue.length || e.job) &&
+              e.queue.every((j) => validJob(j) && j.progress === 0 && Number.isFinite(j.paid)))),
       )
     )
       return null;
@@ -893,7 +950,13 @@ export function restore(raw) {
         .filter(([key, ids]) => /^\d$/.test(key) && Array.isArray(ids))
         .map(([key, ids]) => [key, ids.filter(Number.isInteger)]),
     );
-    s.effects = [];
+    s.effects =
+      live && Array.isArray(s.effects)
+        ? s.effects.filter(
+            (f) =>
+              f?.a && f.b && inside(f.a.x, f.a.y) && inside(f.b.x, f.b.y) && Number.isFinite(f.ttl),
+          )
+        : [];
     s.deliveries ??= [];
     return s;
   } catch {

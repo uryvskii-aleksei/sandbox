@@ -868,3 +868,25 @@ dialog .actions button {
     margin-bottom: 12px;
   }
 }
+#inviteLink {
+  width: 100%;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  background: #191b18;
+  color: #fae7ba;
+  font: inherit;
+}
+#roomStatus {
+  font-size: 0.8rem;
+  color: #e1bc87;
+}
+@media (max-width: 650px) {
+  .mast {
+    flex-wrap: wrap;
+  }
+  .mast nav,
+  .gamefoot {
+    flex-wrap: wrap;
+  }
+}

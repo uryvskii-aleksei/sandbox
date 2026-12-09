@@ -265,6 +265,9 @@ small {
   color: var(--red);
   font-size: 1.2rem;
 }
+#rematch {
+  margin-top: 1rem;
+}
 .table-grid {
   margin-top: 1rem;
 }
@@ -424,19 +427,26 @@ small {
 .role-panel .quiet:hover {
   background: #293e35;
 }
-#table:not(.finished) .people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+#clock:empty {
+  display: none;
 }
-#table:not(.finished) .people li {
-  display: inline-flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  background: #213932;
+#start {
+  margin-inline-start: auto;
+}
+#bot-seat {
+  padding-block: 0;
+}
+#add-bot {
+  margin: 0;
+  padding: 0.55rem 0;
   border: 0;
-  padding: 0.35rem 0.7rem;
-  border-radius: 0.35rem;
+  color: var(--ink);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+#add-bot:hover {
+  color: var(--red);
 }
 .people small:empty {
   display: none;
@@ -467,27 +477,13 @@ small {
     grid-template-columns: 1fr;
   }
 }
-.lobby-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  margin-top: 0.85rem;
-}
-.panel .lobby-controls button {
-  margin: 0;
-}
-.lobby-controls button:not(#start),
 .in-lobby #chat-form button {
   color: var(--ink);
   border-color: var(--line);
   background: transparent;
 }
-.lobby-controls button:not(#start):hover,
 .in-lobby #chat-form button:hover {
   background: #293e35;
-}
-#room-link {
-  margin-top: 0.65rem;
 }
 .in-lobby #chat-form label {
   position: absolute;

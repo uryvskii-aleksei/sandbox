@@ -19,6 +19,7 @@ with TemporaryDirectory(dir=root) as tmp:
     for name in ("index.html", "app.js", "style.css", "deck.jpg", "api.cgi", ".htaccess"):
         copy2(root / "site" / name, public / name)
     if args.timeweb:
+        (private / ".htaccess").write_text("Require all denied\n")
         target = json.loads((root / "deploy" / "timeweb.json").read_text())
         with (public / ".htaccess").open("a") as config:
             for env, field in (("MAFIA_PRIVATE", "privatePath"), ("MAFIA_PUBLIC_URL", "url"),

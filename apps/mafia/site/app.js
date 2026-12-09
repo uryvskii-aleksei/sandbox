@@ -12,7 +12,6 @@ const roles = {
 const phases = {
   lobby: 'Лобби',
   night: 'Город засыпает',
-  day: 'Город проснулся',
   vote: 'Голосование',
   finished: 'Партия окончена',
 };
@@ -90,7 +89,7 @@ function roleCard() {
   const [name, help] = roles[state.role];
   $('role-title').textContent = showing ? name : 'Карта закрыта';
   $('role-help').textContent = showing ? help : 'Откройте карту, чтобы узнать свою роль.';
-  $('reveal').textContent = showing ? 'Закрыть карту' : 'Посмотреть карту';
+  $('reveal').hidden = showing;
   $('reveal').setAttribute('aria-expanded', String(showing));
   $('checks').hidden = !showing || !state.checks.length;
   updateList('checks', state.checks, (c) =>
@@ -126,12 +125,11 @@ function playerRow(p, finished) {
 }
 
 function render(data) {
-  const enteringFinish = data.phase === 'finished' && state?.phase !== 'finished';
   if (state && data.game !== state.game) {
     showing = false;
+    $('move-status').textContent = '';
     messageDraft = null;
     $('message').value = '';
-    $('journal').open = false;
   }
   state = data;
   const { phase, players, me, host, move, targets } = data;
@@ -158,9 +156,8 @@ function render(data) {
         : owner
           ? ''
           : 'Ожидаем раздачи организатором.',
-    day: 'Обсудите события ночи. Через две минуты начнётся голосование.',
     night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
-    vote: 'У каждого живого игрока один голос. На решение — одна минута.',
+    vote: 'Обсудите итог ночи и проголосуйте. На решение — одна минута.',
     finished: 'Ваша роль — ' + (roles[data.role]?.[0] ?? '') + '.',
   }[phase];
   if (!self.alive && !finished) $('instruction').textContent += ' Вы выбыли и наблюдаете за игрой.';
@@ -175,22 +172,13 @@ function render(data) {
   tick();
   const privateNight = phase === 'night' && !showing;
   const canMove = !privateNight && targets.length > 0 && !move;
-  $('actions').hidden = !['night', 'vote', 'day'].includes(phase);
-  $('action-title').textContent =
-    phase === 'day' ? 'Дневной совет' : phase === 'vote' ? 'Голос города' : 'Ночной ход';
-  $('action-help').textContent = privateNight
-    ? 'Откройте личную карту, чтобы увидеть свою задачу.'
-    : phase === 'day'
-      ? 'Обсуждение открыто в чате стола.'
-      : move
-        ? 'Ваш выбор принят. Ждём остальных игроков.'
-        : canMove
-          ? phase === 'vote'
-            ? 'Выберите, кого исключить из игры.'
-            : roles[data.role][1]
-          : 'Дождитесь следующего этапа.';
+  $('actions').hidden = !canMove;
+  $('action-title').textContent = phase === 'vote' ? 'Кого исключить?' : 'Ваш ночной ход';
+  if (move && self.alive) {
+    $('instruction').textContent =
+      phase === 'vote' ? 'Ждём остальных голосов.' : 'Ждём остальных ночных ходов.';
+  }
   $('move-form').hidden = !canMove;
-  $('open-vote').hidden = !(owner && phase === 'day');
   const targetKey = data.step + ':' + targets.join();
   if ($('target').dataset.key !== targetKey) {
     $('target').dataset.key = targetKey;
@@ -199,7 +187,7 @@ function render(data) {
       ...players.filter((p) => targets.includes(p.id)).map((p) => new Option(p.name, p.id)),
     );
   }
-  const canChat = self.alive && ['lobby', 'day', 'vote'].includes(phase);
+  const canChat = self.alive && ['lobby', 'vote'].includes(phase);
   $('chat-panel').hidden = !canChat && !data.chat.length;
   $('chat-form').hidden = !canChat;
   $('chat-hint').textContent = canChat
@@ -234,8 +222,7 @@ function render(data) {
   } else {
     updateList('people', members, (p) => playerRow(p, false), botSeat);
   }
-  if (enteringFinish) $('journal').open = true;
-  $('journal').hidden = !data.history.length;
+  $('history-empty').hidden = Boolean(data.history.length);
   updateList('history', data.history.slice().reverse(), (h) => node('li', h));
 }
 
@@ -313,7 +300,6 @@ const actionButtons = {
   leave: '#leave',
   move: '#move-form button',
   chat: '#chat-form button',
-  openVote: '#open-vote',
 };
 async function send(
   action,
@@ -366,13 +352,19 @@ $('rematch').addEventListener('click', () =>
   send('rematch', { step: state.step }, () => $('phase').focus()),
 );
 $('reveal').addEventListener('click', () => {
-  showing = !showing;
+  showing = true;
   render(state);
 });
-$('open-vote').addEventListener('click', () => send('openVote', { step: state.step }));
 $('move-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  send('move', { step: state.step, target: $('target').value });
+  const target = $('target').value;
+  const name = $('target').selectedOptions[0].textContent;
+  const step = state.step;
+  const label = state.phase === 'vote' ? 'Голос принят' : 'Ночной ход принят';
+  send('move', { step, target }, (data) => {
+    const result = data.step !== step ? ' ' + data.history.at(-1) : '';
+    $('move-status').textContent = label + ' · ' + name + '.' + result;
+  });
 });
 $('chat-form').addEventListener('submit', (e) => {
   e.preventDefault();

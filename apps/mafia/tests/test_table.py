@@ -38,9 +38,8 @@ class TableTest(unittest.TestCase):
             self.assertEqual(night["role"], "mafia")
             with self.assertRaises(Problem):
                 self.call(1, "addBot", seats=5)
-            day = self.call(1, "move", step=night["step"], target=night["targets"][0])
-            self.assertEqual(day["phase"], "day")
-            vote = self.call(1, "openVote", step=day["step"])
+            vote = self.call(1, "move", step=night["step"], target=night["targets"][0])
+            self.assertEqual(vote["phase"], "vote")
             end = self.call(1, "move", step=vote["step"], target=vote["targets"][0])
             self.assertEqual(end["winner"], "city")
 
@@ -86,9 +85,8 @@ class TableTest(unittest.TestCase):
                 patch("game.secrets.choice", side_effect=lambda ids: ids[0]):
             night = self.call(1, "start", step=first["step"])
             self.call(1, "move", step=night["step"], target=victim)
-            day = self.call(2, "move", step=night["step"], target=host)
-            self.assertTrue(day["checks"])
-            vote = self.call(1, "openVote", step=day["step"])
+            vote = self.call(2, "move", step=night["step"], target=host)
+            self.assertTrue(vote["checks"])
             self.call(1, "move", step=vote["step"], target=guest)
             end = self.call(2, "move", step=vote["step"], target=host)
         self.assertEqual(end["phase"], "finished")
@@ -120,7 +118,7 @@ class TableTest(unittest.TestCase):
             night = self.call(1, "start")
         self.assertEqual(night["role"], "citizen")
         self.now += 3
-        self.assertEqual(self.call(1)["phase"], "day")
+        self.assertEqual(self.call(1)["phase"], "vote")
 
     def test_bots_never_become_hosts(self):
         self.call(1, "addBot", seats=1)
@@ -164,7 +162,7 @@ class TableTest(unittest.TestCase):
         self.move(detective, mafia)
         self.move(doctor, citizen)
         day = self.call(detective)
-        self.assertEqual(day["phase"], "day")
+        self.assertEqual(day["phase"], "vote")
         self.assertEqual(day["checks"], [{"round": 1, "name": f"Игрок {mafia}", "mafia": True}])
         self.assertEqual(self.call(citizen)["checks"], [])
         self.assertTrue(all(p["alive"] for p in day["players"]))
@@ -172,7 +170,6 @@ class TableTest(unittest.TestCase):
         self.call(citizen, "chat", **chat)
         self.call(citizen, "chat", **chat)
         self.assertEqual(len(self.call(doctor)["chat"]), 1)
-        self.call(1, "openVote", step=day["step"])
         for i in self.ids:
             self.move(i, citizen if i == mafia else mafia)
         final = self.call(doctor)
@@ -188,7 +185,6 @@ class TableTest(unittest.TestCase):
         self.move(second, b)
         self.now += 76
         self.assertTrue(all(p["alive"] for p in self.call(first)["players"]))
-        self.now += 121
         self.assertEqual(self.call(a)["phase"], "vote")
         self.move(first, a)
         self.move(second, b)
@@ -199,7 +195,6 @@ class TableTest(unittest.TestCase):
         self.assertFalse(next(p["alive"] for p in self.call(a)["players"] if p["id"] == self.ids[a]))
         with self.assertRaises(Problem):
             self.call(a, "chat", text="Подсказка", messageId="dead", step=self.call(a)["step"])
-        self.now += 121
         self.move(first, b)
         self.now += 61
         self.assertEqual(self.call(c)["phase"], "night")
@@ -259,7 +254,7 @@ class TableTest(unittest.TestCase):
         self.now += 76
         with self.assertRaises(Problem):
             self.call(1, "move", step=step, target=self.ids[2])
-        self.assertEqual(self.call(1)["phase"], "day")
+        self.assertEqual(self.call(1)["phase"], "vote")
         self.now += 86400
         with self.assertRaises(Problem):
             self.call(1)

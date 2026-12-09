@@ -5,7 +5,7 @@ from collections import Counter
 
 MIN_PLAYERS = 4
 MAX_PLAYERS = 12
-DURATION = {"night": 75, "day": 120, "vote": 60}
+DURATION = {"night": 75, "vote": 60}
 
 
 class Problem(Exception):
@@ -151,7 +151,7 @@ def advance(room, now):
         room["winner"] = "city" if mafias == 0 else "mafia"
         phase(room, "finished", now)
     elif current == "night":
-        phase(room, "day", now)
+        phase(room, "vote", now)
     else:
         room["round"] += 1
         phase(room, "night", now)
@@ -184,11 +184,6 @@ def act(room, pid, action, payload, now):
         lobby = new_room()
         lobby.update(players=players, host=pid, step=room["step"] + 1, game=room.get("game", 1) + 1)
         room.update(lobby)
-    elif action == "openVote":
-        host_only(room, pid)
-        if room["phase"] != "day":
-            raise Problem("Обсуждение уже закончилось.", 409)
-        advance(room, now)
     elif action == "move":
         target = payload.get("target")
         if target not in targets(room, pid):

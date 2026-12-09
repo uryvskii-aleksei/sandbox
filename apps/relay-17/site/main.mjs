@@ -1122,10 +1122,6 @@ function setup(view) {
       closeMapMenu();
       clearInput();
     },
-    leaveGame: () => {
-      coop?.reset();
-      switchGame();
-    },
     loadGame(saved) {
       coop?.reset();
       switchGame(saved ?? undefined);

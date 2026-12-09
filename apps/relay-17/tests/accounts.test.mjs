@@ -1,3 +1,4 @@
+import { checkGuestRegistration } from './guest-cases.mjs';
 import { checkRoom } from './room-cases.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -286,4 +287,10 @@ test('приглашение, общая карта, права записи и 
   const server = await serve(':memory:');
   t.after(() => server.close());
   await checkRoom(server.origin);
+});
+
+test('регистрация переносит гостевую смену и лучший результат', async (t) => {
+  const host = await serve(':memory:');
+  t.after(host.close);
+  await checkGuestRegistration(host.origin);
 });

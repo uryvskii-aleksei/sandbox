@@ -107,33 +107,32 @@ function render(data) {
     owner = host === me;
   $('entry').hidden = true;
   $('table').hidden = false;
-  $('round').textContent = lobby ? 'Закрытый стол' : 'Круг ' + data.round;
+  $('table').classList.toggle('in-lobby', lobby);
+  $('round').hidden = lobby;
+  $('round').textContent = 'Круг ' + data.round;
   $('phase').textContent = finished
     ? data.winner === 'city'
       ? 'Город победил'
       : 'Мафия победила'
     : phases[phase];
   $('instruction').textContent = {
-    lobby: owner
-      ? 'Пригласите друзей или добавьте ботов. Для игры в одиночку добавьте четырёх ботов.'
-      : 'Вы за столом. Организатор начнёт партию, когда все будут в сборе.',
+    lobby: '',
     day: 'Обсудите события ночи. Через две минуты начнётся голосование.',
     night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
     vote: 'У каждого живого игрока один голос. На решение — одна минута.',
     finished: 'Все карты открыты. Состав команд виден в списке игроков.',
   }[phase];
   if (!self.alive && !finished) $('instruction').textContent += ' Вы выбыли и наблюдаете за игрой.';
-  $('count').textContent = String(players.length);
+  $('count').textContent = lobby ? players.length + ' / 12' : String(players.length);
   $('lobby').hidden = !lobby;
   $('leave').hidden = !lobby;
   $('seats-info').textContent =
-    'За столом ' +
-    players.length +
-    ' из 12. ' +
-    (players.length < 5
-      ? 'До раздачи нужно ещё ' + (5 - players.length) + '.'
-      : 'Можно начинать партию.');
-  $('share-lobby').hidden = !owner || !lobby;
+    players.length < 5
+      ? 'Для раздачи нужно минимум пять игроков.'
+      : owner
+        ? 'Все готово к раздаче.'
+        : 'Ожидаем раздачи организатором.';
+  $('copy-link').hidden = !owner || !lobby;
   if (owner && lobby) $('room-link').value = new URL(roomPath(room), location.origin).href;
   $('add-bot').hidden = !owner || !lobby || players.length >= 12;
   $('start').hidden = !owner || !lobby;
@@ -320,6 +319,7 @@ $('copy-link').addEventListener('click', async () => {
     await navigator.clipboard.writeText(input.value);
     $('copy-status').textContent = 'Ссылка скопирована. Отправьте её друзьям.';
   } catch {
+    input.hidden = false;
     input.focus();
     input.select();
     $('copy-status').textContent = 'Выделенная ссылка готова к копированию.';

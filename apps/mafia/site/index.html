@@ -65,20 +65,27 @@
         </div>
         <p class="lead" id="instruction"></p>
         <div class="table-grid">
+          <aside>
+            <section class="panel">
+              <h2>За столом <small id="count"></small></h2>
+              <ul id="people" class="people"></ul>
+            </section>
+            <section class="panel" id="journal" hidden>
+              <h2>Ход партии</h2>
+              <ol id="history" class="history"></ol>
+            </section>
+          </aside>
           <div class="play-column">
             <section class="panel" id="lobby">
               <h2>Сбор игроков</h2>
               <p id="seats-info"></p>
-              <div id="share-lobby" hidden>
-                <label for="room-link">Ссылка на лобби</label>
-                <div class="entry-input">
-                  <input id="room-link" readonly type="url" />
-                  <button type="button" id="copy-link">Скопировать ссылку</button>
-                </div>
-                <p id="copy-status" role="status"></p>
+              <div class="lobby-controls">
+                <button type="button" id="copy-link" hidden>Скопировать ссылку</button>
+                <button id="add-bot" hidden>Добавить бота</button>
+                <button id="start" hidden>Раздать карты</button>
               </div>
-              <button id="add-bot" hidden>Добавить бота</button>
-              <button id="start" hidden>Раздать карты</button>
+              <input id="room-link" aria-label="Ссылка на лобби" readonly type="url" hidden />
+              <p id="copy-status" role="status"></p>
             </section>
             <section class="panel role-panel" id="private" hidden>
               <p class="eyebrow">Личная карта</p>
@@ -116,16 +123,6 @@
               <p id="chat-hint"></p>
             </section>
           </div>
-          <aside>
-            <section class="panel">
-              <h2>За столом <small id="count"></small></h2>
-              <ul id="people" class="people"></ul>
-            </section>
-            <section class="panel" id="journal" hidden>
-              <h2>Ход партии</h2>
-              <ol id="history" class="history"></ol>
-            </section>
-          </aside>
         </div>
         <button class="quiet leave" id="leave" hidden>Покинуть комнату</button>
         <a class="text-link" href="/mafia/">На стартовую страницу →</a>

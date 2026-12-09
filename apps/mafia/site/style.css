@@ -421,3 +421,93 @@ aside {
     padding-block: 0.8rem;
   }
 }
+
+/* В партии слева остаются личная карта и ход, справа — участники и история. */
+@media (min-width: 38.01rem) {
+  .table-grid > aside {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .table-grid > .play-column {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+#table.in-lobby {
+  max-width: 54rem;
+  margin-inline: auto;
+}
+.in-lobby .table-heading h1 {
+  font-size: clamp(2.5rem, 5vw, 4rem);
+}
+.in-lobby .table-grid,
+.in-lobby .play-column,
+.in-lobby aside {
+  display: block;
+}
+.in-lobby .table-grid {
+  margin-top: 0.8rem;
+}
+.in-lobby .panel {
+  background: transparent;
+  padding: 1.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.in-lobby .panel h2 {
+  font-size: 1.65rem;
+}
+.in-lobby .people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.in-lobby .people li {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  background: #213932;
+  border: 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.35rem;
+}
+.in-lobby .people small:empty {
+  display: none;
+}
+.lobby-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.85rem;
+}
+.panel .lobby-controls button {
+  margin: 0;
+}
+.lobby-controls button:not(#start),
+.in-lobby #chat-form button {
+  color: var(--ink);
+  border-color: var(--line);
+  background: transparent;
+}
+.lobby-controls button:not(#start):hover,
+.in-lobby #chat-form button:hover {
+  background: #293e35;
+}
+#room-link {
+  margin-top: 0.65rem;
+}
+.in-lobby #chat-form label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.in-lobby #leave {
+  margin-top: 0.25rem;
+}
+.in-lobby > .text-link {
+  display: none;
+}

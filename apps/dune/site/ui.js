@@ -42,6 +42,15 @@ import { CoOp } from './coop.js';
 import { accountRequest, Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
+const cameraBindings = {
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  up: ['KeyW', 'ArrowUp'],
+  down: ['KeyS', 'ArrowDown'],
+};
+const cameraCodes = new Set(Object.values(cameraBindings).flat());
+const heldCameraKeys = new Set();
+const held = (direction) => cameraBindings[direction].some((code) => heldCameraKeys.has(code));
 initProductionHelp();
 const music = initMusic($('music'));
 const setup = matchSetup();
@@ -398,6 +407,7 @@ for (const b of document.querySelectorAll('[data-mode]'))
   b.onclick = () => chooseMode(b.dataset.mode);
 chooseMode(lobbyMode);
 function lobby() {
+  heldCameraKeys.clear();
   music.reset();
   if (s && lobbyMode === 'skirmish') setup.newSeed();
   closeProductionHelp();
@@ -420,6 +430,7 @@ function closeModal() {
   previous = 0;
 }
 function modal(type, tag, title, paragraphs, actions) {
+  heldCameraKeys.clear();
   edgePointer = null;
   closeModal();
   paused = true;
@@ -457,15 +468,16 @@ function showHelp() {
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Левая кнопка выбирает юнит или здание. Правой кнопкой укажите место для движения, противника для атаки или поле пряности для харвестера.',
       'Правый щелчок по своему харвестеру назначает выбранные боевые юниты охраной. Новый приказ снимает сопровождение.',
-      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Для прокрутки задержите мышь у свободного края карты. В углу карта движется по диагонали. При выделении рамкой камера остаётся на месте. Также можно перетаскивать карту правой или средней кнопкой, пальцем или нажать на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Для прокрутки задержите мышь у свободного края карты. В углу карта движется по диагонали. При выделении рамкой камера остаётся на месте. Также можно перетаскивать карту правой или средней кнопкой, пальцем или нажать на миникарту. Колесо меняет масштаб. WASD или стрелки перемещают карту. Shift + стрелки двигают прицел по клеткам, Enter выбирает клетку. Tab переходит между кнопками.',
       'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
-      'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
+      'Пробел или Esc — пауза. Home — к базе. M — движение, F — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
     ],
     [['Понятно', closeModal]],
   );
 }
 $('help').onclick = showHelp;
 function enter(game, replay = false) {
+  heldCameraKeys.clear();
   music.reset();
   motion = null;
   readyPanel = false;
@@ -1102,6 +1114,7 @@ const canvas = $('field');
 canvas.oncontextmenu = (ev) => ev.preventDefault();
 canvas.onpointerdown = (ev) => {
   if (!s || paused || ev.button > 2) return;
+  heldCameraKeys.clear();
   canvas.focus({ preventScroll: true });
   edgePointer = null;
   drag = {
@@ -1165,8 +1178,10 @@ canvas.onpointerleave = () => {
   if (!drag) hover = null;
 };
 window.addEventListener('blur', () => {
+  heldCameraKeys.clear();
   edgePointer = null;
 });
+canvas.addEventListener('blur', () => heldCameraKeys.clear());
 window.addEventListener('resize', () => {
   edgePointer = null;
 });
@@ -1186,6 +1201,17 @@ $('mini').onpointerdown = (ev) => {
   };
   paint();
 };
+function panWithKeys(seconds) {
+  const dx = Number(held('right')) - Number(held('left'));
+  const dy = Number(held('down')) - Number(held('up'));
+  if (!dx && !dy) return;
+  const { x, y } = s.camera;
+  field.pan(s, dx, dy, seconds);
+  hover = hover
+    ? { x: hover.x + (s.camera.x - x), y: hover.y + (s.camera.y - y) }
+    : { ...s.camera };
+}
+document.addEventListener('keyup', (ev) => heldCameraKeys.delete(ev.code));
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && closeProductionHelp()) {
     ev.preventDefault();
@@ -1225,6 +1251,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.ctrlKey) return;
   if (ev.code === 'Space' && ev.target.tagName === 'BUTTON') return;
   if (ev.code === 'Escape') {
+    ev.preventDefault();
     if (mode) {
       mode = '';
       lastPanel = '';
@@ -1241,7 +1268,18 @@ document.addEventListener('keydown', (ev) => {
     home();
     return;
   }
-  if (ev.key.startsWith('Arrow')) {
+  if (cameraCodes.has(ev.code) && !(ev.shiftKey && ev.code.startsWith('Arrow'))) {
+    ev.preventDefault();
+    if (drag || ev.repeat || heldCameraKeys.has(ev.code)) return;
+    canvas.focus({ preventScroll: true });
+    edgePointer = null;
+    const starting = heldCameraKeys.size === 0;
+    heldCameraKeys.add(ev.code);
+    if (starting) panWithKeys(1 / 60);
+    return;
+  }
+  if (ev.shiftKey && ev.code.startsWith('Arrow')) {
+    heldCameraKeys.clear();
     edgePointer = null;
     ev.preventDefault();
     canvas.focus({ preventScroll: true });
@@ -1267,7 +1305,7 @@ document.addEventListener('keydown', (ev) => {
   if (!u || u.w) return;
   if (ev.code === 'KeyM') setMode('move');
   const units = controllable(s, selection);
-  if (ev.code === 'KeyA' && units.some((v) => types[v.kind].damage)) setMode('attack');
+  if (ev.code === 'KeyF' && units.some((v) => types[v.kind].damage)) setMode('attack');
   if (units.some((v) => v.kind === 'harvester')) {
     if (ev.code === 'KeyH') setMode('harvest');
     if (ev.code === 'KeyR') issueUnits(units, 'return');
@@ -1338,7 +1376,7 @@ function control(e) {
       $('selectedName').textContent = 'Выделено юнитов · ' + units.length;
       action('Движение', 'M', () => setMode('move'), false, mode === 'move');
       if (units.some((u) => types[u.kind].damage))
-        action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
+        action('Атака', 'F', () => setMode('attack'), false, mode === 'attack');
       if (units.some((u) => u.kind === 'harvester')) {
         action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
         action('На завод', 'R', () => issueUnits(units, 'return'));
@@ -1507,7 +1545,7 @@ function control(e) {
     } else {
       action('Движение', 'M', () => setMode('move'), false, mode === 'move');
       if (types[e.kind].damage)
-        action('Атака', 'A', () => setMode('attack'), false, mode === 'attack');
+        action('Атака', 'F', () => setMode('attack'), false, mode === 'attack');
       if (e.kind === 'harvester') {
         action('Добыча', 'H', () => setMode('harvest'), false, mode === 'harvest');
         action('На завод', 'R', () => issueUnits([e], 'return'));
@@ -1642,9 +1680,13 @@ function paint() {
 }
 function frame(now) {
   if (s && (!paused || (coop.room?.writer && !hostPaused())) && !document.hidden) {
-    if (!paused && previous && edgePointer && !drag && s.status === 'playing') {
-      const point = field.panAtEdge(s, edgePointer, now, Math.min(0.08, (now - previous) / 1000));
-      if (point) hover = point;
+    if (!paused && previous && !drag && s.status === 'playing') {
+      const seconds = Math.min(0.08, (now - previous) / 1000);
+      if (heldCameraKeys.size) panWithKeys(seconds);
+      else if (edgePointer) {
+        const point = field.panAtEdge(s, edgePointer, now, seconds);
+        if (point) hover = point;
+      }
     }
     if (!guest() && previous) acc += Math.min(0.2, (now - previous) / 1000) * s.speed;
     while (!guest() && acc >= 0.1 && s.status === 'playing') {
@@ -1675,6 +1717,7 @@ function frame(now) {
 document.addEventListener('visibilitychange', () => {
   previous = 0;
   if (document.hidden) {
+    heldCameraKeys.clear();
     edgePointer = null;
     persist();
   }

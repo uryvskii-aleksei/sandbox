@@ -16,6 +16,7 @@ const phases = {
   vote: 'Голосование',
   finished: 'Партия окончена',
 };
+const minPlayers = 4;
 const roomPath = (id) => '/mafia/room/' + id;
 const pathRoom = location.pathname.match(/^\/mafia\/room\/([a-f0-9]{32})\/?$/)?.[1];
 const legacyRoom =
@@ -143,8 +144,8 @@ function render(data) {
   $('lobby').hidden = !lobby;
   $('leave').hidden = !lobby;
   $('seats-info').textContent =
-    players.length < 5
-      ? 'Для раздачи нужно минимум пять игроков.'
+    players.length < minPlayers
+      ? 'Для раздачи нужны хотя бы ' + minPlayers + ' игрока.'
       : owner
         ? 'Все готово к раздаче.'
         : 'Ожидаем раздачи организатором.';
@@ -152,7 +153,7 @@ function render(data) {
   if (owner && lobby) $('room-link').value = new URL(roomPath(room), location.origin).href;
   $('add-bot').hidden = !owner || !lobby || players.length >= 12;
   $('start').hidden = !owner || !lobby;
-  $('start').disabled = players.length < 5;
+  $('start').disabled = players.length < minPlayers;
   $('private').hidden = !data.role || finished;
   roleCard();
   tick();
@@ -317,7 +318,7 @@ async function send(action, fields, onSuccess) {
     );
   } finally {
     button.textContent = label;
-    button.disabled = action === 'start' && (state?.players.length ?? 0) < 5;
+    button.disabled = action === 'start' && (state?.players.length ?? 0) < minPlayers;
     busy = false;
   }
 }

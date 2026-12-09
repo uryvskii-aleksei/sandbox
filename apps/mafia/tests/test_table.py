@@ -44,6 +44,49 @@ class TableTest(unittest.TestCase):
             end = self.call(1, "move", step=vote["step"], target=vote["targets"][0])
             self.assertEqual(end["winner"], "city")
 
+    def test_rematch_restores_the_same_table_before_a_fresh_deal(self):
+        guest = self.call(2, "join", name="Гость")["me"]
+        for seats in (2, 3):
+            self.call(1, "addBot", seats=seats)
+        first = self.call(1)
+        host = first["host"]
+        victim = first["players"][-1]["id"]
+        self.call(1, "chat", step=first["step"], text="Первая партия", messageId="first")
+        with self.assertRaises(Problem):
+            self.call(1, "rematch", step=first["step"])
+
+        roles = ["mafia", "detective", "doctor", "citizen"]
+        with patch("game.secrets.SystemRandom.shuffle", side_effect=lambda deck: deck.sort(key=roles.index)), \
+                patch("game.secrets.choice", side_effect=lambda ids: ids[0]):
+            night = self.call(1, "start", step=first["step"])
+            self.call(1, "move", step=night["step"], target=victim)
+            day = self.call(2, "move", step=night["step"], target=host)
+            self.assertTrue(day["checks"])
+            vote = self.call(1, "openVote", step=day["step"])
+            self.call(1, "move", step=vote["step"], target=guest)
+            end = self.call(2, "move", step=vote["step"], target=host)
+        self.assertEqual(end["phase"], "finished")
+        self.assertFalse(next(p for p in end["players"] if p["id"] == host)["alive"])
+        with self.assertRaises(Problem) as denied:
+            self.call(2, "rematch", step=end["step"])
+        self.assertEqual(denied.exception.status, 403)
+        lobby = self.call(1, "rematch", step=end["step"])
+        self.assertEqual(lobby["players"], first["players"])
+        self.assertEqual((lobby["host"], self.call(2)["me"]), (host, guest))
+        for field in ("phase", "role", "checks", "history", "chat", "winner", "round", "deadline", "move", "targets"):
+            self.assertEqual(self.call(2)[field], first[field], field)
+        self.assertGreater(lobby["step"], end["step"])
+        self.assertTrue(self.call(3)["joinable"])
+        with self.assertRaises(Problem):
+            self.call(1, "rematch", step=end["step"])
+        with self.assertRaises(Problem):
+            self.call(1, "start", step=first["step"])
+        with patch("game.secrets.SystemRandom.shuffle", side_effect=lambda deck: deck.reverse()):
+            second = self.call(1, "start", step=lobby["step"])
+        self.assertEqual((second["phase"], second["round"], second["role"]), ("night", 1, "citizen"))
+        self.assertEqual(len(second["history"]), 1)
+        self.assertGreater(second["game"], night["game"])
+
     def test_bots_finish_night_without_a_human_move(self):
         for size in range(1, 5):
             self.call(1, "addBot", seats=size)

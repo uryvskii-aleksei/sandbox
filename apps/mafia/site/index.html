@@ -61,9 +61,11 @@
             <p class="eyebrow" id="round"></p>
             <h1 id="phase"></h1>
           </div>
+          <button type="button" id="start" hidden>Раздать карты</button>
           <span id="clock" class="clock"></span>
         </div>
         <p class="lead" id="instruction"></p>
+        <button type="button" id="rematch" hidden>Сыграть ещё</button>
         <div class="table-grid">
           <section class="panel role-panel" id="private" hidden>
             <p class="eyebrow">Личная карта</p>
@@ -86,18 +88,11 @@
           </section>
           <section class="panel" id="roster">
             <h2><span id="roster-title">За столом</span> <small id="count"></small></h2>
-            <ul id="people" class="people"></ul>
-          </section>
-          <section class="panel" id="lobby">
-            <h2>Сбор игроков</h2>
-            <p id="seats-info"></p>
-            <div class="lobby-controls">
-              <button type="button" id="copy-link" hidden>Скопировать ссылку</button>
-              <button id="add-bot" hidden>Добавить бота</button>
-              <button id="start" hidden>Раздать карты</button>
-            </div>
-            <input id="room-link" aria-label="Ссылка на лобби" readonly type="url" hidden />
-            <p id="copy-status" role="status"></p>
+            <ul id="people" class="people">
+              <li id="bot-seat" hidden>
+                <button type="button" id="add-bot">Добавить бота</button>
+              </li>
+            </ul>
           </section>
           <details class="panel" id="journal" hidden>
             <summary>Ход партии</summary>

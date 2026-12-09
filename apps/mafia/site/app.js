@@ -23,6 +23,7 @@ const legacyRoom =
   location.pathname === '/mafia/' && location.hash.match(/^#room=([a-f0-9]{32})$/)?.[1];
 let room = pathRoom || legacyRoom || '';
 if (room) history.replaceState(null, '', roomPath(room));
+const botSeat = $('bot-seat');
 let state;
 let busy = false;
 let pendingRequest;
@@ -63,13 +64,14 @@ async function api(action, fields = {}) {
   return data;
 }
 
-function updateList(id, data, build) {
+function updateList(id, data, build, lastRow) {
   const container = $(id);
   const fingerprint = JSON.stringify(data);
   if (container.dataset.list === fingerprint) return;
   container.dataset.list = fingerprint;
   const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 8;
   container.replaceChildren(...data.map(build));
+  if (lastRow) container.append(lastRow);
   if (id === 'messages' && atBottom) container.scrollTop = container.scrollHeight;
 }
 
@@ -114,6 +116,12 @@ function playerRow(p, finished) {
 
 function render(data) {
   const enteringFinish = data.phase === 'finished' && state?.phase !== 'finished';
+  if (state && data.game !== state.game) {
+    showing = false;
+    messageDraft = null;
+    $('message').value = '';
+    $('journal').open = false;
+  }
   state = data;
   const { phase, players, me, host, move, targets } = data;
   const self = players.find((p) => p.id === me);
@@ -133,7 +141,12 @@ function render(data) {
       : 'Мафия победила'
     : phases[phase];
   $('instruction').textContent = {
-    lobby: '',
+    lobby:
+      players.length < minPlayers
+        ? 'Для раздачи нужны хотя бы четыре игрока.'
+        : owner
+          ? ''
+          : 'Ожидаем раздачи организатором.',
     day: 'Обсудите события ночи. Через две минуты начнётся голосование.',
     night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
     vote: 'У каждого живого игрока один голос. На решение — одна минута.',
@@ -141,17 +154,9 @@ function render(data) {
   }[phase];
   if (!self.alive && !finished) $('instruction').textContent += ' Вы выбыли и наблюдаете за игрой.';
   $('count').textContent = lobby ? players.length + ' / 12' : String(players.length);
-  $('lobby').hidden = !lobby;
   $('leave').hidden = !lobby;
-  $('seats-info').textContent =
-    players.length < minPlayers
-      ? 'Для раздачи нужны хотя бы ' + minPlayers + ' игрока.'
-      : owner
-        ? 'Все готово к раздаче.'
-        : 'Ожидаем раздачи организатором.';
-  $('copy-link').hidden = !owner || !lobby;
-  if (owner && lobby) $('room-link').value = new URL(roomPath(room), location.origin).href;
-  $('add-bot').hidden = !owner || !lobby || players.length >= 12;
+  $('rematch').hidden = !finished || !owner;
+  botSeat.hidden = !owner || !lobby || players.length >= 12;
   $('start').hidden = !owner || !lobby;
   $('start').disabled = players.length < minPlayers;
   $('private').hidden = !data.role || finished;
@@ -215,7 +220,7 @@ function render(data) {
       return group;
     });
   } else {
-    updateList('people', members, (p) => playerRow(p, false));
+    updateList('people', members, (p) => playerRow(p, false), botSeat);
   }
   if (enteringFinish) $('journal').open = true;
   $('journal').hidden = !data.history.length;
@@ -291,6 +296,7 @@ const actionButtons = {
   create: '#enter',
   join: '#enter',
   start: '#start',
+  rematch: '#rematch',
   addBot: '#add-bot',
   leave: '#leave',
   move: '#move-form button',
@@ -332,18 +338,6 @@ $('entry-form').addEventListener('submit', (e) => {
   }
   send(joining ? 'join' : 'create', { name: $('name').value.trim() });
 });
-$('copy-link').addEventListener('click', async () => {
-  const input = $('room-link');
-  try {
-    await navigator.clipboard.writeText(input.value);
-    $('copy-status').textContent = 'Ссылка скопирована. Отправьте её друзьям.';
-  } catch {
-    input.hidden = false;
-    input.focus();
-    input.select();
-    $('copy-status').textContent = 'Выделенная ссылка готова к копированию.';
-  }
-});
 $('leave').addEventListener('click', () =>
   send('leave', {}, () => {
     if (recall('lastRoom') === room) localStorage.removeItem('mafia.lastRoom');
@@ -351,7 +345,10 @@ $('leave').addEventListener('click', () =>
   }),
 );
 $('add-bot').addEventListener('click', () => send('addBot', { seats: state.players.length }));
-$('start').addEventListener('click', () => send('start', {}));
+$('start').addEventListener('click', () => send('start', { step: state.step }));
+$('rematch').addEventListener('click', () =>
+  send('rematch', { step: state.step }, () => $('phase').focus()),
+);
 $('reveal').addEventListener('click', () => {
   showing = !showing;
   render(state);

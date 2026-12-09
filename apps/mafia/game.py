@@ -161,12 +161,22 @@ def act(room, pid, action, payload, now):
     if action == "addBot":
         add_bot(room, pid, payload.get("seats"))
         return
-    if action == "start":
+    if action == "start" and payload.get("step", room["step"]) == room["step"]:
         start(room, pid, now)
         return
     if payload.get("step") != room["step"]:
         raise Problem("Этап изменился. Обновите стол.", 409)
-    if action == "openVote":
+    if action == "rematch":
+        host_only(room, pid)
+        if room["phase"] != "finished":
+            raise Problem("Сыграть ещё можно после окончания партии.", 409)
+        players = room["players"]
+        for player in players.values():
+            player.update(alive=True, role=None, checks=[])
+        lobby = new_room()
+        lobby.update(players=players, host=pid, step=room["step"] + 1, game=room.get("game", 1) + 1)
+        room.update(lobby)
+    elif action == "openVote":
         host_only(room, pid)
         if room["phase"] != "day":
             raise Problem("Обсуждение уже закончилось.", 409)
@@ -207,7 +217,7 @@ def view(room, pid):
         if room["phase"] == "finished" or (player["role"] == "mafia" and p["role"] == "mafia"):
             public["role"] = p["role"]
         people.append(public)
-    return {"phase": room["phase"], "round": room["round"], "step": room["step"],
+    return {"game": room.get("game", 1), "phase": room["phase"], "round": room["round"], "step": room["step"],
             "deadline": room["deadline"], "winner": room["winner"], "players": people,
             "host": room["host"], "me": pid, "role": player["role"], "checks": player["checks"],
             "targets": targets(room, pid), "move": room["moves"].get(pid),

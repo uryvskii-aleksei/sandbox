@@ -7,8 +7,8 @@
     <meta name="theme-color" content="#141116" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Wave — видеорадио Amodu</title>
-    <link rel="stylesheet" href="./styles.css?v=17" />
-    <script type="module" src="./radio.mjs?v=20"></script>
+    <link rel="stylesheet" href="./styles.css?v=18" />
+    <script type="module" src="./radio.mjs?v=21"></script>
   </head>
   <body>
     <canvas class="soundscape" id="soundscape" aria-hidden="true"></canvas>
@@ -174,14 +174,6 @@
             <span class="symbol like" aria-hidden="true"></span>
           </button>
         </div>
-        <div class="station-actions">
-          <button class="text-button" id="discoveries" type="button" aria-pressed="false">
-            Больше открытий
-          </button>
-          <button class="text-button" id="open-later" type="button" aria-haspopup="dialog">
-            Посмотреть позже
-          </button>
-        </div>
         <div class="station-context" id="seed-status" hidden>
           <span id="seed-title" role="status"></span>
           <button class="text-button" id="clear-seed" type="button">Вернуться к волне</button>
@@ -205,9 +197,6 @@
       <p id="clip-credit" class="clip-credit"></p>
       <div class="clip-actions">
         <button class="text-button" id="start-seed" type="button">Ещё в духе этого клипа</button>
-        <button class="text-button" id="bookmark" type="button" aria-pressed="false">
-          Посмотреть позже
-        </button>
         <button class="text-button" id="share-clip" type="button">
           Скопировать ссылку на клип
         </button>
@@ -217,17 +206,6 @@
       <p class="clip-links">
         <a id="video-source" target="_blank" rel="noopener">RUTUBE</a>
       </p>
-    </dialog>
-
-    <dialog class="profile-surface" id="later-dialog" aria-labelledby="later-title">
-      <div class="dialog-header">
-        <h2 id="later-title">Посмотреть позже</h2>
-        <form method="dialog">
-          <button class="control close" type="submit" aria-label="Закрыть">×</button>
-        </form>
-      </div>
-      <p class="message" id="later-status" role="status"></p>
-      <ul class="clip-list" id="later-clips"></ul>
     </dialog>
 
     <dialog class="profile-surface" id="profile-dialog" aria-labelledby="profile-title">
@@ -246,9 +224,6 @@
       </section>
       <p class="message" id="profile-status" role="status"></p>
       <div class="profile-sections" id="profile-sections">
-        <button class="text-button" id="profile-later" type="button" aria-haspopup="dialog">
-          Посмотреть позже
-        </button>
         <details open>
           <summary>Понравившиеся <span id="liked-count"></span></summary>
           <p class="message" id="liked-empty"></p>
@@ -258,6 +233,11 @@
           <summary>Не понравившиеся <span id="disliked-count"></span></summary>
           <p class="message" id="disliked-empty"></p>
           <ul class="clip-list" id="disliked-clips"></ul>
+        </details>
+        <details id="saved-clips" hidden>
+          <summary>Отложенные клипы <span id="later-count"></span></summary>
+          <p class="message" id="later-status" role="status"></p>
+          <ul class="clip-list" id="later-clips"></ul>
         </details>
         <details>
           <summary>Подписки на волны <span id="subscriptions-count"></span></summary>

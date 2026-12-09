@@ -535,3 +535,20 @@ a:focus-visible {
     sans-serif;
   letter-spacing: -0.07em;
 }
+
+.project-mafia {
+  --project-surface: #f5eee3;
+  --project-text: #253c34;
+  --project-description: #495b50;
+  --project-border: #d9cdbb;
+}
+.project-mafia h2 {
+  font-family: Georgia, serif;
+}
+.mafia-link {
+  background: #25483d;
+}
+.mafia-link:hover,
+.mafia-link:active {
+  background: #18362d;
+}

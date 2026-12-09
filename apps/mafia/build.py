@@ -19,9 +19,12 @@ with TemporaryDirectory(dir=root) as tmp:
     private.mkdir()
     for name in ("index.html", "app.js", "style.css", "deck.jpg", "api.cgi", ".htaccess"):
         copy2(root / "site" / name, public / name)
-    script_hash = hashlib.sha256((public / "app.js").read_bytes()).hexdigest()[:16]
     index = public / "index.html"
-    index.write_text(index.read_text().replace('src="/mafia/app.js"', f'src="/mafia/app.js?v={script_hash}"'))
+    html = index.read_text()
+    for asset in ("app.js", "style.css"):
+        version = hashlib.sha256((public / asset).read_bytes()).hexdigest()[:16]
+        html = html.replace(f'"/mafia/{asset}"', f'"/mafia/{asset}?v={version}"')
+    index.write_text(html)
     if args.timeweb:
         (private / ".htaccess").write_text("Require all denied\n")
         target = json.loads((root / "deploy" / "timeweb.json").read_text())

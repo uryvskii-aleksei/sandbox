@@ -69,17 +69,31 @@ const waiting = networkLobby({
 });
 let lobbyAccount = null;
 const isSkirmish = () => s?.mode === 'skirmish';
+const commonBaseGame = () => isSkirmish() && s.opponents.every((h) => allied(s, s.house, h));
+const currentObjective = () =>
+  commonBaseGame()
+    ? 'Развивайте базы и исследуйте Арракис вместе с союзниками.'
+    : objective(s.level);
 const battleName = () =>
   isSkirmish() ? (coop.room ? 'Сетевая игра' : 'Одиночная игра') : missionName(s.house, s.level);
 const restart = () =>
   enter(
     isSkirmish()
-      ? createSkirmish(
-          s.house,
-          s.opponents,
-          s.seed,
-          mapSizes.find((m) => m.width === s.width) ?? mapSizes[0],
-          s.landscape,
+      ? configureMatch(
+          createSkirmish(
+            s.house,
+            s.opponents,
+            s.seed,
+            mapSizes.find((m) => m.width === s.width) ?? mapSizes[0],
+            s.landscape,
+          ),
+          [s.house, ...s.opponents].map((side, i) => ({
+            side,
+            team: s.teams?.[side] ?? 0,
+            type: i === 0 ? 'host' : s.pilots?.[side] ? 'human' : 'ai',
+            difficulty:
+              s.ai?.[side]?.pace < 1 ? 'hard' : s.ai?.[side]?.pace > 1 ? 'easy' : 'normal',
+          })),
         )
       : createGame(s.house, s.level, s.route),
   );
@@ -146,11 +160,11 @@ function receiveWorld(game) {
     enter(game);
     return;
   }
-  const previousObjects = new Map(
-    (motion ? renderWorld() : s).objects.filter((e) => !e.w).map((e) => [e.id, e]),
-  );
+  const previousWorld = motion ? renderWorld() : s;
+  const previousObjects = new Map(previousWorld.objects.filter((e) => !e.w).map((e) => [e.id, e]));
   motion = {
     previousObjects,
+    clock: previousWorld.clock,
     at: performance.now(),
     duration: Math.min(850, Math.max(150, (1000 * (game.clock - s.clock)) / s.speed)),
   };
@@ -172,6 +186,7 @@ function renderWorld() {
   }
   return {
     ...s,
+    clock: motion.clock + (s.clock - motion.clock) * part,
     objects: s.objects.map((e) => {
       const from = motion.previousObjects.get(e.id);
       if (!from || e.w || Math.hypot(from.x - e.x, from.y - e.y) > 4) return e;
@@ -413,7 +428,7 @@ function showHelp() {
     'Управление',
     [
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
-      'Выбранный отряд идёт к указанной клетке. Нажмите на противника для атаки или на пряность для добычи харвестером. Правая кнопка мыши отдаёт контекстный приказ.',
+      'Левая кнопка выбирает юнит или здание. Правой кнопкой укажите место для движения, противника для атаки или поле пряности для харвестера.',
       'Правый щелчок по своему харвестеру назначает выбранные боевые юниты охраной. Новый приказ снимает сопровождение.',
       'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Подведите мышь к краю карты для прокрутки, к углу — для движения по диагонали. Также можно перетаскивать карту правой или средней кнопкой, пальцем или нажать на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
       'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
@@ -461,9 +476,11 @@ function enter(game) {
     houses[baseHouse(s.house)].gen +
     (isSkirmish() ? ' / СХВАТКА' : ' / ОПЕРАЦИЯ ' + String(s.level).padStart(2, '0'));
   $('missionName').textContent = battleName();
-  $('objective').textContent = objective(s.level);
+  $('objective').textContent = currentObjective();
   $('sector').textContent = isSkirmish()
-    ? (s.opponents.length > 1 ? 'Противники · ' : 'Противник · ') + rivalNames()
+    ? commonBaseGame()
+      ? 'Союзники · ' + s.opponents.map(sideName).join(', ')
+      : 'Противники · ' + rivalNames()
     : missions[s.level - 1][1];
   document.title = battleName() + ' · Dune';
   window.scrollTo(0, 0);
@@ -681,16 +698,6 @@ function start() {
 $('start').onclick = () => {
   if (lobbyMode === 'skirmish') {
     const { seats } = setup.options();
-    if (seats.every((p) => p.team && p.team === seats[0].team)) {
-      modal(
-        'teams',
-        'СХВАТКА',
-        'Нужен соперник',
-        ['Выберите хотя бы одну противостоящую сторону.'],
-        [['Назад', closeModal]],
-      );
-      return;
-    }
     if (networkSetup && progress.account && seats.some((p) => p.type === 'human'))
       return waiting.create();
   }
@@ -886,7 +893,7 @@ function result() {
 function mentat() {
   if (!s) return;
   const tips = [
-    objective(s.level),
+    currentObjective(),
     'Ветроловушка открывает завод. Стройте на скале рядом с базой. Каждая бетонная плита под зданием повышает его начальную прочность. Ремонт доступен в панели здания.',
     'Завод поставляется с харвестером. Пряность выделена рыжими прожилками. Для расширения разведанной зоны отправьте трайк к краю карты.',
   ];
@@ -952,7 +959,7 @@ function setMode(action) {
   );
   paint();
 }
-function interact(p, context = false) {
+function interact(p, context = false, selectOnly = false) {
   if (!s || paused || !inBounds(s, p.x, p.y)) return;
   const x = Math.floor(p.x),
     y = Math.floor(p.y),
@@ -989,6 +996,10 @@ function interact(p, context = false) {
       lastPanel = '';
     } else notice(placement(s, placingKind(), x, y).reason);
     paint();
+    return;
+  }
+  if (selectOnly) {
+    select(target?.house === s.house ? target : null);
     return;
   }
   if (mode === 'palace') {
@@ -1044,7 +1055,7 @@ function interact(p, context = false) {
 const canvas = $('field');
 canvas.oncontextmenu = (ev) => ev.preventDefault();
 canvas.onpointerdown = (ev) => {
-  if (!s || paused) return;
+  if (!s || paused || ev.button > 2) return;
   canvas.focus({ preventScroll: true });
   mouseOnField = null;
   drag = {
@@ -1082,14 +1093,14 @@ canvas.onpointerup = (ev) => {
   const end = field.point(ev.clientX, ev.clientY);
   if (d.box && (d.moved || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 5))
     pick(unitsInBox(s, d.from, end));
-  else if (!d.moved && d.button !== 1)
+  else if (!d.moved && (d.button === 0 || d.button === 2))
     interact(
       end,
       d.button === 2 ||
         (d.touchStart !== null &&
           performance.now() - d.touchStart >= 450 &&
-          (canRally(selectedUnit()) ||
-            controllable(s, selection).some((u) => types[u.kind].damage))),
+          (canRally(selectedUnit()) || controllable(s, selection).length > 0)),
+      d.touchStart === null && d.button === 0,
     );
 };
 canvas.onpointercancel = () => {
@@ -1540,6 +1551,7 @@ function paint() {
     hover,
     placingKind(),
     drag?.box && drag.moved ? drag.from : null,
+    guest() ? 0 : acc,
   );
   control(selectedUnit());
   $('credits').textContent = Math.floor(s.credits + 0.00001).toLocaleString('ru-RU');

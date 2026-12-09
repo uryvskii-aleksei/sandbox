@@ -91,3 +91,72 @@ test('Счётчик завода показывает только фактич
   for (let i = 0; i < 10; i++) tick(s, 0.1);
   assert.equal(r.unloading.delivered, 89);
 });
+
+test('Союзный компьютер развивает собственную базу, разведывает и не завершает мирную карту', () => {
+  let s = configureMatch(createSkirmish('atreides', 'ordos', 17), [
+    { side: 'atreides', team: 1, type: 'host' },
+    { side: 'ordos', team: 1, type: 'ai', difficulty: 'normal' },
+  ]);
+  const initial = s.objects.filter((e) => e.house === 'ordos' && e.w).length;
+  const cash = s.credits,
+    seen = s.seen.filter(Boolean).length;
+  const harvester = s.objects.find((e) => e.kind === 'harvester' && e.house === s.house);
+  order(s, harvester.id, 'guard');
+  for (let i = 0; i < 1900; i++) {
+    tick(s, 0.1);
+    if (i === 200) s = restore(JSON.stringify(s));
+  }
+  assert.equal(s.status, 'playing');
+  assert.equal(s.credits, cash);
+  const buildings = s.objects.filter((e) => e.house === 'ordos' && e.w);
+  assert.ok(buildings.length >= initial + 4);
+  assert.ok(buildings.some((b) => b.kind === 'heavy'));
+  assert.ok(s.objects.some((e) => e.house === 'ordos' && e.id > 30 && !e.w));
+  assert.ok(s.seen.filter(Boolean).length > seen);
+  assert.ok(s.ai.ordos.survey > 0);
+  assert.ok(s.rivalCredits.ordos >= 0);
+  assert.equal(restore(JSON.stringify({ ...s, status: 'won' })).status, 'playing');
+});
+test('У всех двенадцати баз на маленькой карте есть компактный старт, свободная скала и пряность', () => {
+  const rivals = [
+    'ordos',
+    'harkonnen',
+    'corrino',
+    'ecaz',
+    'vernius',
+    'atreides-2',
+    'ordos-2',
+    'harkonnen-2',
+    'corrino-2',
+    'ecaz-2',
+    'vernius-2',
+  ];
+  for (const landscape of ['classic', 'ridges', 'basin', 'islands', 'belt', 'passes']) {
+    const s = createSkirmish('atreides', rivals, 18, mapSizes[0], landscape);
+    for (const p of s.starts) {
+      const yard = s.objects.find((b) => b.kind === 'yard' && b.x === p.x - 2 && b.y === p.y - 2);
+      const buildings = s.objects.filter((b) => b.house === yard.house && b.w);
+      const tiles = new Set();
+      for (const b of buildings)
+        for (let y = b.y; y < b.y + b.h; y++)
+          for (let x = b.x; x < b.x + b.w; x++) {
+            assert.ok(x >= p.x - 2 && x <= p.x + 2 && y >= p.y - 2 && y <= p.y + 1);
+            const cell = cellIndex(s, x, y);
+            assert.ok(s.slabs[cell] && !tiles.has(cell));
+            tiles.add(cell);
+          }
+      const area = s.cells.filter(
+        (kind, i) =>
+          kind === 'rock' &&
+          !s.slabs[i] &&
+          Math.hypot(((i % s.width) - p.x) / 9, (Math.floor(i / s.width) - p.y) / 8) <= 1,
+      );
+      assert.ok(area.length >= 60);
+      assert.ok(
+        s.spice.some(
+          (n, i) => n > 0 && Math.hypot((i % s.width) - p.x, Math.floor(i / s.width) - p.y) <= 9,
+        ),
+      );
+    }
+  }
+});

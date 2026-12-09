@@ -322,9 +322,13 @@ test('Две независимые базы ведут производство
   s.think = 0;
   s.raid = 0;
   tick(s, 0.1);
-  assert.equal(count('harkonnen'), before + 1);
+  const factory = s.objects.find((e) => e.house === 'harkonnen' && e.kind === 'barracks');
+  assert.equal(factory.job?.kind, 'infantry');
+  assert.equal(count('harkonnen'), before);
   assert.equal(s.rivalCredits.ordos, 0);
   assert.ok(s.objects.some((e) => e.house === 'ordos' && byId(s, e.target)?.house === 'harkonnen'));
+  advance(s, types.infantry.time + 0.2);
+  assert.equal(count('harkonnen'), before + 1);
   assert.deepEqual(restore(JSON.stringify(s)).opponents, ['ordos', 'harkonnen']);
   for (const h of s.opponents) {
     s.objects.filter((e) => e.w && e.house === h).forEach((e) => (e.hp = 0));

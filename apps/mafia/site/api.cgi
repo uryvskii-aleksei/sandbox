@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Точка входа Apache. Код и база расположены вне document root."""
+"""Точка входа Apache. Код и база расположены в приватном каталоге."""
 
 import os
 import sys

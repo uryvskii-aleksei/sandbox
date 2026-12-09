@@ -1,6 +1,7 @@
 """Собирает отдельно публичные ресурсы и приватную серверную часть."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from shutil import copy2, rmtree
@@ -18,6 +19,9 @@ with TemporaryDirectory(dir=root) as tmp:
     private.mkdir()
     for name in ("index.html", "app.js", "style.css", "deck.jpg", "api.cgi", ".htaccess"):
         copy2(root / "site" / name, public / name)
+    script_hash = hashlib.sha256((public / "app.js").read_bytes()).hexdigest()[:16]
+    index = public / "index.html"
+    index.write_text(index.read_text().replace('src="/mafia/app.js"', f'src="/mafia/app.js?v={script_hash}"'))
     if args.timeweb:
         (private / ".htaccess").write_text("Require all denied\n")
         target = json.loads((root / "deploy" / "timeweb.json").read_text())

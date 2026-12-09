@@ -65,64 +65,60 @@
         </div>
         <p class="lead" id="instruction"></p>
         <div class="table-grid">
-          <aside>
-            <section class="panel">
-              <h2>За столом <small id="count"></small></h2>
-              <ul id="people" class="people"></ul>
-            </section>
-            <section class="panel" id="journal" hidden>
-              <h2>Ход партии</h2>
-              <ol id="history" class="history"></ol>
-            </section>
-          </aside>
-          <div class="play-column">
-            <section class="panel" id="lobby">
-              <h2>Сбор игроков</h2>
-              <p id="seats-info"></p>
-              <div class="lobby-controls">
-                <button type="button" id="copy-link" hidden>Скопировать ссылку</button>
-                <button id="add-bot" hidden>Добавить бота</button>
-                <button id="start" hidden>Раздать карты</button>
+          <section class="panel role-panel" id="private" hidden>
+            <p class="eyebrow">Личная карта</p>
+            <h2 id="role-title">Карта закрыта</h2>
+            <p id="role-help"></p>
+            <button class="quiet" id="reveal" aria-expanded="false">Посмотреть карту</button>
+            <ul id="checks" hidden></ul>
+          </section>
+          <section class="panel" id="actions" hidden>
+            <h2 id="action-title">Ваш ход</h2>
+            <p id="action-help"></p>
+            <form id="move-form">
+              <label for="target">Игрок</label>
+              <div class="entry-input">
+                <select id="target" required></select
+                ><button>Подтвердить</button>
               </div>
-              <input id="room-link" aria-label="Ссылка на лобби" readonly type="url" hidden />
-              <p id="copy-status" role="status"></p>
-            </section>
-            <section class="panel role-panel" id="private" hidden>
-              <p class="eyebrow">Личная карта</p>
-              <h2 id="role-title">Карта закрыта</h2>
-              <p id="role-help"></p>
-              <button class="quiet" id="reveal" aria-expanded="false">Посмотреть карту</button>
-              <ul id="checks" hidden></ul>
-            </section>
-            <section class="panel" id="actions" hidden>
-              <h2 id="action-title">Ваш ход</h2>
-              <p id="action-help"></p>
-              <form id="move-form">
-                <label for="target">Игрок</label>
-                <div class="entry-input">
-                  <select id="target" required></select
-                  ><button>Подтвердить</button>
-                </div>
-              </form>
-              <button id="open-vote" hidden>Открыть голосование</button>
-            </section>
-            <section class="panel" id="chat-panel">
-              <h2>Обсуждение</h2>
-              <ol id="messages" class="messages" aria-label="Сообщения участников"></ol>
-              <form id="chat-form">
-                <label for="message">Ваше сообщение</label>
-                <div class="entry-input">
-                  <input
-                    id="message"
-                    maxlength="400"
-                    placeholder="Напишите за стол…"
-                    required
-                  /><button>Отправить</button>
-                </div>
-              </form>
-              <p id="chat-hint"></p>
-            </section>
-          </div>
+            </form>
+            <button id="open-vote" hidden>Открыть голосование</button>
+          </section>
+          <section class="panel" id="roster">
+            <h2><span id="roster-title">За столом</span> <small id="count"></small></h2>
+            <ul id="people" class="people"></ul>
+          </section>
+          <section class="panel" id="lobby">
+            <h2>Сбор игроков</h2>
+            <p id="seats-info"></p>
+            <div class="lobby-controls">
+              <button type="button" id="copy-link" hidden>Скопировать ссылку</button>
+              <button id="add-bot" hidden>Добавить бота</button>
+              <button id="start" hidden>Раздать карты</button>
+            </div>
+            <input id="room-link" aria-label="Ссылка на лобби" readonly type="url" hidden />
+            <p id="copy-status" role="status"></p>
+          </section>
+          <details class="panel" id="journal" hidden>
+            <summary>Ход партии</summary>
+            <ol id="history" class="history"></ol>
+          </details>
+          <section class="panel" id="chat-panel">
+            <h2>Обсуждение</h2>
+            <ol id="messages" class="messages" aria-label="Сообщения участников"></ol>
+            <form id="chat-form">
+              <label for="message">Ваше сообщение</label>
+              <div class="entry-input">
+                <input
+                  id="message"
+                  maxlength="400"
+                  placeholder="Напишите за стол…"
+                  required
+                /><button>Отправить</button>
+              </div>
+            </form>
+            <p id="chat-hint"></p>
+          </section>
         </div>
         <button class="quiet leave" id="leave" hidden>Покинуть комнату</button>
         <a class="text-link" href="/mafia/">На стартовую страницу →</a>

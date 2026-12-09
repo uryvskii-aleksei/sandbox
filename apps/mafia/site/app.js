@@ -98,7 +98,21 @@ function roleCard() {
   );
 }
 
+function playerRow(p, finished) {
+  const item = document.createElement('li');
+  const tags = [
+    p.self && 'вы',
+    !finished && p.bot && 'компьютер',
+    !finished && p.host && 'организатор',
+    p.role && (!finished || p.role !== 'mafia') && roles[p.role][0],
+    !p.alive && 'выбыл',
+  ].filter(Boolean);
+  item.append(node('span', p.name), node('small', tags.join(' · ')));
+  return item;
+}
+
 function render(data) {
+  const enteringFinish = data.phase === 'finished' && state?.phase !== 'finished';
   state = data;
   const { phase, players, me, host, move, targets } = data;
   const self = players.find((p) => p.id === me);
@@ -108,6 +122,8 @@ function render(data) {
   $('entry').hidden = true;
   $('table').hidden = false;
   $('table').classList.toggle('in-lobby', lobby);
+  $('table').classList.toggle('finished', finished);
+  $('roster-title').textContent = finished ? 'Состав команд' : 'За столом';
   $('round').hidden = lobby;
   $('round').textContent = 'Круг ' + data.round;
   $('phase').textContent = finished
@@ -120,7 +136,7 @@ function render(data) {
     day: 'Обсудите события ночи. Через две минуты начнётся голосование.',
     night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
     vote: 'У каждого живого игрока один голос. На решение — одна минута.',
-    finished: 'Все карты открыты. Состав команд виден в списке игроков.',
+    finished: 'Ваша роль — ' + (roles[data.role]?.[0] ?? '') + '.',
   }[phase];
   if (!self.alive && !finished) $('instruction').textContent += ' Вы выбыли и наблюдаете за игрой.';
   $('count').textContent = lobby ? players.length + ' / 12' : String(players.length);
@@ -137,7 +153,7 @@ function render(data) {
   $('add-bot').hidden = !owner || !lobby || players.length >= 12;
   $('start').hidden = !owner || !lobby;
   $('start').disabled = players.length < 5;
-  $('private').hidden = !data.role;
+  $('private').hidden = !data.role || finished;
   roleCard();
   tick();
   const privateNight = phase === 'night' && !showing;
@@ -167,6 +183,7 @@ function render(data) {
     );
   }
   const canChat = self.alive && ['lobby', 'day', 'vote'].includes(phase);
+  $('chat-panel').hidden = !canChat && !data.chat.length;
   $('chat-form').hidden = !canChat;
   $('chat-hint').textContent = canChat
     ? data.chat.length
@@ -178,27 +195,28 @@ function render(data) {
     item.append(node('strong', m.name), document.createTextNode(' ' + m.text));
     return item;
   });
-  updateList(
-    'people',
-    players.map((p) => ({
-      ...p,
-      role: finished || showing ? p.role : null,
-      host: p.id === host,
-      self: p.id === me,
-    })),
-    (p) => {
-      const el = document.createElement('li');
-      const tags = [
-        p.self && 'вы',
-        p.bot && 'компьютер',
-        p.host && 'организатор',
-        !p.alive && 'выбыл',
-        p.role && roles[p.role][0],
-      ].filter(Boolean);
-      el.append(node('span', p.name), node('small', tags.join(' · ')));
-      return el;
-    },
-  );
+  const members = players.map((p) => ({
+    ...p,
+    role: finished || showing ? p.role : null,
+    host: p.id === host,
+    self: p.id === me,
+  }));
+  if (finished) {
+    const teams = [
+      { name: 'Мафия', members: members.filter((p) => p.role === 'mafia') },
+      { name: 'Город', members: members.filter((p) => p.role !== 'mafia') },
+    ];
+    updateList('people', teams, (team) => {
+      const group = document.createElement('li');
+      const list = document.createElement('ul');
+      list.append(...team.members.map((p) => playerRow(p, true)));
+      group.append(node('h3', team.name), list);
+      return group;
+    });
+  } else {
+    updateList('people', members, (p) => playerRow(p, false));
+  }
+  if (enteringFinish) $('journal').open = true;
   $('journal').hidden = !data.history.length;
   updateList('history', data.history.slice().reverse(), (h) => node('li', h));
 }

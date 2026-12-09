@@ -246,6 +246,8 @@ small {
   margin-top: 0.65rem;
 }
 #table {
+  max-width: 54rem;
+  margin-inline: auto;
   padding: 2.5rem 0;
 }
 .table-heading {
@@ -255,7 +257,7 @@ small {
   gap: 1rem;
 }
 .table-heading h1 {
-  font-size: clamp(2.6rem, 6vw, 5rem);
+  font-size: clamp(2.5rem, 5vw, 4rem);
   letter-spacing: -0.05em;
   margin: 0.3rem 0 0.65rem;
 }
@@ -264,26 +266,16 @@ small {
   font-size: 1.2rem;
 }
 .table-grid {
-  margin-top: 1.8rem;
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
-}
-.play-column,
-aside {
-  display: grid;
-  gap: 1rem;
+  margin-top: 1rem;
 }
 .panel {
-  border: 1px solid var(--line);
-  border-radius: 0.45rem;
-  padding: clamp(1.1rem, 2.5vw, 1.75rem);
-  background: #192f29;
+  border-top: 1px solid var(--line);
+  padding: 1.25rem 0;
   overflow-wrap: anywhere;
 }
-.panel h2 {
-  font-size: 1.8rem;
+.panel h2,
+#journal summary {
+  font-size: 1.65rem;
 }
 .panel p:not(.eyebrow),
 .panel form,
@@ -298,14 +290,6 @@ aside {
 .panel .eyebrow {
   color: #765c4e;
   margin-bottom: 0.5rem;
-}
-.role-panel {
-  background: #ede1c9;
-  border: 4px double #806d55;
-  color: #252822;
-}
-.role-panel p {
-  color: #4c4e41;
 }
 .quiet {
   color: #272e22;
@@ -393,8 +377,7 @@ aside {
   }
 }
 @media (max-width: 38rem) {
-  .entry,
-  .table-grid {
+  .entry {
     grid-template-columns: 1fr;
   }
   .cover img {
@@ -422,49 +405,31 @@ aside {
   }
 }
 
-/* В партии слева остаются личная карта и ход, справа — участники и история. */
-@media (min-width: 38.01rem) {
-  .table-grid > aside {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .table-grid > .play-column {
-    grid-column: 1;
-    grid-row: 1;
-  }
+#journal summary {
+  cursor: pointer;
+  font-family: Georgia, serif;
 }
-
-#table.in-lobby {
-  max-width: 54rem;
-  margin-inline: auto;
+#journal .history {
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--line);
 }
-.in-lobby .table-heading h1 {
-  font-size: clamp(2.5rem, 5vw, 4rem);
+.role-panel .eyebrow,
+.role-panel p {
+  color: var(--muted);
 }
-.in-lobby .table-grid,
-.in-lobby .play-column,
-.in-lobby aside {
-  display: block;
+.role-panel .quiet {
+  color: var(--ink);
+  border-color: var(--line);
 }
-.in-lobby .table-grid {
-  margin-top: 0.8rem;
+.role-panel .quiet:hover {
+  background: #293e35;
 }
-.in-lobby .panel {
-  background: transparent;
-  padding: 1.25rem 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-}
-.in-lobby .panel h2 {
-  font-size: 1.65rem;
-}
-.in-lobby .people {
+#table:not(.finished) .people {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.in-lobby .people li {
+#table:not(.finished) .people li {
   display: inline-flex;
   gap: 0.5rem;
   align-items: baseline;
@@ -473,8 +438,34 @@ aside {
   padding: 0.35rem 0.7rem;
   border-radius: 0.35rem;
 }
-.in-lobby .people small:empty {
+.people small:empty {
   display: none;
+}
+.finished .people {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+.finished .people > li {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.finished .people h3 {
+  font-size: 1.2rem;
+  color: var(--red);
+}
+.finished .people ul {
+  list-style: none;
+  padding: 0;
+}
+.finished .people ul li {
+  align-items: baseline;
+}
+@media (max-width: 36rem) {
+  .finished .people {
+    grid-template-columns: 1fr;
+  }
 }
 .lobby-controls {
   display: flex;

@@ -42,7 +42,7 @@ import { accountRequest, Progress } from './progress.js';
 import { connectAccount } from './account-ui.js';
 const $ = (id) => document.getElementById(id);
 initProductionHelp();
-initMusic($('music'));
+const music = initMusic($('music'));
 const setup = matchSetup();
 let networkSetup = false;
 function newSkirmish() {
@@ -372,6 +372,7 @@ for (const b of document.querySelectorAll('[data-mode]'))
   b.onclick = () => chooseMode(b.dataset.mode);
 chooseMode(lobbyMode);
 function lobby() {
+  music.reset();
   if (s && lobbyMode === 'skirmish') setup.newSeed();
   closeProductionHelp();
   document.title = 'Dune';
@@ -439,6 +440,7 @@ function showHelp() {
 }
 $('help').onclick = showHelp;
 function enter(game) {
+  music.reset();
   motion = null;
   readyPanel = false;
   placingType = null;
@@ -1609,6 +1611,7 @@ function frame(now) {
       lastPaint = now;
     }
   }
+  music.frame(s, now);
   previous = now;
   requestAnimationFrame(frame);
 }

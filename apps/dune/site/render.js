@@ -337,24 +337,27 @@ export class Field {
     s.camera.y = Math.max(ch / 2, Math.min(s.height - ch / 2, s.camera.y));
     Object.assign(this, { w, h, cell, scale, left: s.camera.x - cw / 2, top: s.camera.y - ch / 2 });
   }
-  panAtEdge(s, pointer, seconds) {
+  edgePointer(x, y, previous, now) {
     const r = this.el.getBoundingClientRect();
-    if (
-      !this.cell ||
-      pointer.x < r.left ||
-      pointer.x >= r.right ||
-      pointer.y < r.top ||
-      pointer.y >= r.bottom
-    )
-      return null;
-    const band = Math.min(32, r.width / 8, r.height / 8);
+    if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return null;
+    const band = Math.min(12, r.width / 8, r.height / 8);
     if (!band) return null;
     const axis = (offset, extent) =>
       Math.max(0, 1 - (extent - offset) / band) - Math.max(0, 1 - offset / band);
-    const dx = axis(pointer.x - r.left, r.width),
-      dy = axis(pointer.y - r.top, r.height);
+    const dx = axis(x - r.left, r.width),
+      dy = axis(y - r.top, r.height);
     if (!dx && !dy) return null;
-    const step = (620 * seconds) / (this.cell * Math.max(1, Math.hypot(dx, dy)));
+    const sameEdge =
+      previous &&
+      Math.sign(dx) === Math.sign(previous.dx) &&
+      Math.sign(dy) === Math.sign(previous.dy);
+    return { x, y, dx, dy, since: sameEdge ? previous.since : now };
+  }
+  panAtEdge(s, pointer, now, seconds) {
+    const ramp = Math.min(1, (now - pointer.since - 300) / 180);
+    if (ramp <= 0 || !this.cell) return null;
+    const { dx, dy } = pointer;
+    const step = (620 * seconds * ramp) / (this.cell * Math.max(1, Math.hypot(dx, dy)));
     s.camera.x += dx * step;
     s.camera.y += dy * step;
     this.layout(s);

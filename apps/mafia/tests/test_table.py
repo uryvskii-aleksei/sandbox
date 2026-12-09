@@ -1,17 +1,14 @@
-import concurrent.futures
 import io
 import json
 import sys
 import tempfile
 import unittest
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from game import Problem
-from service import Mailer, TableService
+from service import TableService
 
 
 class TableTest(unittest.TestCase):
@@ -20,14 +17,56 @@ class TableTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name)
         self.now = 100000
-        self.mail = Mailer("http://localhost/mafia/", outbox=self.path / "mail")
-        self.api = TableService(self.path / "db", self.mail, lambda: self.now)
+        self.api = TableService(self.path / "db", lambda: self.now)
         self.room = "11" * 16
         self.call(1, "create", name="Игрок 1")
 
     def call(self, number, action="state", **values):
         return self.api.request({"room": self.room, "token": f"{number:064x}",
                                  "action": action, **values}, "test-client")
+
+    def test_solo_game_with_four_bots(self):
+        for size in range(1, 5):
+            self.call(1, "addBot", seats=size)
+        with self.assertRaises(Problem):
+            self.call(1, "addBot", seats=4)
+        lobby = self.call(1)
+        self.assertEqual(sum(bool(p.get("bot")) for p in lobby["players"]), 4)
+        # Организатор получает карту мафии. Боты выбирают первую доступную цель.
+        with patch("game.secrets.SystemRandom.shuffle"), patch("game.secrets.choice", side_effect=lambda ids: ids[0]):
+            night = self.call(1, "start")
+            self.assertEqual(night["role"], "mafia")
+            with self.assertRaises(Problem):
+                self.call(1, "addBot", seats=5)
+            day = self.call(1, "move", step=night["step"], target=night["targets"][0])
+            self.assertEqual(day["phase"], "day")
+            vote = self.call(1, "openVote", step=day["step"])
+            end = self.call(1, "move", step=vote["step"], target=vote["targets"][0])
+            self.assertEqual(end["winner"], "city")
+
+    def test_bots_finish_night_without_a_human_move(self):
+        for size in range(1, 5):
+            self.call(1, "addBot", seats=size)
+        with patch("game.secrets.SystemRandom.shuffle", side_effect=lambda deck: deck.reverse()):
+            night = self.call(1, "start")
+        self.assertEqual(night["role"], "citizen")
+        self.now += 3
+        self.assertEqual(self.call(1)["phase"], "day")
+
+    def test_bots_never_become_hosts(self):
+        self.call(1, "addBot", seats=1)
+        self.call(2, "join", name="Гость")
+        with self.assertRaises(Problem):
+            self.call(2, "addBot", seats=3)
+        self.call(1, "leave")
+        self.assertEqual(self.call(2)["me"], self.call(2)["host"])
+        for size in range(2, 12):
+            self.call(2, "addBot", seats=size)
+        with self.assertRaises(Problem):
+            self.call(2, "addBot", seats=12)
+        self.call(2, "leave")
+        with self.assertRaises(Problem):
+            self.call(2)
 
     def deal(self, n=5):
         for i in range(2, n + 1):
@@ -99,37 +138,18 @@ class TableTest(unittest.TestCase):
         self.now += 76
         self.assertEqual(self.call(first)["winner"], "mafia")
 
-    def test_invitation_reaches_right_table_and_retries_once(self):
-        email = "guest@example.test"
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
-            results = list(workers.map(lambda _: self.call(1, "invite", email=email)["mail"], range(4)))
-        self.assertIn("preview", results)
-        files = list(self.mail.outbox.iterdir())
-        self.assertEqual(len(files), 1)
-        message = BytesParser(policy=policy.default).parsebytes(files[0].read_bytes())
-        self.assertEqual(str(message["To"]), email)
-        url = next(line for line in message.get_content().splitlines() if "#room=" in line)
-        self.assertEqual(url, "http://localhost/mafia/#room=" + self.room)
-        self.assertTrue(self.call(2)["joinable"])
-        joined = self.call(2, "join", name="Гость")
-        self.assertEqual(joined["me"], self.call(2, "join", name="Дубликат")["me"])
-        self.assertEqual(len(self.call(2)["players"]), 2)
+    def test_lobby_waits_for_organizer_after_guests_join(self):
+        for i in range(2, 6):
+            self.assertTrue(self.call(i)["joinable"])
+            joined = self.call(i, "join", name=f"Гость {i}")
+            self.assertEqual(joined["phase"], "lobby")
+            self.assertIsNone(joined["role"])
+            self.assertEqual(self.call(i, "join", name=f"Гость {i}")["me"], joined["me"])
+        self.assertEqual(len(self.call(1)["players"]), 5)
         with self.assertRaises(Problem):
-            self.call(2, "invite", email="other@example.test")
-        with self.assertRaises(Problem):
-            self.call(1, "invite", email="x@example.test\nBcc: y@example.test")
-
-    def test_mail_transport_and_ambiguous_result(self):
-        self.api.mailer = Mailer("https://table.example.test/mafia/", "sender@example.test")
-        with patch("service.subprocess.run") as transport:
-            self.assertEqual(self.call(1, "invite", email="a@example.test")["mail"], "accepted")
-            message = BytesParser(policy=policy.default).parsebytes(transport.call_args.kwargs["input"])
-            self.assertEqual(str(message["From"]), "sender@example.test")
-            self.assertIn("https://table.example.test/mafia/#room=" + self.room, message.get_content())
-            transport.side_effect = TimeoutError()
-            for _ in range(2):
-                self.assertEqual(self.call(1, "invite", email="b@example.test")["mail"], "unknown")
-            self.assertEqual(transport.call_count, 2)
+            self.call(2, "start")
+        self.assertEqual(self.call(1, "start")["phase"], "night")
+        self.assertFalse(self.call(6)["joinable"])
 
     def test_membership_and_host_transfer(self):
         with self.assertRaises(Problem):
@@ -140,7 +160,7 @@ class TableTest(unittest.TestCase):
         self.call(1, "leave")
         self.assertEqual(self.call(2)["host"], self.call(2)["me"])
         with self.assertRaises(Problem):
-            self.call(1, "invite", email="a@example.test")
+            self.call(1, "start")
         self.call(2, "leave")
         with self.assertRaises(Problem) as error:
             self.call(3)

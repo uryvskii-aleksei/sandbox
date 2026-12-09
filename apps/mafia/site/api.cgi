@@ -8,7 +8,6 @@ from wsgiref.handlers import CGIHandler
 
 private = Path(os.environ.get("MAFIA_PRIVATE", Path.home() / "mafia-private"))
 sys.path.insert(0, str(private))
-from service import Mailer, TableService
+from service import TableService
 
-mailer = Mailer(os.environ["MAFIA_PUBLIC_URL"], sender=os.environ.get("MAFIA_MAIL_FROM"))
-CGIHandler().run(TableService(private / "data" / "rooms.sqlite3", mailer))
+CGIHandler().run(TableService(private / "data" / "rooms.sqlite3"))

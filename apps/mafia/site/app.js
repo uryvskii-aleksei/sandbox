@@ -10,24 +10,18 @@ const roles = {
   citizen: ['Мирный житель', 'Следите за обсуждением и голосуйте днём. Ночью город спит.'],
 };
 const phases = {
-  lobby: 'Комната ожидания',
+  lobby: 'Лобби',
   night: 'Город засыпает',
   day: 'Город проснулся',
   vote: 'Голосование',
   finished: 'Партия окончена',
 };
-const mailStatus = {
-  accepted: 'Почтовый сервер принял приглашение. Попросите гостя проверить почту.',
-  preview: 'Тестовое письмо сохранено в локальной папке mail.',
-  failed:
-    'Не удалось отправить письмо. Проверьте почтовые настройки сервера. Повторная отправка доступна через 15 минут.',
-  unknown:
-    'Почтовый сервер не подтвердил отправку. Проверьте ящик гостя перед повторной попыткой через 15 минут.',
-  pending:
-    'Отправка ещё не подтверждена. Проверьте почту гостя. Повторная попытка доступна через 15 минут.',
-};
-
-let room = new URLSearchParams(location.hash.slice(1)).get('room') || '';
+const roomPath = (id) => '/mafia/room/' + id;
+const pathRoom = location.pathname.match(/^\/mafia\/room\/([a-f0-9]{32})\/?$/)?.[1];
+const legacyRoom =
+  location.pathname === '/mafia/' && location.hash.match(/^#room=([a-f0-9]{32})$/)?.[1];
+let room = pathRoom || legacyRoom || '';
+if (room) history.replaceState(null, '', roomPath(room));
 let state;
 let busy = false;
 let pendingRequest;
@@ -52,7 +46,7 @@ function node(tag, value) {
 }
 
 async function api(action, fields = {}) {
-  const response = await fetch('./api.cgi', {
+  const response = await fetch('/mafia/api.cgi', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ room, token, action, ...fields }),
@@ -121,7 +115,7 @@ function render(data) {
     : phases[phase];
   $('instruction').textContent = {
     lobby: owner
-      ? 'Соберите компанию и раздайте тайные карты.'
+      ? 'Пригласите друзей или добавьте ботов. Для игры в одиночку добавьте четырёх ботов.'
       : 'Вы за столом. Организатор начнёт партию, когда все будут в сборе.',
     day: 'Обсудите события ночи. Через две минуты начнётся голосование.',
     night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
@@ -139,7 +133,9 @@ function render(data) {
     (players.length < 5
       ? 'До раздачи нужно ещё ' + (5 - players.length) + '.'
       : 'Можно начинать партию.');
-  $('invite-form').hidden = !owner || !lobby;
+  $('share-lobby').hidden = !owner || !lobby;
+  if (owner && lobby) $('room-link').value = new URL(roomPath(room), location.origin).href;
+  $('add-bot').hidden = !owner || !lobby || players.length >= 12;
   $('start').hidden = !owner || !lobby;
   $('start').disabled = players.length < 5;
   $('private').hidden = !data.role;
@@ -195,6 +191,7 @@ function render(data) {
       const el = document.createElement('li');
       const tags = [
         p.self && 'вы',
+        p.bot && 'компьютер',
         p.host && 'организатор',
         !p.alive && 'выбыл',
         p.role && roles[p.role][0],
@@ -212,7 +209,7 @@ function enterRoom(data) {
   if (first) {
     remember('lastRoom', room);
     sessionStorage.removeItem('mafia.creating');
-    history.replaceState(null, '', '#room=' + room);
+    history.replaceState(null, '', roomPath(room));
   }
   render(data);
   if (first) {
@@ -224,7 +221,7 @@ function enterRoom(data) {
 function renderDoor(data) {
   $('entry-title').textContent = data.joinable ? 'За стол.' : 'Стол закрыт';
   $('intro').textContent = data.joinable
-    ? 'Вас пригласили в закрытую комнату mafia. Представьтесь остальным игрокам.'
+    ? 'Вас пригласили в закрытую комнату Mafia. Представьтесь остальным игрокам.'
     : data.playing
       ? 'Карты уже розданы. Войти можно только до начала партии.'
       : 'Все двенадцать мест заняты.';
@@ -255,7 +252,7 @@ async function refresh() {
         $('intro').textContent = err.message;
         $('entry-note').textContent = '';
         $('resume').hidden = false;
-        $('resume').href = './';
+        $('resume').href = '/mafia/';
         $('resume').textContent = 'Создать свой стол →';
         room = '';
         state = undefined;
@@ -276,8 +273,8 @@ const actionButtons = {
   create: '#enter',
   join: '#enter',
   start: '#start',
+  addBot: '#add-bot',
   leave: '#leave',
-  invite: '#invite-form button',
   move: '#move-form button',
   chat: '#chat-form button',
   openVote: '#open-vote',
@@ -310,26 +307,31 @@ async function send(action, fields, onSuccess) {
 
 $('entry-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  const joining = location.hash.startsWith('#room=');
+  const joining = location.pathname.startsWith('/mafia/room/');
   if (!joining) {
     room = sessionStorage.getItem('mafia.creating') || randomHex(16);
     sessionStorage.setItem('mafia.creating', room);
   }
   send(joining ? 'join' : 'create', { name: $('name').value.trim() });
 });
-$('invite-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  send('invite', { email: $('email').value.trim() }, (data) => {
-    $('mail-status').textContent = mailStatus[data.mail];
-    if (['accepted', 'preview'].includes(data.mail)) $('email').value = '';
-  });
+$('copy-link').addEventListener('click', async () => {
+  const input = $('room-link');
+  try {
+    await navigator.clipboard.writeText(input.value);
+    $('copy-status').textContent = 'Ссылка скопирована. Отправьте её друзьям.';
+  } catch {
+    input.focus();
+    input.select();
+    $('copy-status').textContent = 'Выделенная ссылка готова к копированию.';
+  }
 });
 $('leave').addEventListener('click', () =>
   send('leave', {}, () => {
     if (recall('lastRoom') === room) localStorage.removeItem('mafia.lastRoom');
-    location.replace('./');
+    location.replace('/mafia/');
   }),
 );
+$('add-bot').addEventListener('click', () => send('addBot', { seats: state.players.length }));
 $('start').addEventListener('click', () => send('start', {}));
 $('reveal').addEventListener('click', () => {
   showing = !showing;
@@ -355,7 +357,6 @@ $('rules-link').addEventListener('click', (e) => {
   $('rules').focus();
   $('rules').scrollIntoView();
 });
-window.addEventListener('hashchange', () => location.reload());
 try {
   token = recall('key') || randomHex(32);
   remember('key', token);
@@ -366,14 +367,14 @@ try {
     refresh();
   } else if (recall('lastRoom')) {
     $('resume').hidden = false;
-    $('resume').href = '#room=' + recall('lastRoom');
+    $('resume').href = roomPath(recall('lastRoom'));
   }
   setInterval(() => {
-    if (!document.hidden && location.hash.startsWith('#room=')) refresh();
+    if (!document.hidden && location.pathname.startsWith('/mafia/room/')) refresh();
   }, 2500);
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && location.hash.startsWith('#room=')) refresh();
+    if (!document.hidden && location.pathname.startsWith('/mafia/room/')) refresh();
   });
 } catch {
   $('enter').disabled = true;

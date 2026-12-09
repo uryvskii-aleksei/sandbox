@@ -22,9 +22,7 @@ with TemporaryDirectory(dir=root) as tmp:
         (private / ".htaccess").write_text("Require all denied\n")
         target = json.loads((root / "deploy" / "timeweb.json").read_text())
         with (public / ".htaccess").open("a") as config:
-            for env, field in (("MAFIA_PRIVATE", "privatePath"), ("MAFIA_PUBLIC_URL", "url"),
-                               ("MAFIA_MAIL_FROM", "mailFrom")):
-                config.write(f'SetEnv {env} "{target[field]}"\n')
+            config.write(f'SetEnv MAFIA_PRIVATE "{target["privatePath"]}"\n')
     (public / "api.cgi").chmod(0o700)
     for name in ("game.py", "service.py"):
         copy2(root / name, private / name)

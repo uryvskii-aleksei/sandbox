@@ -7,15 +7,15 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       name="description"
-      content="Классическая карточная мафия для компании. Создайте стол, пригласите друзей по почте и сыграйте онлайн."
+      content="Классическая карточная мафия для компании. Создайте стол, пригласите друзей по ссылке и сыграйте онлайн."
     />
-    <title>mafia — карточная игра для компании</title>
-    <link rel="stylesheet" href="./style.css" />
-    <script type="module" src="./app.js"></script>
+    <title>Mafia — карточная игра для компании</title>
+    <link rel="stylesheet" href="/mafia/style.css" />
+    <script type="module" src="/mafia/app.js"></script>
   </head>
   <body>
     <header class="mast">
-      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">♠</span> mafia</a>
+      <a class="brand" href="/mafia/"><span class="brand-mark" aria-hidden="true">♠</span> Mafia</a>
       <nav aria-label="Навигация">
         <a href="#rules" id="rules-link">Правила</a><a href="/">Amodu ↗</a>
       </nav>
@@ -24,7 +24,7 @@
       <section id="entry" class="entry">
         <div class="entry-copy">
           <p class="eyebrow">Карточная игра <span aria-hidden="true">/</span> 5–12 игроков</p>
-          <h1 id="entry-title">mafia<span aria-hidden="true">.</span></h1>
+          <h1 id="entry-title">Mafia<span aria-hidden="true">.</span></h1>
           <p class="lead" id="intro">
             Ночью мафия делает ход. Днём город ищет лжеца. Соберите друзей за одним столом и
             выясните, кому можно верить.
@@ -38,17 +38,17 @@
                 maxlength="24"
                 placeholder="Например, Саша"
                 required
-              /><button id="enter">Создать комнату</button>
+              /><button id="enter">Создать лобби</button>
             </div>
           </form>
           <a id="resume" class="text-link" hidden>Вернуться за стол →</a>
           <p class="entry-note" id="entry-note">
-            Пригласите друзей по электронной почте после создания комнаты.
+            В комнате можно пригласить друзей по ссылке или добавить ботов.
           </p>
         </div>
         <div class="cover">
           <img
-            src="./deck.jpg"
+            src="/mafia/deck.jpg"
             width="1200"
             height="800"
             alt="Иллюстрированные карты на тёмном сукне"
@@ -69,20 +69,15 @@
             <section class="panel" id="lobby">
               <h2>Сбор игроков</h2>
               <p id="seats-info"></p>
-              <form id="invite-form" hidden>
-                <label for="email">Приглашение по почте</label>
+              <div id="share-lobby" hidden>
+                <label for="room-link">Ссылка на лобби</label>
                 <div class="entry-input">
-                  <input
-                    type="email"
-                    id="email"
-                    autocomplete="email"
-                    placeholder="friend@example.com"
-                    maxlength="254"
-                    required
-                  /><button>Пригласить</button>
+                  <input id="room-link" readonly type="url" />
+                  <button type="button" id="copy-link">Скопировать ссылку</button>
                 </div>
-              </form>
-              <p id="mail-status" role="status"></p>
+                <p id="copy-status" role="status"></p>
+              </div>
+              <button id="add-bot" hidden>Добавить бота</button>
               <button id="start" hidden>Раздать карты</button>
             </section>
             <section class="panel role-panel" id="private" hidden>
@@ -133,7 +128,7 @@
           </aside>
         </div>
         <button class="quiet leave" id="leave" hidden>Покинуть комнату</button>
-        <a class="text-link" href="./">На стартовую страницу →</a>
+        <a class="text-link" href="/mafia/">На стартовую страницу →</a>
       </section>
       <p id="notice" role="alert" hidden></p>
       <section id="rules" class="rules" aria-labelledby="rules-title" tabindex="-1">

@@ -3,6 +3,5 @@
   "sshHost": "timeweb-sandbox",
   "url": "https://amodu.ru/mafia/",
   "publicPath": "/home/c/cj999935/public_html/mafia",
-  "privatePath": "/home/c/cj999935/public_html/.mafia-private",
-  "mailFrom": "cj999935@vh460.timeweb.ru"
+  "privatePath": "/home/c/cj999935/public_html/.mafia-private"
 }

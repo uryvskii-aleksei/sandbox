@@ -51,9 +51,31 @@ def host_only(room, pid):
         raise Problem("Это действие доступно организатору.", 403)
 
 
+def add_bot(room, pid, expected_size):
+    host_only(room, pid)
+    players = room["players"]
+    if room["phase"] != "lobby" or len(players) != expected_size:
+        raise Problem("Состав стола изменился. Проверьте список игроков.", 409)
+    names = {p["name"].casefold() for p in players.values()}
+    number = next(n for n in range(1, MAX_PLAYERS + 2) if f"бот {n}" not in names)
+    bot = seat(room, "bot:" + secrets.token_hex(16), f"Бот {number}")
+    players[bot]["bot"] = True
+
+
 def phase(room, name, now):
     room.update(phase=name, step=room["step"] + 1, moves={},
                 deadline=now + DURATION[name] if name in DURATION else 0)
+    if name in ("night", "vote"):
+        actors = eligible(room)
+        for actor in actors:
+            player = room["players"][actor]
+            if player.get("bot"):
+                options = targets(room, actor)
+                if name == "vote" and player["role"] == "mafia":
+                    options = [p for p in options if room["players"][p]["role"] != "mafia"]
+                room["moves"][actor] = secrets.choice(options)
+        if actors and actors == room["moves"].keys():
+            room["deadline"] = now + 2
 
 
 def record(room, message):
@@ -136,6 +158,9 @@ def advance(room, now):
 
 
 def act(room, pid, action, payload, now):
+    if action == "addBot":
+        add_bot(room, pid, payload.get("seats"))
+        return
     if action == "start":
         start(room, pid, now)
         return
@@ -177,6 +202,8 @@ def view(room, pid):
     people = []
     for other, p in room["players"].items():
         public = {"id": other, "name": p["name"], "alive": p["alive"]}
+        if p.get("bot"):
+            public["bot"] = True
         if room["phase"] == "finished" or (player["role"] == "mafia" and p["role"] == "mafia"):
             public["role"] = p["role"]
         people.append(public)

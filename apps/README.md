@@ -10,7 +10,7 @@
 | [Purpur](purpur/README.md)        | HTML/CSS/JS + PHP-обработчики. `npm run dev:sites`                     |
 | [Stone Haus](stonehaus/README.md) | Три статические концепции. `npm run dev:sites`                         |
 | [Memo](memo/README.md)            | React + PHP + MySQL. `npm run dev:memo`                                |
-| [mafia](mafia/README.md)          | Карточная игра по приглашениям. Python и SQLite.                       |
+| [Mafia](mafia/README.md)          | Карточная игра по приглашениям. Python и SQLite.                       |
 | [dune](dune/README.md)            | Стратегия на Арракисе. `npm run dev --workspace=@sandbox/dune`         |
 | [Quarantine](relay-17/README.md)  | Браузерная игра на Canvas. `npm run dev --workspace=@sandbox/relay-17` |
 

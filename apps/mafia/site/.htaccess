@@ -1,3 +1,5 @@
 Options -Indexes +ExecCGI
 AddHandler cgi-script .cgi
 DirectoryIndex index.html
+RewriteEngine On
+RewriteRule ^room/[a-f0-9]{32}/?$ index.html [END]

@@ -1150,9 +1150,27 @@ dialog .actions button {
   color: var(--sub);
 }
 #campaignOps li {
-  padding: 0.32rem 0.45rem;
   border-bottom: 1px solid var(--line);
   line-height: 1.35;
+}
+.mission-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.45rem;
+  min-height: 40px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--cream);
+}
+.mission-choice small {
+  color: var(--sub);
+}
+.mission-choice:hover:enabled {
+  background: var(--line);
 }
 #campaignOps li::marker {
   font-family: var(--mono);

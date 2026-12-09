@@ -5,7 +5,10 @@ const labels = {
   campaign: 'Прежняя кампания',
   skirmish: 'Одиночная игра',
   ...Object.fromEntries(
-    Object.entries(houses).map(([id, h]) => ['campaign-' + id, 'Кампания · ' + h.name]),
+    Object.entries(houses).flatMap(([id, h]) => [
+      ['campaign-' + id, 'Кампания · ' + h.name],
+      ['replay-' + id, 'Повтор миссии · ' + h.name],
+    ]),
   ),
 };
 function describe(raw) {

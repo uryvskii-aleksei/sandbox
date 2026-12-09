@@ -124,7 +124,7 @@ function saveGame(PDO $db, int $owner, stdClass $body): never {
     $slot=$body->slot ?? null;
     $raw=$body->raw ?? null;
     $rev=$body->rev ?? null;
-    $campaign=is_string($slot) && preg_match('/^campaign-(atreides|ordos|harkonnen|corrino|ecaz|vernius)$/D',$slot,$match);
+    $campaign=is_string($slot) && preg_match('/^(?:campaign|replay)-(atreides|ordos|harkonnen|corrino|ecaz|vernius)$/D',$slot,$match);
     if ((!$campaign && !in_array($slot,['campaign','skirmish'],true)) || !is_int($rev) || $rev<0 ||
         !is_string($raw) || strlen($raw)>MAX_SAVE) throw new GameError('Неверное сохранение.',400);
     validateWorld($raw,$campaign?'campaign':$slot);

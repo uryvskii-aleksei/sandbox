@@ -26,6 +26,7 @@ import {
   placement,
   power,
   storage,
+  saleRefund,
   restore,
   price,
   tradeGoods,
@@ -96,8 +97,10 @@ const restart = () =>
           })),
         )
       : createGame(s.house, s.level, s.route),
+    replaying,
   );
 let s = null,
+  replaying = false,
   field = null,
   art = null,
   chosen = 'atreides',
@@ -107,7 +110,7 @@ let s = null,
   mode = '',
   hover = null,
   drag = null,
-  mouseOnField = null,
+  edgePointer = null,
   dialogType = '',
   paused = false;
 let lastPanel = '',
@@ -230,7 +233,8 @@ function readSave() {
 function persist(announce = false) {
   if (!s || coop.room) return false;
   try {
-    progress.write(s.mode === 'skirmish' ? 'skirmish' : 'campaign-' + s.house, JSON.stringify(s));
+    const slot = isSkirmish() ? 'skirmish' : (replaying ? 'replay-' : 'campaign-') + s.house;
+    progress.write(slot, JSON.stringify(s));
     if (announce)
       notice(progress.account ? 'Партия сохранена на устройстве.' : 'Партия сохранена.');
     return true;
@@ -329,15 +333,37 @@ function refreshResume() {
   const saved = readSave();
   $('resume').hidden = networkSetup || !saved;
   if (lobbyMode === 'campaign') {
+    const completed = saved ? saved.level - 1 + Number(saved.status === 'won') : 0;
     $('campaignTitle').textContent = campaigns[chosen].name;
     $('campaignBrief').textContent = campaigns[chosen].brief;
     $('campaignOps').replaceChildren(
       ...missions.map((_, i) => {
         const li = document.createElement('li');
-        li.textContent = missionName(chosen, i + 1);
-        if (i < (saved?.level ?? 1) - 1 || (saved?.level === i + 1 && saved.status === 'won'))
-          li.append(' ✓');
-        else if (i === (saved?.level ?? 1) - 1) li.setAttribute('aria-current', 'step');
+        const level = i + 1;
+        const replay = level <= completed;
+        const locked = level > completed + 1;
+        const choice = button(missionName(chosen, level), 'mission-choice', () => {
+          const checkpoint = replay ? restore(progress.read('replay-' + chosen)) : saved;
+          const resume = checkpoint?.level === level && checkpoint.status === 'playing';
+          enter(
+            resume
+              ? checkpoint
+              : createGame(chosen, level, checkpoint?.level === level ? checkpoint.route : 0),
+            replay,
+          );
+        });
+        const state = document.createElement('small');
+        state.textContent = locked
+          ? 'Закрыта'
+          : replay
+            ? 'Пройдена'
+            : saved?.level === level && saved.status === 'playing'
+              ? 'Продолжить'
+              : 'Доступна';
+        choice.disabled = locked || !field;
+        if (!replay && !locked) choice.setAttribute('aria-current', 'step');
+        choice.append(state);
+        li.append(choice);
         return li;
       }),
     );
@@ -394,7 +420,7 @@ function closeModal() {
   previous = 0;
 }
 function modal(type, tag, title, paragraphs, actions) {
-  mouseOnField = null;
+  edgePointer = null;
   closeModal();
   paused = true;
   dialogType = type;
@@ -431,7 +457,7 @@ function showHelp() {
       'Выберите объект на карте. В командной панели справа закажите постройку или отдайте приказ. После завершения строительства нажмите на свободную скалу рядом с базой.',
       'Левая кнопка выбирает юнит или здание. Правой кнопкой укажите место для движения, противника для атаки или поле пряности для харвестера.',
       'Правый щелчок по своему харвестеру назначает выбранные боевые юниты охраной. Новый приказ снимает сопровождение.',
-      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Подведите мышь к краю карты для прокрутки, к углу — для движения по диагонали. Также можно перетаскивать карту правой или средней кнопкой, пальцем или нажать на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
+      'Зажмите левую кнопку и обведите отряд рамкой. Ctrl + цифра запоминает отряд, цифра выбирает его. Если браузер перехватывает Ctrl, используйте Shift + цифру. Для прокрутки задержите мышь у свободного края карты. В углу карта движется по диагонали. При выделении рамкой камера остаётся на месте. Также можно перетаскивать карту правой или средней кнопкой, пальцем или нажать на миникарту. Колесо меняет масштаб. Стрелки двигают прицел, Enter выбирает клетку. Tab переходит между кнопками.',
       'Выберите казармы или фабрику и нажмите правой кнопкой на карте, чтобы назначить точку сбора. На сенсорном экране удерживайте клетку, с клавиатуры нажмите Shift + Enter. Чтобы снять флаг, укажите само здание.',
       'Пробел или Esc — пауза. Home — к базе. M — движение, A — атака, H — добыча, R — возврат харвестера. F1 вызывает ментата.',
     ],
@@ -439,13 +465,14 @@ function showHelp() {
   );
 }
 $('help').onclick = showHelp;
-function enter(game) {
+function enter(game, replay = false) {
   music.reset();
   motion = null;
   readyPanel = false;
   placingType = null;
   closeModal();
   s = game;
+  replaying = replay;
   chosen = baseHouse(s.house);
   chooseMode(s.mode || 'campaign');
   field.reset();
@@ -460,7 +487,7 @@ function enter(game) {
   hover = null;
   lastPanel = '';
   drag = null;
-  mouseOnField = null;
+  edgePointer = null;
   notifyUntil = 0;
   nextSave = s.clock + 8;
   previous = 0;
@@ -806,6 +833,19 @@ function result() {
     return;
   }
   persist();
+  if (replaying && !coop.room) {
+    modal(
+      'result',
+      'ПОВТОР МИССИИ',
+      win ? 'Миссия выполнена' : 'Сектор потерян',
+      [battleName()],
+      [
+        ['К списку миссий', toLobby],
+        ['Повторить миссию', restart],
+      ],
+    );
+    return;
+  }
   if (s.competitive && coop.room?.writer) {
     modal(
       'result',
@@ -961,6 +1001,15 @@ function setMode(action) {
   );
   paint();
 }
+function objectAt(p) {
+  const x = Math.floor(p.x),
+    y = Math.floor(p.y);
+  if (!inBounds(s, x, y) || !s.seen[cellIndex(s, x, y)]) return null;
+  return (
+    s.objects.filter((e) => !e.w && near(e, p) < 0.62).sort((a, b) => near(a, p) - near(b, p))[0] ||
+    s.objects.find((e) => occupies(e, x, y))
+  );
+}
 function interact(p, context = false, selectOnly = false) {
   if (!s || paused || !inBounds(s, p.x, p.y)) return;
   const x = Math.floor(p.x),
@@ -976,12 +1025,7 @@ function interact(p, context = false, selectOnly = false) {
     }
     return;
   }
-  const visible = s.seen[cellIndex(s, x, y)];
-  const target = visible
-    ? s.objects
-        .filter((e) => !e.w && near(e, p) < 0.62)
-        .sort((a, b) => near(a, p) - near(b, p))[0] || s.objects.find((e) => occupies(e, x, y))
-    : null;
+  const target = objectAt(p);
   if (placingKind() && !context && (!target || target.house !== s.house || target.id === unit.id)) {
     if (
       placement(s, placingKind(), x, y).ok &&
@@ -1033,7 +1077,7 @@ function interact(p, context = false, selectOnly = false) {
     return;
   }
   if (unit && !unit.w) {
-    if (mode === 'harvest' && !visible) {
+    if (mode === 'harvest' && !s.seen[cellIndex(s, x, y)]) {
       notice('Сначала разведайте поле.');
       return;
     }
@@ -1059,7 +1103,7 @@ canvas.oncontextmenu = (ev) => ev.preventDefault();
 canvas.onpointerdown = (ev) => {
   if (!s || paused || ev.button > 2) return;
   canvas.focus({ preventScroll: true });
-  mouseOnField = null;
+  edgePointer = null;
   drag = {
     x: ev.clientX,
     y: ev.clientY,
@@ -1076,8 +1120,12 @@ canvas.onpointerdown = (ev) => {
 };
 canvas.onpointermove = (ev) => {
   if (!s || !field || paused) return;
-  mouseOnField = ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : null;
   hover = field.point(ev.clientX, ev.clientY);
+  edgePointer =
+    ev.pointerType === 'mouse' && !drag && ev.buttons === 0
+      ? field.edgePointer(ev.clientX, ev.clientY, edgePointer, performance.now())
+      : null;
+  if (edgePointer && objectAt(hover)?.house === s.house) edgePointer = null;
   if (drag && drag.id === ev.pointerId) {
     const dx = ev.clientX - drag.x,
       dy = ev.clientY - drag.y;
@@ -1107,14 +1155,20 @@ canvas.onpointerup = (ev) => {
 };
 canvas.onpointercancel = () => {
   drag = null;
-  mouseOnField = null;
+  edgePointer = null;
+};
+canvas.onlostpointercapture = (ev) => {
+  if (drag?.id === ev.pointerId) drag = null;
 };
 canvas.onpointerleave = () => {
-  mouseOnField = null;
+  edgePointer = null;
   if (!drag) hover = null;
 };
 window.addEventListener('blur', () => {
-  mouseOnField = null;
+  edgePointer = null;
+});
+window.addEventListener('resize', () => {
+  edgePointer = null;
 });
 canvas.addEventListener(
   'wheel',
@@ -1188,7 +1242,7 @@ document.addEventListener('keydown', (ev) => {
     return;
   }
   if (ev.key.startsWith('Arrow')) {
-    mouseOnField = null;
+    edgePointer = null;
     ev.preventDefault();
     canvas.focus({ preventScroll: true });
     const p = hover || center(selectedUnit() || s.camera),
@@ -1446,6 +1500,10 @@ function control(e) {
           false,
           e.repair,
         );
+      const sale = action('Продать здание', '', () => {
+        if (issue({ type: 'sell', id: e.id })) persist();
+      });
+      sale.lastElementChild.id = 'saleRefund';
     } else {
       action('Движение', 'M', () => setMode('move'), false, mode === 'move');
       if (types[e.kind].damage)
@@ -1529,6 +1587,11 @@ function control(e) {
   if (escorts.length)
     $('health').textContent += multi ? ' · Охрана: ' + escorts.length : ' · Сопровождает харвестер';
   const freight = $('freightStatus');
+  const refund = $('saleRefund');
+  if (refund && e?.w) {
+    const amount = '+' + saleRefund(e) + ' кр.';
+    if (refund.textContent !== amount) refund.textContent = amount;
+  }
   if (freight && e?.job)
     freight.textContent =
       e.freightAt <= s.clock
@@ -1579,14 +1642,8 @@ function paint() {
 }
 function frame(now) {
   if (s && (!paused || (coop.room?.writer && !hostPaused())) && !document.hidden) {
-    if (
-      !paused &&
-      previous &&
-      mouseOnField &&
-      (!drag || (drag.box && drag.moved)) &&
-      s.status === 'playing'
-    ) {
-      const point = field.panAtEdge(s, mouseOnField, Math.min(0.08, (now - previous) / 1000));
+    if (!paused && previous && edgePointer && !drag && s.status === 'playing') {
+      const point = field.panAtEdge(s, edgePointer, now, Math.min(0.08, (now - previous) / 1000));
       if (point) hover = point;
     }
     if (!guest() && previous) acc += Math.min(0.2, (now - previous) / 1000) * s.speed;
@@ -1618,7 +1675,7 @@ function frame(now) {
 document.addEventListener('visibilitychange', () => {
   previous = 0;
   if (document.hidden) {
-    mouseOnField = null;
+    edgePointer = null;
     persist();
   }
 });
@@ -1649,6 +1706,7 @@ const initAccount = connectAccount(progress, {
 try {
   [art] = await Promise.all([loadArt(), initAccount()]);
   field = new Field(canvas, $('mini'), art);
+  refreshResume();
   $('start').disabled = false;
   $('resume').disabled = false;
   $('coop').disabled = false;

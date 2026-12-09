@@ -475,6 +475,24 @@ function placeCompleted(s, e, index, x, y) {
   } else revealForTeams(s, { house: e.house, x, y }, 4);
   return true;
 }
+export function saleRefund(e) {
+  // Двор разворачивается из МСЦ, у него нет собственной цены в каталоге.
+  const cost = types[e.kind === 'yard' ? 'mcv' : e.kind].cost;
+  let refund = Math.floor((cost * 0.5 * Math.min(e.hp, e.max)) / e.max);
+  for (const job of [e.job, ...(e.queue ?? []), ...(e.completed ?? [])]) {
+    if (job) refund += job.paid ?? types[job.kind].cost;
+  }
+  return refund;
+}
+export function sellBuilding(s, id) {
+  const e = byId(s, id);
+  if (s.status !== 'playing' || !e?.w || e.house !== s.house) return false;
+  const refund = saleRefund(e);
+  s.objects.splice(s.objects.indexOf(e), 1);
+  s.credits += refund;
+  note(s, nameOf(e.kind, e.house) + ' — продажа, +' + refund + ' кр.');
+  return true;
+}
 export function repair(s, id) {
   const e = byId(s, id);
   if (e?.w && e.kind !== 'wall' && e.house === s.house && e.hp < e.max) {

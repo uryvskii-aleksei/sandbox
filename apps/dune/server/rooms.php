@@ -36,7 +36,7 @@ function roomOrderValid(mixed $c): bool {
         'rally' => property_exists($c,'point') && ($c->point===null || roomPoint($c->point)),
         'palace' => roomPoint($c->point ?? null),
         'cancel' => is_int($c->serial ?? null) && $c->serial>=0,
-        'repair','deploy','destruct' => true,
+        'repair','sell','deploy','destruct' => true,
         default => false
     };
 }

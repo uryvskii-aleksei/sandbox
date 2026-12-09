@@ -178,3 +178,24 @@ test('Потеря завода при въезде освобождает ма�
   assert.ok(!h.docking);
   assert.equal(h.cargo, 72);
 });
+
+test('Продажа возвращает стоимость с учётом прочности и оплаченные заказы, сохраняет бетон', () => {
+  const s = game(),
+    b = unit(s, 'barracks');
+  const cash = s.credits,
+    slabs = [...s.slabs];
+  b.hp = b.max / 2;
+  assert.ok(applyCommand(s, { type: 'produce', id: b.id, kind: 'infantry' }));
+  assert.ok(applyCommand(s, { type: 'produce', id: b.id, kind: 'infantry' }));
+  assert.ok(applyCommand(s, { type: 'sell', id: b.id }));
+  assert.equal(s.credits, cash + 75);
+  assert.deepEqual(s.slabs, slabs);
+  assert.equal(byId(s, b.id), undefined);
+  assert.equal(applyCommand(s, { type: 'sell', id: b.id }), false);
+  assert.equal(applyCommand(s, { type: 'sell', id: unit(s, 'trike').id }), false);
+  assert.equal(
+    applyCommand(s, { type: 'sell', id: s.objects.find((e) => e.house !== s.house && e.w).id }),
+    false,
+  );
+  assert.equal(restore(JSON.stringify(s)).credits, cash + 75);
+});

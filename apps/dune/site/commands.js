@@ -6,6 +6,7 @@ import {
   place,
   palacePower,
   repair,
+  sellBuilding,
   deploy,
   destruct,
 } from './game.js';
@@ -37,6 +38,8 @@ export function applyCommand(s, c) {
       return palacePower(s, e.id, c.point);
     case 'repair':
       return repair(s, e.id);
+    case 'sell':
+      return sellBuilding(s, e.id);
     case 'deploy':
       return deploy(s, e.id);
     case 'destruct':

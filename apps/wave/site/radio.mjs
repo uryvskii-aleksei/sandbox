@@ -1,6 +1,6 @@
 import { setupAccount } from './account.mjs?v=10';
 import { setupEmbedPlayer } from './embed-player.mjs?v=7';
-import { setupLibrary, sharedWaveKey } from './library.mjs?v=7';
+import { setupLibrary, sharedWaveKey } from './library.mjs?v=8';
 import { playbackSignal, watchedReplay } from './playback.mjs?v=2';
 import { isRutubeClipId, pickClip } from './selection.mjs?v=10';
 import { setupSoundscape, trackHue } from './soundscape.mjs?v=5';
@@ -45,7 +45,6 @@ let previewing = true;
 let previewWave;
 let seed;
 let queued;
-let discoveries = false;
 let detailClip;
 const linkedId = new URLSearchParams(location.search).get('clip');
 let pendingLink = linkedId !== null;
@@ -139,17 +138,10 @@ function render() {
   previous.disabled =
     !unlistedEmbed && (position <= 0 || !history.slice(0, position).some(canRevisit));
   next.disabled = !library.canPlay || pendingLink || (!clip && !queued);
-  get('discoveries').setAttribute('aria-pressed', String(discoveries));
   get('seed-status').hidden = !seed;
   get('queue-status').hidden = !queued;
   if (seed) get('seed-title').textContent = 'В духе ' + clipTitle(seed);
   if (queued) get('queue-title').textContent = 'Следующим будет ' + clipTitle(queued);
-  if (clipDetails.open && detailClip) {
-    const saved = Boolean(account.bookmarks[detailClip.id]);
-    get('bookmark').disabled = account.busy;
-    get('bookmark').textContent = saved ? 'Убрать из отложенных' : 'Посмотреть позже';
-    get('bookmark').setAttribute('aria-pressed', String(saved));
-  }
   like.hidden = dislike.hidden = shared;
   like.disabled = dislike.disabled = !rated || account.busy;
   like.setAttribute('aria-pressed', String(account.ratings[rated?.id] === 1));
@@ -249,7 +241,6 @@ function chooseClip(afterDislike) {
   return pickClip(catalog, activeRatings(), {
     recent: [...recent, ...browsed],
     seed,
-    discoveries,
     unavailable,
     calibration,
     waveGenres: library.genres,
@@ -496,17 +487,6 @@ get('share-clip').addEventListener('click', async () => {
     get('clip-feedback').textContent = 'Скопируйте ссылку из поля.';
   }
 });
-get('bookmark').addEventListener('click', async () => {
-  const id = detailClip.id;
-  try {
-    await account.bookmark(id, !account.bookmarks[id]);
-    get('clip-feedback').textContent = account.bookmarks[id]
-      ? 'Клип отложен.'
-      : 'Клип удалён из списка.';
-  } catch {
-    get('clip-feedback').textContent = 'Не удалось сохранить изменение. Попробуйте снова.';
-  }
-});
 function resetForward() {
   history = history.slice(0, position + 1);
 }
@@ -519,11 +499,6 @@ get('start-seed').addEventListener('click', () => {
 });
 get('clear-seed').addEventListener('click', () => {
   seed = null;
-  resetForward();
-  render();
-});
-get('discoveries').addEventListener('click', () => {
-  discoveries = !discoveries;
   resetForward();
   render();
 });

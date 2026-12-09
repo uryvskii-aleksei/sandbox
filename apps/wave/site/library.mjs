@@ -65,6 +65,7 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
   const searchPanel = get('search-panel');
   const searchResults = get('search-results');
   const profile = get('profile-dialog');
+  const savedClips = get('saved-clips');
   const link = get('wave-link');
   const wave = sharedWaveKey();
   let genres = null;
@@ -132,9 +133,6 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
     searchResults.replaceChildren(...matches.slice(0, limit).map(searchResult));
   }
 
-  const later = get('later-dialog');
-  let previousLater;
-
   function clipRow(id, clip, saved = false) {
     const row = document.createElement('li');
     row.className = 'rated-clip';
@@ -143,7 +141,6 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
     if (clip) {
       row.append(
         clipButton(title, () => {
-          if (later.open) later.close();
           if (profile.open) profile.close();
           selectClip(clip);
         }),
@@ -169,6 +166,7 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
     remove.addEventListener('click', () => {
       if (account.busy) return;
       if (saved) {
+        get('later-status').textContent = '';
         void account.bookmark(id, false).catch(() => {
           get('later-status').textContent = 'Не удалось удалить клип. Попробуйте снова.';
         });
@@ -193,27 +191,8 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
       same?.querySelector(selector) ??
       next?.querySelector('.remove-rating') ??
       list.closest('details')?.querySelector('summary') ??
-      later.querySelector('.close');
+      profile.querySelector('.close');
     target.focus();
-  }
-
-  function renderLater() {
-    if (!later.open) return;
-    const { catalog } = getStation();
-    const state = [catalog, account.bookmarks, account.busy];
-    if (previousLater?.every((value, i) => value === state[i])) return;
-    previousLater = state;
-    const ids = Object.keys(account.bookmarks);
-    const byId = new Map(catalog.map((clip) => [clip.id, clip]));
-    get('later-status').textContent = ids.length ? '' : 'Вы пока не отложили ни одного клипа.';
-    renderClips(get('later-clips'), ids, byId, true);
-  }
-  for (const id of ['open-later', 'profile-later']) {
-    get(id).addEventListener('click', () => {
-      previousLater = null;
-      later.showModal();
-      renderLater();
-    });
   }
 
   function renderProfile() {
@@ -223,7 +202,13 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
     for (const button of profile.querySelectorAll('.remove-rating')) {
       button.setAttribute('aria-disabled', status);
     }
-    const state = [account.wave, account.ratings, account.subscriptions, catalog];
+    const state = [
+      account.wave,
+      account.ratings,
+      account.bookmarks,
+      account.subscriptions,
+      catalog,
+    ];
     if (previousProfile?.every((value, i) => value === state[i])) return;
     previousProfile = state;
     link.value = waveUrl(account.wave);
@@ -241,6 +226,13 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
       get(kind + '-empty').textContent = ids.length ? '' : 'Здесь появятся ваши оценки.';
       renderClips(get(kind + '-clips'), ids, byId);
     }
+    const savedIds = Object.keys(account.bookmarks);
+    get('later-count').textContent = String(savedIds.length);
+    renderClips(get('later-clips'), savedIds, byId, true);
+    if (!savedIds.length && savedClips.contains(document.activeElement)) {
+      profile.querySelector('.close').focus();
+    }
+    savedClips.hidden = !savedIds.length;
     get('subscriptions-count').textContent = String(account.subscriptions.length);
     get('subscriptions-empty').textContent = account.subscriptions.length
       ? ''
@@ -382,7 +374,6 @@ export function setupLibrary(account, selectClip, getStation, queueClip) {
     render() {
       renderShared();
       renderProfile();
-      renderLater();
       if (!search.hidden) renderSearch();
     },
   };

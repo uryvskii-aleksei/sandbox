@@ -1051,7 +1051,6 @@ input:focus {
   }
 }
 
-.station-actions,
 .station-context,
 .clip-actions {
   display: flex;
@@ -1062,8 +1061,7 @@ input:focus {
   margin-block-start: 0.45rem;
 }
 
-.station-context,
-.station-actions {
+.station-context {
   font-size: 0.85rem;
   text-align: center;
 }
@@ -1074,12 +1072,6 @@ input:focus {
 
 .clip-actions {
   justify-content: flex-start;
-}
-
-.station-actions [aria-pressed='true'],
-#bookmark[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
 }
 
 #search-results li {

@@ -436,7 +436,8 @@ small {
 #bot-seat {
   padding-block: 0;
 }
-#add-bot {
+#add-bot,
+#people .remove-bot {
   margin: 0;
   padding: 0.55rem 0;
   border: 0;
@@ -445,7 +446,14 @@ small {
   text-decoration: underline;
   text-underline-offset: 0.25em;
 }
-#add-bot:hover {
+#people .remove-bot {
+  margin-inline-start: 0.8rem;
+  padding-block: 0.2rem;
+  min-height: 1.5rem;
+  font-size: inherit;
+}
+#add-bot:hover,
+#people .remove-bot:hover {
   color: var(--red);
 }
 .people small:empty {

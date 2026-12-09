@@ -60,6 +60,29 @@ async function readJson(request, limit = 512 * 1024) {
   }
 }
 
+function completedTime(save) {
+  try {
+    const game = restoreGame(save);
+    return game.phase === 'lost' ? game.elapsed : null;
+  } catch {
+    throw new RequestError(400, 'Сохранение повреждено или несовместимо.');
+  }
+}
+
+function registrationSave(guest, now) {
+  if (guest === undefined) return [null, null, null];
+  const best = guest?.bestSurvival ?? null;
+  if (!guest || (best !== null && (!Number.isFinite(best) || best < 0))) {
+    throw new RequestError(400, 'Неверные данные гостевой смены.');
+  }
+  const completed = completedTime(guest.save);
+  return [
+    JSON.stringify(guest.save),
+    now,
+    completed === null ? best : Math.max(completed, best ?? 0),
+  ];
+}
+
 function sessionHash(request) {
   const name = cookieName(request);
   const cookie = request.headers.cookie
@@ -126,7 +149,8 @@ export function createAccountApi(filename) {
   database.exec('COMMIT');
   const byLogin = database.prepare('SELECT * FROM accounts WHERE login = ?');
   const insertAccount = database.prepare(
-    'INSERT INTO accounts (login, salt, digest) VALUES (?, ?, ?) ON CONFLICT(login) DO NOTHING',
+    `INSERT INTO accounts (login, salt, digest, snapshot, saved_at, best_survival)
+     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(login) DO NOTHING`,
   );
   const insertSession = database.prepare('INSERT INTO sessions VALUES (?, ?, ?)');
   const deleteSession = database.prepare('DELETE FROM sessions WHERE token = ?');
@@ -169,9 +193,10 @@ export function createAccountApi(filename) {
 
     let row;
     if (register) {
+      const initialSave = registrationSave(input.guest, now);
       const salt = randomBytes(16);
       const digest = await derive(password, salt, 64);
-      if (!insertAccount.run(login, salt, digest).changes) {
+      if (!insertAccount.run(login, salt, digest, ...initialSave).changes) {
         throw new RequestError(409, 'Такой логин уже занят.');
       }
       row = byLogin.get(login);
@@ -246,20 +271,14 @@ export function createAccountApi(filename) {
         });
         return;
       }
-      let completedTime = null;
-      try {
-        const game = restoreGame(save);
-        if (game.phase === 'lost') completedTime = game.elapsed;
-      } catch {
-        throw new RequestError(400, 'Сохранение повреждено или несовместимо.');
-      }
+      const completed = completedTime(save);
       const result = updateSave.get(
         JSON.stringify(save),
         Date.now(),
         writer,
         sequence,
-        completedTime,
-        completedTime,
+        completed,
+        completed,
         account.id,
         writer,
         sequence,
@@ -267,7 +286,7 @@ export function createAccountApi(filename) {
         revision,
       );
       if (!result) {
-        if (completedTime !== null) improveRecord.run(completedTime, account.id, completedTime);
+        if (completed !== null) improveRecord.run(completed, account.id, completed);
         throw new RequestError(409, 'Другая вкладка уже сохранила новую версию смены.');
       }
       send(response, 200, {

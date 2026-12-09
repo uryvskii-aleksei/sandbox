@@ -150,6 +150,57 @@ function accountView(array|false $row): array
     ] + saveView($row);
 }
 
+function completedTime(mixed $save): int|float|null
+{
+    $elapsed = $save->elapsed ?? null;
+    if (!$save instanceof stdClass || !in_array($save->version ?? null, [1, 2], true) ||
+        !in_array($save->phase ?? null, ['ready', 'playing', 'lost'], true) ||
+        !(is_int($elapsed) || is_float($elapsed)) || !is_finite((float) $elapsed) || $elapsed < 0) {
+        throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
+    }
+    foreach (['player', 'inventory', 'equipment'] as $key) {
+        if (!(($save->$key ?? null) instanceof stdClass)) {
+            throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
+        }
+    }
+    foreach (['x', 'y', 'health', 'stamina', 'food', 'water', 'heading', 'swing', 'hit', 'bleeding'] as $key) {
+        $value = $save->player->$key ?? null;
+        if (!(is_int($value) || is_float($value)) || !is_finite((float) $value)) {
+            throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
+        }
+    }
+    if (!is_array($save->player->wounds ?? null) || !property_exists($save, 'vehicle')) {
+        throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
+    }
+    foreach (['pickups', 'alarms', 'sounds', 'opened', 'containerItems', 'windows', 'curtains',
+              'doors', 'barricades', 'vehicles', 'hordes', 'zombies', 'log'] as $key) {
+        if (!is_array($save->$key ?? null)) {
+            throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
+        }
+    }
+    return $save->phase === 'lost' && (float) $save->player->health === 0.0 ? $elapsed : null;
+}
+
+function registrationSave(stdClass $body): array
+{
+    if (!property_exists($body, 'guest')) {
+        return [null, null, null];
+    }
+    $guest = $body->guest;
+    $best = $guest->bestSurvival ?? null;
+    if (!$guest instanceof stdClass ||
+        ($best !== null && (!(is_int($best) || is_float($best)) || !is_finite((float) $best) || $best < 0))) {
+        throw new RelayRequestError('Неверные данные гостевой смены.', 400);
+    }
+    $save = $guest->save ?? null;
+    $completed = completedTime($save);
+    return [
+        json_encode($save, JSON_THROW_ON_ERROR),
+        (int) floor(microtime(true) * 1000),
+        $completed === null ? $best : max($completed, $best ?? 0),
+    ];
+}
+
 function authenticate(PDO $db, stdClass $body, bool $register, bool $secure, int $now): never
 {
     $login = $body->login ?? null;
@@ -174,10 +225,12 @@ function authenticate(PDO $db, stdClass $body, bool $register, bool $secure, int
     // Хеширование входа сохраняет весь пароль перед ограничением bcrypt в 72 байта.
     $material = base64_encode(hash('sha384', "Relay 17 password\0" . $password, true));
     if ($register) {
+        $initialSave = registrationSave($body);
         $created = query(
             $db,
-            'INSERT INTO accounts (login, password_hash) VALUES (?, ?) ON CONFLICT(login) DO NOTHING',
-            [$login, password_hash($material, PASSWORD_BCRYPT, ['cost' => 12])]
+            'INSERT INTO accounts (login, password_hash, snapshot, saved_at, best_survival)
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT(login) DO NOTHING',
+            [$login, password_hash($material, PASSWORD_BCRYPT, ['cost' => 12]), ...$initialSave]
         );
         if ($created->rowCount() === 0) {
             throw new RelayRequestError('Такой логин уже занят.', 409);
@@ -212,33 +265,7 @@ function updateSave(PDO $db, array $account, stdClass $body): never
         respond(saveView($account));
     }
     $save = $body->save ?? null;
-    $elapsed = $save->elapsed ?? null;
-    if (!$save instanceof stdClass || !in_array($save->version ?? null, [1, 2], true) ||
-        !in_array($save->phase ?? null, ['ready', 'playing', 'lost'], true) ||
-        !(is_int($elapsed) || is_float($elapsed)) || !is_finite((float) $elapsed) || $elapsed < 0) {
-        throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
-    }
-    foreach (['player', 'inventory', 'equipment'] as $key) {
-        if (!(($save->$key ?? null) instanceof stdClass)) {
-            throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
-        }
-    }
-    foreach (['x', 'y', 'health', 'stamina', 'food', 'water', 'heading', 'swing', 'hit', 'bleeding'] as $key) {
-        $value = $save->player->$key ?? null;
-        if (!(is_int($value) || is_float($value)) || !is_finite((float) $value)) {
-            throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
-        }
-    }
-    if (!is_array($save->player->wounds ?? null) || !property_exists($save, 'vehicle')) {
-        throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
-    }
-    foreach (['pickups', 'alarms', 'sounds', 'opened', 'containerItems', 'windows', 'curtains',
-              'doors', 'barricades', 'vehicles', 'hordes', 'zombies', 'log'] as $key) {
-        if (!is_array($save->$key ?? null)) {
-            throw new RelayRequestError('Сохранение повреждено или несовместимо.', 400);
-        }
-    }
-    $completed = $save->phase === 'lost' && (float) $save->player->health === 0.0 ? $elapsed : null;
+    $completed = completedTime($save);
     $timestamp = (int) floor(microtime(true) * 1000);
     $updated = query(
         $db,

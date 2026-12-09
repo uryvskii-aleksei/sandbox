@@ -1,3 +1,4 @@
+import { checkGuestRegistration } from './guest-cases.mjs';
 import { checkRoom } from './room-cases.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -191,4 +192,8 @@ test('основной и технический домены Timeweb обслу
     403,
   );
   assert.equal((await call('unrelated.invalid', 'session')).status, 403);
+});
+
+test('регистрация в PHP переносит гостевую смену и лучший результат', async (t) => {
+  await checkGuestRegistration(await preview(t));
 });

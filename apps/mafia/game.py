@@ -3,7 +3,7 @@
 import secrets
 from collections import Counter
 
-MIN_PLAYERS = 5
+MIN_PLAYERS = 4
 MAX_PLAYERS = 12
 DURATION = {"night": 75, "day": 120, "vote": 60}
 
@@ -86,7 +86,7 @@ def start(room, pid, now):
     host_only(room, pid)
     n = len(room["players"])
     if room["phase"] != "lobby" or n < MIN_PLAYERS:
-        raise Problem("Для раздачи соберите от 5 до 12 игроков в лобби.", 409)
+        raise Problem(f"Для раздачи соберите от {MIN_PLAYERS} до {MAX_PLAYERS} игроков в лобби.", 409)
     mafia_count = 1 if n < 7 else 2 if n < 10 else 3
     deck = ["mafia"] * mafia_count + ["doctor", "detective"] + ["citizen"] * (n - mafia_count - 2)
     secrets.SystemRandom().shuffle(deck)

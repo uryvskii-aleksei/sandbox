@@ -139,17 +139,22 @@ class TableTest(unittest.TestCase):
         self.assertEqual(self.call(first)["winner"], "mafia")
 
     def test_lobby_waits_for_organizer_after_guests_join(self):
-        for i in range(2, 6):
+        for i in range(2, 5):
+            with self.assertRaises(Problem) as too_few:
+                self.call(1, "start")
+            self.assertEqual(too_few.exception.status, 409)
             self.assertTrue(self.call(i)["joinable"])
             joined = self.call(i, "join", name=f"Гость {i}")
             self.assertEqual(joined["phase"], "lobby")
             self.assertIsNone(joined["role"])
             self.assertEqual(self.call(i, "join", name=f"Гость {i}")["me"], joined["me"])
-        self.assertEqual(len(self.call(1)["players"]), 5)
+        self.assertEqual(len(self.call(1)["players"]), 4)
         with self.assertRaises(Problem):
             self.call(2, "start")
         self.assertEqual(self.call(1, "start")["phase"], "night")
-        self.assertFalse(self.call(6)["joinable"])
+        self.assertCountEqual([self.call(i)["role"] for i in range(1, 5)],
+                              ["mafia", "doctor", "detective", "citizen"])
+        self.assertFalse(self.call(5)["joinable"])
 
     def test_membership_and_host_transfer(self):
         with self.assertRaises(Problem):

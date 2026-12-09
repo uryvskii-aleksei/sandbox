@@ -37,14 +37,7 @@ export function drawGroundDetails(g, art, s, left, top, right, bottom) {
         continue;
       }
       const ground = s.cells[i];
-      if (ground === 'ridge' && !(x % 2) && !(y % 2) && code % 5 < 4) {
-        // Большой останец лежит на непроходимом гребне. Его подножие следует границе породы.
-        const wide = x + 1 < s.width && s.cells[i + 1] === 'ridge',
-          tall = y + 1 < s.height && s.cells[i + s.width] === 'ridge';
-        const w = (wide ? 1.95 : 1.02) * (0.82 + (0.18 * ((code >>> 8) % 64)) / 63);
-        const h = Math.min(tall ? 1.56 : 0.95, w * (code % 2 ? 0.84 : 0.54));
-        tile(g, art.outcrops, code % 2, x + 0.04 + ((code >>> 20) % 15) / 100, y + 0.04, w, h);
-      } else if (
+      if (
         ground === 'sand' &&
         code % 33 === 0 &&
         x + 2 < s.width &&

@@ -189,6 +189,22 @@ export class Terrain {
       pixels = image.data,
       weights = new Float32Array(8);
     const at = (x, y) => clamp(y, 0, this.height - 1) * this.width + clamp(x, 0, this.width - 1);
+    // На крупном плане поле смешивания должно быть непрерывным между отсчётами шума.
+    const patchAt = (x, y) => {
+      const ix = Math.floor(x),
+        iy = Math.floor(y);
+      const a = (iy & 255) * N,
+        b = ((iy + 1) & 255) * N;
+      const u = ix & 255,
+        v = (ix + 1) & 255;
+      const fx = x - ix,
+        fy = y - iy;
+      return (
+        ((noise[a + u] * (1 - fx) + noise[a + v] * fx) * (1 - fy) +
+          (noise[b + u] * (1 - fx) + noise[b + v] * fx) * fy) /
+        255
+      );
+    };
     for (let row = -pad; row < h + pad; row++) {
       const y = (clamp(row + y0, 0, this.height * tile - 1) * TILE) / tile,
         wave = 17 * Math.sin(y / 109) + 11 * Math.sin(y / 61);
@@ -228,11 +244,13 @@ export class Terrain {
         const shelf = ease(0.43, 0.58, rim + (strata - 0.5) * 0.08),
           gravel = ease(0.22, 0.62, rim);
         const upper = ease(0.59, 0.72, rim + (strata - 0.5) * 0.11);
+        // Один профиль по всей гряде связывает её подножия и освещённые уступы.
+        const ridge = ease(0.16, 0.88, weights[3]);
         heights[(row + pad) * stride + col + pad] =
           gravel * 2.4 +
           shelf * (7.3 + 4.6 * m) +
           upper * (3.4 + 2.4 * strata) +
-          ease(0.35, 0.76, weights[3]) * (10.8 + 4.8 * n);
+          ridge * (7.2 + 6.4 * strata + 4.5 * m);
         if (col < 0 || row < 0 || col >= w || row >= h) continue;
         const sx = Math.floor(x * 1.48 + this.seed + y * 0.19 + wave) & (TEX - 1),
           sy = Math.floor(y * 1.48 + this.seed + x * 0.12 + 11 * Math.sin(x / 88)) & (TEX - 1);
@@ -262,28 +280,24 @@ export class Terrain {
           dx = TEX * 4,
           dy = TEX * TEX * 8;
         const spice =
-            0.92 * ease(0.08, 0.99, deposit / Math.max(0.001, 1 - rock) + (m - 0.5) * 0.19),
-          ridge = ease(0.26, 0.72, weights[3] / Math.max(0.001, rock));
+          0.92 * ease(0.08, 0.99, deposit / Math.max(0.001, 1 - rock) + (m - 0.5) * 0.19);
         const stone = shelf * 0.73 + gravel * 0.27,
           talus = (1 - shelf) * gravel;
         const grain = (noise[((y * 3) & 255) * N + ((x * 3) & 255)] / 255 - 0.5) * 30 * talus;
-        const patch = ease(
-          0.25,
-          0.68,
-          noise[((y * 0.15 + 33) & 255) * N + ((x * 0.15 + 19) & 255)] / 255,
-        );
+        const patch = patchAt(x * 0.15 + 19, y * 0.15 + 33);
         const ox = (Math.floor(x * 1.12 + y * 0.18 + wave) + this.seed + 227) & (TEX - 1);
         const oy = (Math.floor(y * 1.16 - x * 0.21) + this.seed + 83) & (TEX - 1);
         const alternate = (oy * TEX * 2 + ox) * 4 + dx;
         const i = (row * w + col) * 4;
         // Узкая зона смешивания оставляет читаемыми трещины в цельных плитах.
-        const mix = ease(0.28, 0.76, patch);
+        const mix = ease(0.38, 0.56, patch);
         const face = (1 - upper) * shelf * 0.64;
-        const crag = ridge + (1 - ridge) * face;
+        const crag = ridge * 0.86 + (1 - ridge) * face;
         for (let k = 0; k < 3; k++) {
           const sand = src[off + k] * sandLight * (1 - spice) + src[off + dy + k] * spice;
           const plate = src[off + dx + k] * (1 - mix) + src[alternate + k] * mix;
-          const bed = plate * (1 - crag) + src[off + dx + dy + k] * crag;
+          const ledges = src[off + dx + dy + k] * (1 - mix) + src[alternate + dy + k] * mix;
+          const bed = plate * (1 - crag) + ledges * crag;
           pixels[i + k] = sand * (1 - stone) + bed * stone + grain;
         }
         pixels[i + 3] = 255;

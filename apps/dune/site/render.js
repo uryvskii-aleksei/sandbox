@@ -1,5 +1,5 @@
 import { buildingFrames, structureFrame, buildingMotion } from './structures.js';
-import { drawGroundDetails } from './environment.js';
+import { drawFoundations } from './environment.js';
 import { cellIndex, inBounds, center, ring } from './map.js';
 import { types, sideColor, stats, flying, foot } from './data.js';
 import { placement, power } from './game.js';
@@ -57,7 +57,7 @@ export async function loadArt() {
     await img.decode();
     return img;
   };
-  const [sheet, extra, terrain, headings, frigate, refinery, outcrops, foundation, structures] =
+  const [sheet, extra, terrain, headings, frigate, refinery, foundation, structures] =
     await Promise.all(
       [
         'units.png',
@@ -66,7 +66,6 @@ export async function loadArt() {
         'headings.webp',
         'frigate.webp',
         'refinery.webp',
-        'outcrops.webp',
         'foundation.webp',
         'structures.webp',
       ].map(get),
@@ -83,7 +82,6 @@ export async function loadArt() {
     terrain,
     frigate,
     refinery,
-    outcrops,
     foundation,
     structures,
     dish: structureFrame({ structures }, 15),
@@ -414,7 +412,7 @@ export class Field {
     g.translate(-this.left, -this.top);
     g.imageSmoothingQuality = 'high';
     this.terrain.draw(g, s, this.left, this.top, this.w / cell, this.h / cell, cell * this.scale);
-    drawGroundDetails(
+    drawFoundations(
       g,
       this.art,
       s,

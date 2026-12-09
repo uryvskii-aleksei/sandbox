@@ -1,3 +1,4 @@
+import { constructionSite, survey } from './computer.js';
 import { refineryGates, positionInBay } from './refinery.js';
 import {
   houses,
@@ -154,7 +155,7 @@ export function createGame(house = 'atreides', level = 1, route = 0, skirmish = 
     for (let n = 0; n < Math.min(2 + level, 8); n++)
       spawn(s, n === 0 && level > 2 ? 'tank' : n % 3 ? 'infantry' : 'trike', house, {
         x: base.x - 2 + (n % 3),
-        y: base.y + 2 + Math.floor(n / 3),
+        y: base.y + 3 + Math.floor(n / 3),
       });
   }
   for (const e of s.objects) if (e.w) layConcrete(s, e.x, e.y, e.w, e.h);
@@ -176,13 +177,13 @@ function layConcrete(s, x, y, width, height) {
 }
 function enemyBase(s, house, p, level) {
   add(s, 'yard', house, p.x - 2, p.y - 2);
-  add(s, 'wind', house, p.x + 1, p.y - 2);
-  add(s, 'refinery', house, p.x - 2, p.y + 1);
+  add(s, 'wind', house, p.x, p.y - 2);
+  add(s, 'refinery', house, p.x - 2, p.y);
   spawn(s, 'harvester', house, { x: p.x - 3, y: p.y + 2 });
-  if (level >= 3) add(s, 'barracks', house, p.x + 1, p.y + 1);
+  if (level >= 3) add(s, 'barracks', house, p.x + 1, p.y);
   if (level >= 4) add(s, 'turret', house, p.x - 3, p.y);
-  if (level >= 6) add(s, 'heavy', house, p.x - 2, p.y + 3);
-  if (level >= 8) add(s, 'palace', house, p.x + 2, p.y + 3);
+  if (level >= 6) add(s, 'heavy', house, p.x + 1, p.y + 2);
+  if (level >= 8) add(s, 'palace', house, p.x - 3, p.y + 3);
 }
 function add(s, kind, house, x, y) {
   const t = stats(kind, house);
@@ -221,11 +222,11 @@ export function note(s, msg) {
 export const byId = (s, id) => s.objects.find((e) => e.id === id && e.hp > 0);
 const has = (s, kind, h = s.house) =>
   s.objects.some((e) => e.kind === kind && e.house === h && e.hp > 0);
-export function power(s) {
+export function power(s, side = s.house) {
   let supply = 0,
     demand = 0;
   for (const e of s.objects)
-    if (e.house === s.house && e.w && e.hp > 0) {
+    if (e.house === side && e.w && e.hp > 0) {
       const p = types[e.kind].power;
       if (p < 0) supply -= (p * e.hp) / e.max;
       else demand += p;
@@ -249,20 +250,20 @@ export function storage(s) {
 function prerequisite(kind) {
   return types[kind]?.needs || (kind === 'special' ? 'research' : null);
 }
-export function available(s, e, kind) {
+export function available(s, e, kind, side = s.house) {
   const need = prerequisite(kind);
   const t = types[kind];
   return !!(
     e &&
     e.hp > 0 &&
-    e.house === s.house &&
+    e.house === side &&
     t &&
     kind !== 'yard' &&
     (t.producer === e.kind || (e.kind === 'starport' && tradeGoods.includes(kind))) &&
     !(e.kind === 'starport' && e.freightAt <= s.clock) &&
     t.level <= s.level &&
     (!need ||
-      has(s, need) ||
+      has(s, need, side) ||
       e.completed?.some((j) => j.kind === need) ||
       e.job?.kind === need ||
       e.queue?.some((j) => j.kind === need))
@@ -324,10 +325,16 @@ export function price(s, e, k) {
 }
 export function produce(s, id, kind) {
   const e = byId(s, id);
-  if (s.status !== 'playing' || !available(s, e, kind) || s.credits < price(s, e, kind))
-    return false;
+  if (e?.house !== s.house) return false;
+  return buyProduction(s, e, kind);
+}
+function buyProduction(s, e, kind) {
+  if (s.status !== 'playing' || !available(s, e, kind, e.house)) return false;
+  const credits = e.house === s.house ? s.credits : s.rivalCredits[e.house];
+  if (credits < price(s, e, kind)) return false;
   const paid = price(s, e, kind);
-  s.credits -= paid;
+  if (e.house === s.house) s.credits -= paid;
+  else changeEnemyCredits(s, e.house, -paid);
   e.orderSerial = (e.orderSerial ?? 0) + 1;
   const job = { kind, progress: 0, paid, serial: e.orderSerial };
   if (e.job) (e.queue ??= []).push(job);
@@ -399,7 +406,7 @@ export function cancelOrder(s, e, serial) {
   return true;
 }
 
-export function placement(s, kind, x, y) {
+export function placement(s, kind, x, y, side = s.house) {
   const t = types[kind];
   let adjacent = false,
     foundation = 0;
@@ -408,7 +415,7 @@ export function placement(s, kind, x, y) {
       if (
         !inBounds(s, i, j) ||
         s.cells[cellIndex(s, i, j)] !== 'rock' ||
-        !s.seen[cellIndex(s, i, j)]
+        (side === s.house && !s.seen[cellIndex(s, i, j)])
       )
         return { ok: false, reason: 'Нужна разведанная скала' };
       if (
@@ -430,8 +437,8 @@ export function placement(s, kind, x, y) {
       if (
         inBounds(s, i, j) &&
         ((s.slabs[cellIndex(s, i, j)] &&
-          !s.objects.some((e) => e.hp > 0 && e.house !== s.house && occupies(e, i, j))) ||
-          s.objects.some((e) => e.house === s.house && e.hp > 0 && occupies(e, i, j)))
+          !s.objects.some((e) => e.hp > 0 && e.house !== side && occupies(e, i, j))) ||
+          s.objects.some((e) => e.house === side && e.hp > 0 && occupies(e, i, j)))
       )
         adjacent = true;
     }
@@ -447,20 +454,25 @@ export function place(s, id, x, y, serial = undefined) {
     return false;
   const index = serial === undefined ? 0 : e.completed.findIndex((j) => j.serial === serial);
   if (index < 0) return false;
+  return placeCompleted(s, e, index, x, y);
+}
+function placeCompleted(s, e, index, x, y) {
   const { kind } = e.completed[index],
     t = types[kind];
-  const check = placement(s, kind, x, y);
+  const check = placement(s, kind, x, y, e.house);
   if (!check.ok) return false;
   if (pavement(kind)) {
     layConcrete(s, x, y, t.w, t.h);
   } else {
-    const b = add(s, kind, s.house, x, y);
+    const b = add(s, kind, e.house, x, y);
     b.hp = t.hp * (0.5 + 0.5 * check.fraction);
     if (kind === 'refinery') scheduleHarvester(s, b);
   }
   e.completed.splice(index, 1);
-  reveal(s, x + 0.5, y + 0.5, 4);
-  note(s, t.name + ' — готово.');
+  if (e.house === s.house) {
+    reveal(s, x + 0.5, y + 0.5, 4);
+    note(s, t.name + ' — готово.');
+  } else revealForTeams(s, { house: e.house, x, y }, 4);
   return true;
 }
 export function repair(s, id) {
@@ -1006,13 +1018,76 @@ function sendRaid(s, house, enemies) {
     }
   }
 }
+const expansion = [
+  'wind',
+  'refinery',
+  'barracks',
+  'light',
+  'radar',
+  'heavy',
+  'silo',
+  'turret',
+  'research',
+  'airfield',
+  'rocketTurret',
+  'repairBay',
+  'palace',
+];
+function planBase(s, side, army) {
+  const yard = army.find((b) => b.kind === 'yard');
+  const buildings = army.filter((b) => b.w);
+  let reserve = 0;
+  if (yard && !yard.job && !yard.completed?.length) {
+    const grid = power(s, side);
+    const next = expansion.find(
+      (k) => !buildings.some((b) => b.kind === k) && available(s, yard, k, side),
+    );
+    const kind = next && grid.demand + Math.max(0, types[next].power) > grid.supply ? 'wind' : next;
+    if (kind) {
+      reserve = types[kind].cost;
+      if (s.rivalCredits[side] >= reserve && constructionSite(s, yard, kind, buildings, placement))
+        buyProduction(s, yard, kind);
+    }
+  }
+  if (army.filter((u) => !u.w).length >= 8 + s.level * 2) return;
+  const choices = [
+    ['heavy', 'tank'],
+    ['light', 'trike'],
+    ['barracks', 'infantry'],
+  ];
+  for (const [factory, kind] of choices) {
+    const b = buildings.find((e) => e.kind === factory && !e.job);
+    if (
+      b &&
+      s.rivalCredits[side] >= types[kind].cost + (yard?.job ? 0 : reserve) &&
+      buyProduction(s, b, kind)
+    )
+      break;
+  }
+}
+function finishComputerConstruction(s, side, army) {
+  const yard = army.find((b) => b.kind === 'yard' && b.completed?.length);
+  if (!yard) return;
+  const kind = yard.completed[0].kind,
+    t = types[kind],
+    spot = constructionSite(s, yard, kind, army, placement);
+  if (!spot) return;
+  const check = placement(s, kind, spot.x, spot.y, side);
+  const cost = Math.round(t.w * t.h * (1 - check.fraction)) * types.slab.cost;
+  if (s.rivalCredits[side] >= cost) {
+    changeEnemyCredits(s, side, -cost);
+    layConcrete(s, spot.x, spot.y, t.w, t.h);
+  }
+  placeCompleted(s, yard, 0, spot.x, spot.y);
+}
 function enemyTurn(s) {
   if (s.ai) {
     for (const [side, plan] of Object.entries(s.ai)) {
-      if (s.clock < plan.build && s.clock < plan.raid) continue;
       const army = s.objects.filter((e) => e.hp > 0 && e.house === side);
+      finishComputerConstruction(s, side, army);
       if (s.clock >= plan.build) {
-        buildForEnemy(s, side, army);
+        planBase(s, side, army);
+        survey(s, army, plan);
         plan.build = s.clock + Math.max(12, 34 - s.level * 2) * plan.pace;
       }
       if (s.clock >= plan.raid) {
@@ -1031,7 +1106,12 @@ function enemyTurn(s) {
     const enemies = s.objects.filter(
       (e) => e.hp > 0 && (house ? e.house === house : e.house !== s.house),
     );
-    if (build) buildForEnemy(s, house, enemies);
+    if (build) {
+      if (s.mode === 'skirmish') {
+        finishComputerConstruction(s, house, enemies);
+        planBase(s, house, enemies);
+      } else buildForEnemy(s, house, enemies);
+    }
     if (raid) sendRaid(s, house, enemies);
   }
 }
@@ -1066,12 +1146,12 @@ function runFactory(s, e, dt, online) {
   if (e.job.progress < 1) return;
   if (types[e.job.kind].building) {
     (e.completed ??= []).push(e.job);
-    note(s, types[e.job.kind].name + ' · можно разместить.');
+    if (e.house === s.house) note(s, types[e.job.kind].name + ' · можно разместить.');
   } else {
     const unit = spawn(s, e.job.kind, e.house, center(e));
     if (!unit) return;
     if (e.rally) sendToRally(s, unit, e.rally);
-    note(s, nameOf(e.job.kind, e.house) + ' в строю.');
+    if (e.house === s.house) note(s, nameOf(e.job.kind, e.house) + ' в строю.');
   }
   e.job = null;
   advanceQueue(s, e);
@@ -1138,7 +1218,7 @@ export function configureMatch(s, seats) {
         spawn(s, kind, seat.side, home);
     } else if (i) {
       const pace = { easy: 1.65, normal: 1, hard: 0.65 }[seat.difficulty] ?? 1;
-      s.ai[seat.side] = { pace, build: 20 * pace, raid: 155 * pace };
+      s.ai[seat.side] = { pace, build: 8 * pace, raid: 155 * pace };
     }
   }
   shareTeamVision(s);
@@ -1195,11 +1275,12 @@ export function tick(s, dt) {
   const grids = {};
   for (const side of Object.keys(s.pilots ?? {}))
     grids[side] = withPilot(s, side, () => power(s).online);
+  for (const side of Object.keys(s.ai ?? {})) grids[side] = power(s, side).online;
   for (const e of [...s.objects]) {
     if (e.hp <= 0) continue;
     const pilot = s.pilots?.[e.house];
     if (pilot) withPilot(s, e.house, () => tickObject(s, e, dt, grids[e.house]));
-    else tickObject(s, e, dt, grid.online);
+    else tickObject(s, e, dt, grids[e.house] ?? grid.online);
   }
   if (s.clock >= s.think) {
     s.think = s.clock + 1;
@@ -1215,7 +1296,11 @@ export function tick(s, dt) {
     const standing = s.objects.filter((e) => e.w && e.hp > 0).map((e) => e.house);
     const teamAlive = (side) => standing.some((other) => allied(s, side, other));
     const contenders = [s.house, ...Object.keys(s.pilots ?? {})];
-    if (!contenders.some(teamAlive) || !standing.some((h) => !allied(s, h, standing[0]))) {
+    const hasOpponent = s.opponents.some((h) => !allied(s, s.house, h));
+    if (
+      !contenders.some(teamAlive) ||
+      (hasOpponent && !standing.some((h) => !allied(s, h, standing[0])))
+    ) {
       s.status = teamAlive(s.house) ? 'won' : 'lost';
       s.winners = standing;
     }
@@ -1518,6 +1603,15 @@ export function restore(raw, { live = false } = {}) {
           )
         : [];
     s.deliveries ??= [];
+    if (
+      s.mode === 'skirmish' &&
+      s.status === 'won' &&
+      s.teams &&
+      s.opponents.every((h) => allied(s, s.house, h))
+    ) {
+      s.status = 'playing';
+      delete s.winners;
+    }
     if (s.pilots) shareTeamVision(s);
     return s;
   } catch {

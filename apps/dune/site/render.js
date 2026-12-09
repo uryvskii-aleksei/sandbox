@@ -1,3 +1,4 @@
+import { buildingFrames, structureFrame, buildingMotion } from './structures.js';
 import { drawGroundDetails } from './environment.js';
 import { cellIndex, inBounds, center, ring } from './map.js';
 import { types, sideColor, stats, flying, foot } from './data.js';
@@ -56,7 +57,7 @@ export async function loadArt() {
     await img.decode();
     return img;
   };
-  const [sheet, extra, terrain, headings, frigate, refinery, outcrops, foundation] =
+  const [sheet, extra, terrain, headings, frigate, refinery, outcrops, foundation, structures] =
     await Promise.all(
       [
         'units.png',
@@ -67,6 +68,7 @@ export async function loadArt() {
         'refinery.webp',
         'outcrops.webp',
         'foundation.webp',
+        'structures.webp',
       ].map(get),
     );
   const width = Math.ceil(Math.max(sheet.width, extra.width) / 4) * 4,
@@ -83,6 +85,8 @@ export async function loadArt() {
     refinery,
     outcrops,
     foundation,
+    structures,
+    dish: structureFrame({ structures }, 15),
   };
 }
 export function sprite(
@@ -96,9 +100,28 @@ export function sprite(
   h,
   angle = Math.PI * 0.75,
   castShadow = false,
+  state = null,
 ) {
   const n = stats(kind, house).sprite,
     row = mobileRows.get(n);
+  if (kind === 'slab' || kind === 'slab4') {
+    const count = kind === 'slab' ? 1 : 2,
+      side = art.foundation.width / 2;
+    for (let j = 0; j < count; j++)
+      for (let i = 0; i < count; i++)
+        g.drawImage(
+          art.foundation,
+          i * side,
+          j * side,
+          side,
+          side,
+          x - w / 2 + (i * w) / count,
+          y - h / 2 + (j * h) / count,
+          w / count,
+          h / count,
+        );
+    return;
+  }
   if (n < 0) {
     g.fillStyle = n === -2 ? '#65594a' : '#b4aa94';
     g.fillRect(x - w * 0.46, y - h * 0.43, w * 0.92, h * 0.86);
@@ -109,8 +132,11 @@ export function sprite(
   const frame = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
   const key = house + ':' + n + ':' + (row === undefined ? 0 : frame);
   let image = art.frames.get(key);
-  if (!image && kind === 'refinery') {
-    image = houseArt(art.refinery, house);
+  if (!image && (kind === 'refinery' || buildingFrames.has(kind))) {
+    image = houseArt(
+      kind === 'refinery' ? art.refinery : structureFrame(art, buildingFrames.get(kind)),
+      house,
+    );
     art.frames.set(key, image);
   }
   if (!image) {
@@ -157,6 +183,7 @@ export function sprite(
     g.restore();
   }
   g.drawImage(image, x - w / 2, y - h / 2, w, h);
+  if (buildingFrames.has(kind)) buildingMotion(g, art, kind, house, x, y, w, h, state, sprite);
 }
 // Переносим пыль вдоль поверхности к заборному гребню перед машиной.
 function drawIntake(g, u, time) {
@@ -342,7 +369,7 @@ export class Field {
       y: (clientY - r.top) / this.cell + this.top,
     };
   }
-  draw(s, selection, hover, placing, boxStart) {
+  draw(s, selection, hover, placing, boxStart, remainder = 0) {
     this.layout(s);
     if (!this.w) return;
     if (!this.terrain || this.terrain.seed !== s.seed)
@@ -416,6 +443,13 @@ export class Field {
     for (const e of [...s.objects].sort((a, b) => a.y + a.h - b.y - b.h)) {
       if (e.docking && s.objects.some((b) => b.id === e.docking.ref)) continue;
       const p = center(e);
+      if (
+        p.x < this.left - 3 ||
+        p.x > this.left + this.w / cell + 3 ||
+        p.y < this.top - 3 ||
+        p.y > this.top + this.h / cell + 3
+      )
+        continue;
       if (!inBounds(s, p.x, p.y) || !s.seen[cellIndex(s, p.x, p.y)]) continue;
       const selected = selection.includes(e.id);
       const w = e.w || { infantry: 0.66, trike: 0.85, harvester: 1.32 }[e.kind] || 1.06,
@@ -457,16 +491,23 @@ export class Field {
         h * 1.08,
         (e.angle || 0) - (e.kind === 'harvester' ? Math.PI : 0),
         true,
+        e.w
+          ? {
+              time:
+                this.reducedMotion.matches ||
+                (e.kind === 'radar' && e.house === s.house && !power(s).online)
+                  ? 0
+                  : s.clock + remainder + e.id * 0.19,
+              job: e.job,
+              working: e.working,
+            }
+          : null,
       );
       if (e.kind === 'refinery' && docked.has(e.id)) {
         const truck = docked.get(e.id);
         drawDocked(g, this.art, e, truck, s.clock, this.reducedMotion.matches);
         if (selection.includes(truck.id))
           this.brackets(g, truck.x - 0.63, truck.y - 0.6, 1.26, 1.2, '#ffdc8d');
-      }
-      if (e.w && e.kind !== 'wall' && e.kind !== 'refinery') {
-        g.fillStyle = sideColor(e.house);
-        g.fillRect(p.x - 0.23, p.y + h * 0.33, 0.46, 0.046);
       }
       if (selected || e.hp / e.max < 0.99) {
         const bw = Math.min(w, 1.55);

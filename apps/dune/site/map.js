@@ -77,12 +77,31 @@ export function makeMap(seed, level, route, size = mapSizes[0], bases = 0, lands
     throne = { x: 8, y: route ? H - 7 : 7 };
   const starts = bases ? startGrid(width, height, bases, rand) : null;
   if (starts) [home, enemy, ally = starts[0]] = starts;
+  const plateaus = starts ?? [
+    home,
+    enemy,
+    ...(level >= 8 ? [ally] : []),
+    ...(level === 9 ? [throne] : []),
+  ];
+  // Оставляем песчаный проход между соседними стартами даже при 12 базах на маленькой карте.
+  const radii = (p) => {
+    const across = plateaus
+      .filter((q) => q !== p && Math.abs(q.y - p.y) < 8)
+      .map((q) => Math.abs(q.x - p.x));
+    const along = plateaus
+      .filter((q) => q !== p && Math.abs(q.x - p.x) < 9)
+      .map((q) => Math.abs(q.y - p.y));
+    return [
+      Math.min(9.2, ...across.map((d) => (d - 2.5) / 2)),
+      Math.min(7.5, ...along.map((d) => (d - 2.5) / 2)),
+    ];
+  };
   const shapes = starts
     ? [
         ...starts.map((p) => [p.x, p.y, 4.7, 4.1, 'rock']),
         ...starts.map((p) => [
-          p.x + (p.x < width / 2 ? 5 : -5),
-          p.y + (p.y < height / 2 ? 3 : -3),
+          p.x + Math.sign(width / 2 - p.x || 1) * Math.round(radii(p)[0] * 0.83),
+          p.y + Math.sign(height / 2 - p.y || 1) * Math.round(radii(p)[1] * 0.75),
           2.8,
           2.6,
           'spice',
@@ -98,6 +117,7 @@ export function makeMap(seed, level, route, size = mapSizes[0], bases = 0, lands
         [home.x - 5, home.y + (route ? 8 : -8), 3.4, 2.9, 'spice'],
         [enemy.x - 4, enemy.y + (route ? -5 : 5), 3.2, 3.2, 'spice'],
       ];
+  shapes.push(...plateaus.map((p) => [p.x, p.y, ...radii(p), 'rock']));
   if (landscape === 'basin')
     shapes.push([width / 2, height / 2, width * 0.19, height * 0.16, 'spice']);
   if (landscape === 'islands') {
@@ -130,13 +150,7 @@ export function makeMap(seed, level, route, size = mapSizes[0], bases = 0, lands
     ]);
   if (landscape === 'ridges') {
     for (let n = 0; n < Math.ceil((width * height) / 170); n++)
-      shapes.splice(starts.length * 2, 0, [
-        rand() * width,
-        rand() * height,
-        4 + rand() * 4,
-        1 + rand(),
-        'ridge',
-      ]);
+      shapes.push([rand() * width, rand() * height, 4 + rand() * 4, 1 + rand(), 'ridge']);
   }
   cells.length = width * height;
   cells.fill('sand');

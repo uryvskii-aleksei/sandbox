@@ -205,6 +205,13 @@ test('Реальный PHP API: регистрация, две партии, п�
     }));
     const config = { width: 144, landscape: 'belt', seed: 739, seats },
       owner = { owner: id };
+    const peaceful = { ...config, seats: seats.map((seat) => ({ ...seat, team: 1 })) };
+    const shared = await api('lobbyCreate', { ...owner, config: peaceful }, reg.cookie);
+    assert.equal(shared.status, 200);
+    assert.equal(
+      (await api('lobbyCancel', { ...owner, code: shared.data.code }, reg.cookie)).status,
+      200,
+    );
     const created = await api('lobbyCreate', { ...owner, config }, reg.cookie);
     assert.equal(created.status, 200);
     const args = { ...owner, code: created.data.code };
@@ -212,6 +219,9 @@ test('Реальный PHP API: регистрация, две партии, п�
       createSkirmish('ecaz', ['ecaz-2', 'vernius'], 739, mapSizes[5], 'belt'),
       seats,
     );
+    const factory = world.objects.find((e) => e.house === 'ecaz' && e.kind === 'barracks');
+    factory.kind = 'light';
+    factory.job = { kind: 'trike', paid: 150, progress: 0.5 };
     const start = { ...args, mode: 'skirmish', raw: JSON.stringify(world) };
     assert.equal((await api('lobbyStart', start, reg.cookie)).status, 409);
     assert.equal((await api('lobbySend', { ...args, seat: 1 }, reg.cookie)).status, 200);
@@ -238,6 +248,10 @@ test('Реальный PHP API: регистрация, две партии, п�
     assert.ok(view.objects.some((e) => e.kind === 'yard' && e.house === 'ecaz'));
     assert.ok(!view.objects.some((e) => e.house === 'vernius'));
     assert.ok(!view.pilots);
+    const visibleFactory = view.objects.find((e) => e.id === factory.id);
+    assert.equal(visibleFactory.working, true);
+    assert.equal(visibleFactory.job, null);
+    assert.deepEqual(visibleFactory.queue, []);
     const host = (await api('roomOpen', start, reg.cookie)).data;
     const cmd = { type: 'rally', id: 1, point: { x: 142, y: 104 } };
     assert.equal(

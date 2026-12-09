@@ -62,7 +62,11 @@ function seatWorld(string $raw,string $side): string{
     $s->camera=$p->home;$s->groups=(object)[];$s->rivalCredits=(object)array_fill_keys($s->opponents,0);$s->enemyCredits=0;
     $visible=fn($x,$y)=>!empty($s->seen[(int)floor($y)*$s->width+(int)floor($x)]);
     $s->objects=array_values(array_filter($s->objects,fn($e)=>$e->house===$side||$visible($e->x+$e->w/2,$e->y+$e->h/2)));
-    foreach($s->objects as $e)if($e->house!==$side){$e->path=[];$e->job=null;$e->queue=[];unset($e->completed,$e->rally,$e->dest);}
+    foreach($s->objects as $e){
+        if($e->house===$side)continue;
+        if(in_array($e->kind,['light','heavy','airfield'],true) && !empty($e->job))$e->working=true;
+        $e->path=[];$e->job=null;$e->queue=[];unset($e->completed,$e->rally,$e->dest);
+    }
     foreach($s->seen as $i=>$seen)if(!$seen){$s->cells[$i]='sand';$s->spice[$i]=0;$s->slabs[$i]=false;}
     $s->deliveries=array_values(array_filter($s->deliveries,fn($d)=>$d->house===$side));
     $s->effects=array_values(array_filter($s->effects,fn($f)=>$visible($f->a->x,$f->a->y)&&$visible($f->b->x,$f->b->y)));

@@ -30,7 +30,6 @@ function matchConfig(mixed $c): array {
             $emails[$i]=$email;
         }
     }
-    if(count(array_unique(array_map(fn($i)=>$seats[$i]['team']?:'seat-'.$i,array_keys($seats))))<2)throw new GameError('Для схватки нужны две противостоящие стороны.',400);
     return [['width'=>$c->width,'landscape'=>$c->landscape,'seed'=>$c->seed,'seats'=>$seats],$emails];
 }
 function seatByToken(PDO $db,mixed $token): ?array {

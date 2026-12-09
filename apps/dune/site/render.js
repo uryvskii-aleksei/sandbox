@@ -356,12 +356,14 @@ export class Field {
   panAtEdge(s, pointer, now, seconds) {
     const ramp = Math.min(1, (now - pointer.since - 300) / 180);
     if (ramp <= 0 || !this.cell) return null;
-    const { dx, dy } = pointer;
-    const step = (620 * seconds * ramp) / (this.cell * Math.max(1, Math.hypot(dx, dy)));
+    this.pan(s, pointer.dx, pointer.dy, seconds * ramp);
+    return this.point(pointer.x, pointer.y);
+  }
+  pan(s, dx, dy, seconds) {
+    const step = (620 * seconds) / (this.cell * Math.max(1, Math.hypot(dx, dy)));
     s.camera.x += dx * step;
     s.camera.y += dy * step;
     this.layout(s);
-    return this.point(pointer.x, pointer.y);
   }
   point(clientX, clientY) {
     const r = this.el.getBoundingClientRect();

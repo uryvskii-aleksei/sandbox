@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Field } from '../site/render.js';
 
+test('Камера проходит одинаковое экранное расстояние по прямой и диагонали при разном масштабе', () => {
+  for (const cell of [32, 70]) {
+    const field = Object.assign(Object.create(Field.prototype), { cell, layout() {} });
+    const east = { camera: { x: 0, y: 0 } },
+      diagonal = { camera: { x: 0, y: 0 } };
+    field.pan(east, 1, 0, 0.1);
+    for (let i = 0; i < 4; i++) field.pan(diagonal, -1, -1, 0.025);
+    assert.ok(diagonal.camera.x < 0 && diagonal.camera.y < 0);
+    assert.ok(Math.abs(east.camera.x * cell - 62) < 1e-9);
+    assert.ok(Math.abs(Math.hypot(diagonal.camera.x, diagonal.camera.y) - east.camera.x) < 1e-9);
+  }
+});
+
 test('Переход к панели не сдвигает камеру, удержание у края плавно начинает прокрутку', () => {
   const field = Object.assign(Object.create(Field.prototype), {
     el: {

@@ -3,6 +3,9 @@ const TILE = 48,
   TEX = 512,
   N = 256;
 const material = { sand: 0, rock: 1, ridge: 3 };
+const mineral = [0, 0, 0, 0, 28, 52, 77, 100];
+const chalk = [197, 160, 115];
+const ochre = [214, 157, 98];
 // Четыре степени выработки обновляют только соседние фрагменты поверхности.
 function surfaceCode(ground, amount) {
   if (ground !== 'spice') return material[ground] ?? 0;
@@ -13,6 +16,21 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function ease(a, b, v) {
   const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
+}
+// Изгибы дюн меняются плавно по полю ветра, заданному зерном карты.
+function windAt(field, x, y) {
+  const ix = Math.floor(x),
+    iy = Math.floor(y);
+  const fx = ease(0, 1, x - ix),
+    fy = ease(0, 1, y - iy);
+  const a = (iy & 63) * 64,
+    b = ((iy + 1) & 63) * 64;
+  const u = ix & 63,
+    v = (ix + 1) & 63;
+  return (
+    (field[a + u] * (1 - fx) + field[a + v] * fx) * (1 - fy) +
+    (field[b + u] * (1 - fx) + field[b + v] * fx) * fy
+  );
 }
 function noiseMap(seed) {
   const out = new Uint8Array(N * N),
@@ -72,7 +90,10 @@ export class Terrain {
     this.src = repeatableAtlas(image);
     this.noise = noiseMap(s.seed);
     this.seed = s.seed;
+    const rng = random(s.seed ^ 0x48e67a);
+    this.windField = Float32Array.from({ length: 64 * 64 }, () => rng());
     this.codes = new Uint8Array(s.cells.length);
+    this.spiceFringe = new Uint16Array(s.cells.length);
     this.bedrock = new Float32Array(s.cells.length);
     this.chunks = new Map();
     this.update(s);
@@ -84,17 +105,24 @@ export class Terrain {
       if (code === this.codes[i]) continue;
       const wasRock = this.codes[i] === 1 || this.codes[i] === 3;
       if (wasRock !== (code === 1 || code === 3)) reshape = true;
+      const delta = mineral[code] - mineral[this.codes[i]];
       this.codes[i] = code;
-      if (!this.chunks.size) continue;
       const x = i % this.width,
         y = Math.floor(i / this.width);
+      if (delta) {
+        // При добыче меняется и песчаная кайма залежи. Веса ядра в сумме дают 16.
+        for (let j = Math.max(0, y - 1); j <= Math.min(this.height - 1, y + 1); j++)
+          for (let k = Math.max(0, x - 1); k <= Math.min(this.width - 1, x + 1); k++)
+            this.spiceFringe[j * this.width + k] += delta * (j === y ? 2 : 1) * (k === x ? 2 : 1);
+      }
+      if (!this.chunks.size) continue;
       // Смешивание пород и тень уступа заходят на соседние клетки.
       for (const [key, part] of this.chunks)
         if (
-          x >= part.x - 2 &&
-          y >= part.y - 2 &&
-          x < part.x + part.w + 2 &&
-          y < part.y + part.h + 2
+          x >= part.x - 3 &&
+          y >= part.y - 3 &&
+          x < part.x + part.w + 3 &&
+          y < part.y + part.h + 3
         )
           this.chunks.delete(key);
     }
@@ -231,14 +259,20 @@ export class Terrain {
         weights[codes[b]] += wb;
         weights[codes[c]] += wc;
         weights[codes[d]] += wd;
-        const deposit = weights[4] * 0.28 + weights[5] * 0.52 + weights[6] * 0.77 + weights[7];
-        const rock = weights[1] + weights[3],
-          rim =
-            this.bedrock[a] * wa +
-            this.bedrock[b] * wb +
-            this.bedrock[c] * wc +
-            this.bedrock[d] * wd +
-            (n - 0.5) * 0.28;
+        const core = weights[4] * 0.28 + weights[5] * 0.52 + weights[6] * 0.77 + weights[7];
+        const fringe =
+          (this.spiceFringe[a] * wa +
+            this.spiceFringe[b] * wb +
+            this.spiceFringe[c] * wc +
+            this.spiceFringe[d] * wd) /
+          1600;
+        const deposit = 0.4 * core + 0.6 * fringe;
+        const rim =
+          this.bedrock[a] * wa +
+          this.bedrock[b] * wb +
+          this.bedrock[c] * wc +
+          this.bedrock[d] * wd +
+          (n - 0.5) * 0.28;
         // Разная ширина слоёв образует ступени и осыпь вдоль скальной кромки.
         const strata = noise[((y * 0.58 + 57) & 255) * N + ((x * 0.84 + 29) & 255)] / 255;
         const shelf = ease(0.43, 0.58, rim + (strata - 0.5) * 0.08),
@@ -246,41 +280,43 @@ export class Terrain {
         const upper = ease(0.59, 0.72, rim + (strata - 0.5) * 0.11);
         // Один профиль по всей гряде связывает её подножия и освещённые уступы.
         const ridge = ease(0.16, 0.88, weights[3]);
+        const along = 0.86 * x - 0.51 * y,
+          across = 0.51 * x + 0.86 * y;
+        const bend = windAt(this.windField, along / 206, across / 238);
+        const drift = windAt(this.windField, along / 131 + 23, across / 154 + 11);
+        const phase =
+          across / 169 + 0.72 * bend + 0.2 * drift + 0.13 * Math.sin(along / 94 + bend * 3.2);
+        const cycle = phase - Math.floor(phase);
+        const lee = ease(0.7, 0.99, cycle);
+        const profile = ease(0.025, 0.74, cycle) * (1 - lee);
+        // Пологая наветренная сторона, острый гребень и короткий склон делят одно поле высот.
+        const dune = profile * (3 + 18 * drift) * (1 - gravel) * (1 - 0.6 * deposit);
+        const terrace = ease(0.69, 0.8, rim + (strata - 0.5) * 0.15);
         heights[(row + pad) * stride + col + pad] =
+          dune +
           gravel * 2.4 +
-          shelf * (7.3 + 4.6 * m) +
-          upper * (3.4 + 2.4 * strata) +
+          shelf * (6.8 + 3.2 * m) +
+          upper * (2.9 + 2.8 * bend) +
+          terrace * (3.2 + 2.4 * strata) +
           ridge * (7.2 + 6.4 * strata + 4.5 * m);
         if (col < 0 || row < 0 || col >= w || row >= h) continue;
         const sx = Math.floor(x * 1.48 + this.seed + y * 0.19 + wave) & (TEX - 1),
           sy = Math.floor(y * 1.48 + this.seed + x * 0.12 + 11 * Math.sin(x / 88)) & (TEX - 1);
-        // Пологие гребни ветра считаются в координатах мира, независимо от повторения текстуры.
-        const wind =
-          (x * 0.46 +
-            y * 0.89 +
-            18 * Math.sin(x / 151 + y / 163) +
-            21 * Math.sin(x / 211 - y / 183) +
-            (this.seed % 967)) *
-          0.044;
-        // Ветер оставляет длинный наветренный склон и короткую затенённую подветренную грань.
-        const along = x * 0.85 - y * 0.47;
-        const phase = wind * 0.093 + 0.31 * Math.sin(along / 185) + 0.1 * Math.sin(along / 78);
-        const cycle = phase - Math.floor(phase);
-        const crest = ease(0.75, 0.81, cycle);
-        const slip = crest * (1 - ease(0.82, 1, cycle));
-        const dune =
-          0.19 + 0.68 * ease(-0.68, 0.7, Math.sin(along / 155 + wind * 0.16 + this.seed));
-        const ripples = Math.sin(x * 0.77 + y * 1.2 + 3 * Math.sin(x / 33) + 1.8 * m) * 0.011;
-        const relief =
-          0.03 * Math.sin(wind * 0.57) +
-          dune * (0.19 * ease(0.09, 0.77, cycle) * (1 - crest) - 0.19 * slip) +
-          ripples * (1 - slip);
-        const sandLight = 1 + relief * (1 - 0.68 * deposit);
+        const ripplePhase =
+          across * 0.78 + 4.2 * Math.sin(along / 39 + bend * 4) + 17 * bend + 8 * drift;
+        const ripples = Math.sin(ripplePhase) * (0.009 + 0.022 * drift) * (1 - 0.7 * lee);
+        const slip = ease(0.7, 0.78, cycle) * (1 - ease(0.78, 0.99, cycle));
+        const crest = ease(0.59, 0.7, cycle) * (1 - ease(0.71, 0.785, cycle)) * (0.4 + 0.6 * drift);
+        const sandLight =
+          1 +
+          (profile * 0.086 + crest * 0.105 - slip * 0.055 + ripples + (bend - 0.5) * 0.085) *
+            (1 - 0.36 * deposit);
         const off = (sy * TEX * 2 + sx) * 4,
           dx = TEX * 4,
           dy = TEX * TEX * 8;
-        const spice =
-          0.92 * ease(0.08, 0.99, deposit / Math.max(0.001, 1 - rock) + (m - 0.5) * 0.19);
+        // Внешние прожилки редеют вместе с концентрацией минерала.
+        const brokenEdge = deposit * (1 - deposit) * ((m - 0.5) * 0.85 + (strata - 0.5) * 0.42);
+        const spice = 0.96 * Math.pow(clamp(deposit + brokenEdge, 0, 1), 0.9);
         const stone = shelf * 0.73 + gravel * 0.27,
           talus = (1 - shelf) * gravel;
         const grain = (noise[((y * 3) & 255) * N + ((x * 3) & 255)] / 255 - 0.5) * 30 * talus;
@@ -291,13 +327,21 @@ export class Terrain {
         const i = (row * w + col) * 4;
         // Узкая зона смешивания оставляет читаемыми трещины в цельных плитах.
         const mix = ease(0.38, 0.56, patch);
-        const face = (1 - upper) * shelf * 0.64;
+        const face = (1 - terrace) * shelf * 0.72;
+        const seam = face * ease(0.35, 0.88, Math.cos(32 * rim + strata * 3.5 + bend));
+        const dust = 0.075 + (1 - upper) * 0.09 + 0.1 * bend;
         const crag = ridge * 0.86 + (1 - ridge) * face;
         for (let k = 0; k < 3; k++) {
-          const sand = src[off + k] * sandLight * (1 - spice) + src[off + dy + k] * spice;
-          const plate = src[off + dx + k] * (1 - mix) + src[alternate + k] * mix;
+          const sandGrain = src[off + k] * (1 - mix) + src[alternate - dx + k] * mix;
+          const crystals =
+            src[off + dy + k] * (1 - 0.58 * mix) + src[alternate - dx + dy + k] * 0.58 * mix;
+          const sand =
+            (0.66 * ochre[k] + 0.34 * sandGrain) * sandLight * (1 - spice) +
+            crystals * (0.95 + 0.05 * sandLight) * spice;
+          const rawPlate = src[off + dx + k] * (1 - mix) + src[alternate + k] * mix;
+          const plate = rawPlate * (1 - dust) + chalk[k] * dust;
           const ledges = src[off + dx + dy + k] * (1 - mix) + src[alternate + dy + k] * mix;
-          const bed = plate * (1 - crag) + ledges * crag;
+          const bed = (plate * (1 - crag) + ledges * crag) * (1 - 0.12 * seam);
           pixels[i + k] = sand * (1 - stone) + bed * stone + grain;
         }
         pixels[i + 3] = 255;

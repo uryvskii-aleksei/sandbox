@@ -45,10 +45,10 @@ def note(at, pitch, beats, instrument, level, pan):
     freq *= 1 + .0029 * np.sin(tau * 4.6 * t) * np.minimum(1, t / .65)
     phase = tau * np.cumsum(freq) / rate
     if instrument == "flute":
-        air = breath(t, 1750, 900)
-        attack, release = .12, .28
-        body = np.sin(phase) + .27 * np.sin(phase * 2 + .22) + .16 * np.sin(phase * 3)
-        body += air * (.052 + .16 * np.exp(-t * 8))
+        air = breath(t, 1080, 510)
+        attack, release = .23, .38
+        body = np.sin(phase) + .16 * np.sin(phase * 2 + .22) + .065 * np.sin(phase * 3)
+        body += air * (.029 + .072 * np.exp(-t * 7))
     elif instrument == "reed":
         attack, release = .21, .31
         body = sum(np.sin(h * phase) * (.66 / h if h % 2 else .28 / h)
@@ -130,8 +130,10 @@ for bar in range(bars):
         # Между фразами остаются такты, в которых слышен ответ струн.
         if bar%8 != 6 or section == 1:
             for offset, interval, duration in phrases[(bar//2 + section)%4]:
-                note(start+offset, tonic+interval+(12 if args.score=="windward" else 0),
-                     duration, lead, .24 if lead=="reed" else .20, .12)
+                # Тихие духовые входят в среднем регистре, чуть позади струн.
+                register = -5 if args.score == "stone-echo" else 0
+                note(start+offset, tonic+interval+register, duration, lead,
+                     .175 if lead == "reed" else .135, .12)
     if args.score == "windward":
         if bar%2:
             note(start+.37, root+7, 2.4, "lute", .18, -.46)
@@ -170,7 +172,7 @@ for ch in range(2):
     mix[:,ch] += wet[:length]
     mix[:len(impulse),ch] += wet[length:]
 mix = np.tanh(1.35 * mix)
-mix *= min(.90 / np.max(np.abs(mix)), (.153 if args.score=="red-horizon" else .127)/np.sqrt(np.mean(mix**2)))
+mix *= min(.90 / np.max(np.abs(mix)), (.153 if args.score=="red-horizon" else .116)/np.sqrt(np.mean(mix**2)))
 with wave.open(args.wav, "wb") as out:
     out.setparams((2,2,rate,0,"NONE",""))
     out.writeframes((mix*32767).astype("<i2").tobytes())

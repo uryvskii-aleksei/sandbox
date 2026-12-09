@@ -1,5 +1,9 @@
 import { houseOrder } from './data.js';
-export const slots = ['campaign', 'skirmish', ...houseOrder.map((h) => 'campaign-' + h)];
+export const slots = [
+  'campaign',
+  'skirmish',
+  ...houseOrder.flatMap((h) => ['campaign-' + h, 'replay-' + h]),
+];
 const empty = () => ({ rev: 0, raw: null });
 const guestKey = (slot) => 'arrakis-' + slot + '-v1';
 

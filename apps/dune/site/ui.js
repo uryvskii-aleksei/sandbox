@@ -26,6 +26,7 @@ import {
   placement,
   power,
   storage,
+  saleRefund,
   restore,
   price,
   tradeGoods,
@@ -96,8 +97,10 @@ const restart = () =>
           })),
         )
       : createGame(s.house, s.level, s.route),
+    replaying,
   );
 let s = null,
+  replaying = false,
   field = null,
   art = null,
   chosen = 'atreides',
@@ -230,7 +233,8 @@ function readSave() {
 function persist(announce = false) {
   if (!s || coop.room) return false;
   try {
-    progress.write(s.mode === 'skirmish' ? 'skirmish' : 'campaign-' + s.house, JSON.stringify(s));
+    const slot = isSkirmish() ? 'skirmish' : (replaying ? 'replay-' : 'campaign-') + s.house;
+    progress.write(slot, JSON.stringify(s));
     if (announce)
       notice(progress.account ? 'Партия сохранена на устройстве.' : 'Партия сохранена.');
     return true;
@@ -329,15 +333,37 @@ function refreshResume() {
   const saved = readSave();
   $('resume').hidden = networkSetup || !saved;
   if (lobbyMode === 'campaign') {
+    const completed = saved ? saved.level - 1 + Number(saved.status === 'won') : 0;
     $('campaignTitle').textContent = campaigns[chosen].name;
     $('campaignBrief').textContent = campaigns[chosen].brief;
     $('campaignOps').replaceChildren(
       ...missions.map((_, i) => {
         const li = document.createElement('li');
-        li.textContent = missionName(chosen, i + 1);
-        if (i < (saved?.level ?? 1) - 1 || (saved?.level === i + 1 && saved.status === 'won'))
-          li.append(' ✓');
-        else if (i === (saved?.level ?? 1) - 1) li.setAttribute('aria-current', 'step');
+        const level = i + 1;
+        const replay = level <= completed;
+        const locked = level > completed + 1;
+        const choice = button(missionName(chosen, level), 'mission-choice', () => {
+          const checkpoint = replay ? restore(progress.read('replay-' + chosen)) : saved;
+          const resume = checkpoint?.level === level && checkpoint.status === 'playing';
+          enter(
+            resume
+              ? checkpoint
+              : createGame(chosen, level, checkpoint?.level === level ? checkpoint.route : 0),
+            replay,
+          );
+        });
+        const state = document.createElement('small');
+        state.textContent = locked
+          ? 'Закрыта'
+          : replay
+            ? 'Пройдена'
+            : saved?.level === level && saved.status === 'playing'
+              ? 'Продолжить'
+              : 'Доступна';
+        choice.disabled = locked || !field;
+        if (!replay && !locked) choice.setAttribute('aria-current', 'step');
+        choice.append(state);
+        li.append(choice);
         return li;
       }),
     );
@@ -439,13 +465,14 @@ function showHelp() {
   );
 }
 $('help').onclick = showHelp;
-function enter(game) {
+function enter(game, replay = false) {
   music.reset();
   motion = null;
   readyPanel = false;
   placingType = null;
   closeModal();
   s = game;
+  replaying = replay;
   chosen = baseHouse(s.house);
   chooseMode(s.mode || 'campaign');
   field.reset();
@@ -806,6 +833,19 @@ function result() {
     return;
   }
   persist();
+  if (replaying && !coop.room) {
+    modal(
+      'result',
+      'ПОВТОР МИССИИ',
+      win ? 'Миссия выполнена' : 'Сектор потерян',
+      [battleName()],
+      [
+        ['К списку миссий', toLobby],
+        ['Повторить миссию', restart],
+      ],
+    );
+    return;
+  }
   if (s.competitive && coop.room?.writer) {
     modal(
       'result',
@@ -1460,6 +1500,10 @@ function control(e) {
           false,
           e.repair,
         );
+      const sale = action('Продать здание', '', () => {
+        if (issue({ type: 'sell', id: e.id })) persist();
+      });
+      sale.lastElementChild.id = 'saleRefund';
     } else {
       action('Движение', 'M', () => setMode('move'), false, mode === 'move');
       if (types[e.kind].damage)
@@ -1543,6 +1587,11 @@ function control(e) {
   if (escorts.length)
     $('health').textContent += multi ? ' · Охрана: ' + escorts.length : ' · Сопровождает харвестер';
   const freight = $('freightStatus');
+  const refund = $('saleRefund');
+  if (refund && e?.w) {
+    const amount = '+' + saleRefund(e) + ' кр.';
+    if (refund.textContent !== amount) refund.textContent = amount;
+  }
   if (freight && e?.job)
     freight.textContent =
       e.freightAt <= s.clock
@@ -1657,6 +1706,7 @@ const initAccount = connectAccount(progress, {
 try {
   [art] = await Promise.all([loadArt(), initAccount()]);
   field = new Field(canvas, $('mini'), art);
+  refreshResume();
   $('start').disabled = false;
   $('resume').disabled = false;
   $('coop').disabled = false;

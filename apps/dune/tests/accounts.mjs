@@ -85,6 +85,15 @@ test('Реальный PHP API: регистрация, две партии, п�
     args = { owner: id, slot: 'campaign', rev: 0, raw };
   assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
   assert.equal((await api('save', args, reg.cookie)).data.rev, 1);
+  const replay = JSON.stringify({ ...createGame(), clock: 27 });
+  assert.equal(
+    (await api('save', { ...args, slot: 'replay-atreides', raw: replay }, reg.cookie)).data.rev,
+    1,
+  );
+  assert.equal(
+    (await api('save', { ...args, slot: 'replay-ordos', raw: replay }, reg.cookie)).status,
+    400,
+  );
   const rivals = assignSides(
     'ecaz',
     Array.from({ length: 11 }, (_, i) => houseOrder[i % 6]),
@@ -100,6 +109,7 @@ test('Реальный PHP API: регистрация, две партии, п�
   );
   const login = await api('login', credentials);
   assert.equal(login.data.slots.campaign.raw, raw);
+  assert.equal(login.data.slots['replay-atreides'].raw, replay);
   assert.equal(login.data.slots.skirmish.raw, solo);
   const newer = JSON.stringify({ ...JSON.parse(raw), clock: 42 });
   assert.equal((await api('save', { ...args, rev: 1, raw: newer }, login.cookie)).data.rev, 2);
@@ -125,6 +135,9 @@ test('Реальный PHP API: регистрация, две партии, п�
       const first = await api('roomOrder', { invite, command, nonce });
       assert.equal(first.status, 200);
       assert.equal((await api('roomOrder', { invite, command, nonce })).data.seq, first.data.seq);
+      const sell = { type: 'sell', id: 1 };
+      const sale = await api('roomOrder', { invite, command: sell, nonce: randomUUID() });
+      assert.equal(sale.status, 200);
       assert.equal(
         (await api('roomOrder', { invite, command: { type: 'unknown' }, nonce: randomUUID() }))
           .status,
@@ -142,16 +155,12 @@ test('Реальный PHP API: регистрация, две партии, п�
       assert.equal((await api('roomSync', sync, other.cookie)).status, 401);
       assert.deepEqual((await api('roomSync', sync, reg.cookie)).data.orders, [
         { seq: first.data.seq, command },
+        { seq: sale.data.seq, command: sell },
       ]);
       assert.equal((await api('roomPoll', { invite })).data.raw, newer);
       assert.equal(
-        (
-          await api(
-            'roomSync',
-            { ...sync, frame: 2, ack: first.data.seq, paused: true },
-            reg.cookie,
-          )
-        ).data.orders.length,
+        (await api('roomSync', { ...sync, frame: 2, ack: sale.data.seq, paused: true }, reg.cookie))
+          .data.orders.length,
         0,
       );
       assert.equal((await api('roomPoll', { invite })).data.online, false);
@@ -159,7 +168,7 @@ test('Реальный PHP API: регистрация, две партии, п�
       const again = await api('roomOpen', { ...owner, mode: 'campaign', raw }, login.cookie);
       assert.equal(again.data.raw, newer);
       assert.equal(again.data.invite, invite);
-      assert.equal(again.data.ack, first.data.seq);
+      assert.equal(again.data.ack, sale.data.seq);
       assert.notEqual(again.data.writer, writer);
       assert.equal((await api('roomSync', sync, reg.cookie)).status, 409);
       assert.equal(

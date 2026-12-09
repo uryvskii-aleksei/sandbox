@@ -1,0 +1,381 @@
+const $ = (id) => document.getElementById(id);
+const randomHex = (n) =>
+  Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+const roles = {
+  mafia: ['Мафия', 'Выберите ночную жертву. При равенстве голосов мафии никто не выбывает.'],
+  doctor: ['Доктор', 'Защитите одного игрока на ночь. Можно выбрать себя.'],
+  detective: ['Комиссар', 'Проверьте одного игрока ночью. Результат увидите только вы.'],
+  citizen: ['Мирный житель', 'Следите за обсуждением и голосуйте днём. Ночью город спит.'],
+};
+const phases = {
+  lobby: 'Комната ожидания',
+  night: 'Город засыпает',
+  day: 'Город проснулся',
+  vote: 'Голосование',
+  finished: 'Партия окончена',
+};
+const mailStatus = {
+  accepted: 'Почтовый сервер принял приглашение. Попросите гостя проверить почту.',
+  preview: 'Тестовое письмо сохранено в локальной папке mail.',
+  failed:
+    'Не удалось отправить письмо. Проверьте почтовые настройки сервера. Повторная отправка доступна через 15 минут.',
+  unknown:
+    'Почтовый сервер не подтвердил отправку. Проверьте ящик гостя перед повторной попыткой через 15 минут.',
+  pending:
+    'Отправка ещё не подтверждена. Проверьте почту гостя. Повторная попытка доступна через 15 минут.',
+};
+
+let room = new URLSearchParams(location.hash.slice(1)).get('room') || '';
+let state;
+let busy = false;
+let pendingRequest;
+let token;
+let showing = false;
+let clockOffset = 0;
+let messageDraft;
+const notify = (s = '') => {
+  $('notice').textContent = s;
+  $('notice').hidden = !s;
+};
+function remember(key, value) {
+  localStorage.setItem('mafia.' + key, value);
+}
+function recall(key) {
+  return localStorage.getItem('mafia.' + key);
+}
+function node(tag, value) {
+  const el = document.createElement(tag);
+  el.textContent = value;
+  return el;
+}
+
+async function api(action, fields = {}) {
+  const response = await fetch('./api.cgi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room, token, action, ...fields }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(data.error || 'Сервер временно недоступен.');
+    error.status = response.status;
+    throw error;
+  }
+  clockOffset = data.serverTime * 1000 - Date.now();
+  return data;
+}
+
+function updateList(id, data, build) {
+  const container = $(id);
+  const fingerprint = JSON.stringify(data);
+  if (container.dataset.list === fingerprint) return;
+  container.dataset.list = fingerprint;
+  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 8;
+  container.replaceChildren(...data.map(build));
+  if (id === 'messages' && atBottom) container.scrollTop = container.scrollHeight;
+}
+
+function tick() {
+  if (!state?.deadline) {
+    $('clock').textContent = '';
+    return;
+  }
+  const remaining = Math.max(0, state.deadline - Math.floor((Date.now() + clockOffset) / 1000));
+  $('clock').textContent =
+    Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
+}
+
+function roleCard() {
+  if (!state?.role) return;
+  const [name, help] = roles[state.role];
+  $('role-title').textContent = showing ? name : 'Карта закрыта';
+  $('role-help').textContent = showing ? help : 'Откройте карту, чтобы узнать свою роль.';
+  $('reveal').textContent = showing ? 'Закрыть карту' : 'Посмотреть карту';
+  $('reveal').setAttribute('aria-expanded', String(showing));
+  $('checks').hidden = !showing || !state.checks.length;
+  updateList('checks', state.checks, (c) =>
+    node(
+      'li',
+      'Круг ' + c.round + ' · ' + c.name + ' — ' + (c.mafia ? 'мафия' : 'на стороне города'),
+    ),
+  );
+}
+
+function render(data) {
+  state = data;
+  const { phase, players, me, host, move, targets } = data;
+  const self = players.find((p) => p.id === me);
+  const lobby = phase === 'lobby',
+    finished = phase === 'finished',
+    owner = host === me;
+  $('entry').hidden = true;
+  $('table').hidden = false;
+  $('round').textContent = lobby ? 'Закрытый стол' : 'Круг ' + data.round;
+  $('phase').textContent = finished
+    ? data.winner === 'city'
+      ? 'Город победил'
+      : 'Мафия победила'
+    : phases[phase];
+  $('instruction').textContent = {
+    lobby: owner
+      ? 'Соберите компанию и раздайте тайные карты.'
+      : 'Вы за столом. Организатор начнёт партию, когда все будут в сборе.',
+    day: 'Обсудите события ночи. Через две минуты начнётся голосование.',
+    night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
+    vote: 'У каждого живого игрока один голос. На решение — одна минута.',
+    finished: 'Все карты открыты. Состав команд виден в списке игроков.',
+  }[phase];
+  if (!self.alive && !finished) $('instruction').textContent += ' Вы выбыли и наблюдаете за игрой.';
+  $('count').textContent = String(players.length);
+  $('lobby').hidden = !lobby;
+  $('leave').hidden = !lobby;
+  $('seats-info').textContent =
+    'За столом ' +
+    players.length +
+    ' из 12. ' +
+    (players.length < 5
+      ? 'До раздачи нужно ещё ' + (5 - players.length) + '.'
+      : 'Можно начинать партию.');
+  $('invite-form').hidden = !owner || !lobby;
+  $('start').hidden = !owner || !lobby;
+  $('start').disabled = players.length < 5;
+  $('private').hidden = !data.role;
+  roleCard();
+  tick();
+  const privateNight = phase === 'night' && !showing;
+  const canMove = !privateNight && targets.length > 0 && !move;
+  $('actions').hidden = !['night', 'vote', 'day'].includes(phase);
+  $('action-title').textContent =
+    phase === 'day' ? 'Дневной совет' : phase === 'vote' ? 'Голос города' : 'Ночной ход';
+  $('action-help').textContent = privateNight
+    ? 'Откройте личную карту, чтобы увидеть свою задачу.'
+    : phase === 'day'
+      ? 'Обсуждение открыто в чате стола.'
+      : move
+        ? 'Ваш выбор принят. Ждём остальных игроков.'
+        : canMove
+          ? phase === 'vote'
+            ? 'Выберите, кого исключить из игры.'
+            : roles[data.role][1]
+          : 'Дождитесь следующего этапа.';
+  $('move-form').hidden = !canMove;
+  $('open-vote').hidden = !(owner && phase === 'day');
+  const targetKey = data.step + ':' + targets.join();
+  if ($('target').dataset.key !== targetKey) {
+    $('target').dataset.key = targetKey;
+    $('target').replaceChildren(
+      new Option('Выберите игрока', ''),
+      ...players.filter((p) => targets.includes(p.id)).map((p) => new Option(p.name, p.id)),
+    );
+  }
+  const canChat = self.alive && ['lobby', 'day', 'vote'].includes(phase);
+  $('chat-form').hidden = !canChat;
+  $('chat-hint').textContent = canChat
+    ? data.chat.length
+      ? ''
+      : 'Пока никто не написал.'
+    : 'Обсуждение доступно для чтения.';
+  updateList('messages', data.chat, (m) => {
+    const item = document.createElement('li');
+    item.append(node('strong', m.name), document.createTextNode(' ' + m.text));
+    return item;
+  });
+  updateList(
+    'people',
+    players.map((p) => ({
+      ...p,
+      role: finished || showing ? p.role : null,
+      host: p.id === host,
+      self: p.id === me,
+    })),
+    (p) => {
+      const el = document.createElement('li');
+      const tags = [
+        p.self && 'вы',
+        p.host && 'организатор',
+        !p.alive && 'выбыл',
+        p.role && roles[p.role][0],
+      ].filter(Boolean);
+      el.append(node('span', p.name), node('small', tags.join(' · ')));
+      return el;
+    },
+  );
+  $('journal').hidden = !data.history.length;
+  updateList('history', data.history.slice().reverse(), (h) => node('li', h));
+}
+
+function enterRoom(data) {
+  const first = !state;
+  if (first) {
+    remember('lastRoom', room);
+    sessionStorage.removeItem('mafia.creating');
+    history.replaceState(null, '', '#room=' + room);
+  }
+  render(data);
+  if (first) {
+    $('phase').tabIndex = -1;
+    $('phase').focus();
+  }
+}
+
+function renderDoor(data) {
+  $('entry-title').textContent = data.joinable ? 'За стол.' : 'Стол закрыт';
+  $('intro').textContent = data.joinable
+    ? 'Вас пригласили в закрытую комнату mafia. Представьтесь остальным игрокам.'
+    : data.playing
+      ? 'Карты уже розданы. Войти можно только до начала партии.'
+      : 'Все двенадцать мест заняты.';
+  $('entry-form').hidden = !data.joinable;
+  $('entry-note').textContent = '';
+  $('enter').disabled = !data.joinable;
+  $('enter').textContent = 'Занять место';
+}
+
+async function refresh() {
+  if (!room || busy || pendingRequest) return;
+  pendingRequest = (async () => {
+    try {
+      const data = await api('state');
+      if (data.me) enterRoom(data);
+      else renderDoor(data);
+      if ($('notice').dataset.poll) {
+        notify();
+        delete $('notice').dataset.poll;
+      }
+    } catch (err) {
+      if (err.status === 404) {
+        if (recall('lastRoom') === room) localStorage.removeItem('mafia.lastRoom');
+        $('entry').hidden = false;
+        $('table').hidden = true;
+        $('entry-form').hidden = true;
+        $('entry-title').textContent = 'Стол закрыт';
+        $('intro').textContent = err.message;
+        $('entry-note').textContent = '';
+        $('resume').hidden = false;
+        $('resume').href = './';
+        $('resume').textContent = 'Создать свой стол →';
+        room = '';
+        state = undefined;
+      } else {
+        $('notice').dataset.poll = '1';
+        notify('Связь со столом прервалась. Повторяем подключение…');
+      }
+    }
+  })();
+  try {
+    await pendingRequest;
+  } finally {
+    pendingRequest = null;
+  }
+}
+
+const actionButtons = {
+  create: '#enter',
+  join: '#enter',
+  start: '#start',
+  leave: '#leave',
+  invite: '#invite-form button',
+  move: '#move-form button',
+  chat: '#chat-form button',
+  openVote: '#open-vote',
+};
+async function send(action, fields, onSuccess) {
+  if (busy) return;
+  busy = true;
+  const button = document.querySelector(actionButtons[action]);
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Подождите…';
+  try {
+    if (pendingRequest) await pendingRequest;
+    notify();
+    const data = await api(action, fields);
+    if (data.me) enterRoom(data);
+    if (onSuccess) onSuccess(data);
+  } catch (err) {
+    notify(
+      err.status
+        ? err.message
+        : 'Не удалось получить ответ. Проверьте соединение и повторите действие.',
+    );
+  } finally {
+    button.textContent = label;
+    button.disabled = action === 'start' && (state?.players.length ?? 0) < 5;
+    busy = false;
+  }
+}
+
+$('entry-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const joining = location.hash.startsWith('#room=');
+  if (!joining) {
+    room = sessionStorage.getItem('mafia.creating') || randomHex(16);
+    sessionStorage.setItem('mafia.creating', room);
+  }
+  send(joining ? 'join' : 'create', { name: $('name').value.trim() });
+});
+$('invite-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  send('invite', { email: $('email').value.trim() }, (data) => {
+    $('mail-status').textContent = mailStatus[data.mail];
+    if (['accepted', 'preview'].includes(data.mail)) $('email').value = '';
+  });
+});
+$('leave').addEventListener('click', () =>
+  send('leave', {}, () => {
+    if (recall('lastRoom') === room) localStorage.removeItem('mafia.lastRoom');
+    location.replace('./');
+  }),
+);
+$('start').addEventListener('click', () => send('start', {}));
+$('reveal').addEventListener('click', () => {
+  showing = !showing;
+  render(state);
+});
+$('open-vote').addEventListener('click', () => send('openVote', { step: state.step }));
+$('move-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  send('move', { step: state.step, target: $('target').value });
+});
+$('chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('message').value.trim();
+  if (!messageDraft || messageDraft.text !== text)
+    messageDraft = { text, messageId: randomHex(12) };
+  send('chat', { ...messageDraft, step: state.step }, () => {
+    $('message').value = '';
+    messageDraft = null;
+  });
+});
+$('rules-link').addEventListener('click', (e) => {
+  e.preventDefault();
+  $('rules').focus();
+  $('rules').scrollIntoView();
+});
+window.addEventListener('hashchange', () => location.reload());
+try {
+  token = recall('key') || randomHex(32);
+  remember('key', token);
+  if (room) {
+    $('enter').disabled = true;
+    $('entry-title').textContent = 'За стол.';
+    $('intro').textContent = 'Проверяем приглашение…';
+    refresh();
+  } else if (recall('lastRoom')) {
+    $('resume').hidden = false;
+    $('resume').href = '#room=' + recall('lastRoom');
+  }
+  setInterval(() => {
+    if (!document.hidden && location.hash.startsWith('#room=')) refresh();
+  }, 2500);
+  setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && location.hash.startsWith('#room=')) refresh();
+  });
+} catch {
+  $('enter').disabled = true;
+  notify('Для участия разрешите этому сайту сохранять данные браузера и обновите страницу.');
+}

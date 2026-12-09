@@ -166,7 +166,15 @@ def act(room, pid, action, payload, now):
         return
     if payload.get("step") != room["step"]:
         raise Problem("Этап изменился. Обновите стол.", 409)
-    if action == "rematch":
+    if action == "removeBot":
+        host_only(room, pid)
+        target = payload.get("target")
+        if room["phase"] != "lobby":
+            raise Problem("Убрать бота можно только до раздачи.", 409)
+        if not isinstance(target, str) or not room["players"].get(target, {}).get("bot"):
+            raise Problem("Бота нет за столом. Проверьте список игроков.", 409)
+        del room["players"][target]
+    elif action == "rematch":
         host_only(room, pid)
         if room["phase"] != "finished":
             raise Problem("Сыграть ещё можно после окончания партии.", 409)

@@ -110,7 +110,18 @@ function playerRow(p, finished) {
     p.role && (!finished || p.role !== 'mafia') && roles[p.role][0],
     !p.alive && 'выбыл',
   ].filter(Boolean);
-  item.append(node('span', p.name), node('small', tags.join(' · ')));
+  const details = node('small', tags.join(' · '));
+  if (p.canRemove) {
+    const remove = node('button', 'Убрать');
+    remove.type = 'button';
+    remove.className = 'remove-bot';
+    remove.setAttribute('aria-label', 'Убрать ' + p.name);
+    remove.addEventListener('click', () =>
+      send('removeBot', { target: p.id, step: state.step }, () => $('add-bot').focus(), remove),
+    );
+    details.append(remove);
+  }
+  item.append(node('span', p.name), details);
   return item;
 }
 
@@ -206,6 +217,7 @@ function render(data) {
     role: finished || showing ? p.role : null,
     host: p.id === host,
     self: p.id === me,
+    canRemove: lobby && owner && p.bot,
   }));
   if (finished) {
     const teams = [
@@ -303,10 +315,14 @@ const actionButtons = {
   chat: '#chat-form button',
   openVote: '#open-vote',
 };
-async function send(action, fields, onSuccess) {
+async function send(
+  action,
+  fields,
+  onSuccess,
+  button = document.querySelector(actionButtons[action]),
+) {
   if (busy) return;
   busy = true;
-  const button = document.querySelector(actionButtons[action]);
   const label = button.textContent;
   button.disabled = true;
   button.textContent = 'Подождите…';

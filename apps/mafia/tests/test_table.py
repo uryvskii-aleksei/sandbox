@@ -44,6 +44,32 @@ class TableTest(unittest.TestCase):
             end = self.call(1, "move", step=vote["step"], target=vote["targets"][0])
             self.assertEqual(end["winner"], "city")
 
+    def test_host_frees_a_bot_seat_for_a_friend(self):
+        guest = self.call(2, "join", name="Гость")["me"]
+        for seats in range(2, 12):
+            full = self.call(1, "addBot", seats=seats)
+        bot = full["players"][4]["id"]
+        def remove(player, target, step=full["step"]):
+            return self.call(player, "removeBot", step=step, target=target)
+
+        self.assertFalse(self.call(3)["joinable"])
+        with self.assertRaises(Problem) as denied:
+            remove(2, bot)
+        self.assertEqual(denied.exception.status, 403)
+        for target in (guest, full["host"], []):
+            with self.assertRaises(Problem):
+                remove(1, target)
+        remaining = remove(1, bot)["players"]
+        self.assertEqual(remaining, [p for p in full["players"] if p["id"] != bot])
+        self.assertTrue(self.call(3)["joinable"])
+        joined = self.call(3, "join", name="Друг")
+        with self.assertRaises(Problem):
+            remove(1, bot)
+        self.assertEqual(self.call(1)["players"], joined["players"])
+        night = self.call(1, "start")
+        with self.assertRaises(Problem):
+            remove(1, remaining[-1]["id"], night["step"])
+
     def test_rematch_restores_the_same_table_before_a_fresh_deal(self):
         guest = self.call(2, "join", name="Гость")["me"]
         for seats in (2, 3):

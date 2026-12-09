@@ -61,7 +61,7 @@ class TableService:
             else:
                 room = json.loads(row[0])
                 pid = next((p for p, data in room["players"].items() if data["key"] == key), None)
-                if room["deadline"] and now >= room["deadline"]:
+                if room["phase"] == "day" or (room["deadline"] and now >= room["deadline"]):
                     advance(room, now)
                     # Запоздалый ход может быть отклонён. Смена этапа всё равно сохраняется.
                     db.execute("UPDATE rooms SET data=?, updated=? WHERE id=?", (json.dumps(room), now, room_id))

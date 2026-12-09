@@ -1,10 +1,10 @@
 :root {
   color-scheme: dark;
-  --ink: #f6ebd7;
-  --muted: #b8c7bc;
-  --line: #465b51;
-  --felt: #132824;
-  --red: #ff9a78;
+  --ink: #f5efdf;
+  --muted: #c0cdc4;
+  --line: #415650;
+  --felt: #192b29;
+  --red: #efac88;
   background: var(--felt);
   color: var(--ink);
   font:
@@ -276,8 +276,7 @@ small {
   padding: 1.25rem 0;
   overflow-wrap: anywhere;
 }
-.panel h2,
-#journal summary {
+.panel h2 {
   font-size: 1.65rem;
 }
 .panel p:not(.eyebrow),
@@ -408,10 +407,6 @@ small {
   }
 }
 
-#journal summary {
-  cursor: pointer;
-  font-family: Georgia, serif;
-}
 #journal .history {
   padding-inline-start: 1rem;
   border-inline-start: 2px solid var(--line);
@@ -505,4 +500,9 @@ small {
 }
 .in-lobby > .text-link {
   display: none;
+}
+
+#move-status:not(:empty) {
+  margin-top: 0.6rem;
+  color: var(--red);
 }

@@ -68,51 +68,18 @@
         <p id="move-status" role="status"></p>
         <button type="button" id="rematch" hidden>Сыграть ещё</button>
         <div class="table-grid">
-          <section class="panel role-panel" id="private" hidden>
-            <p class="eyebrow">Личная карта</p>
-            <h2 id="role-title">Карта закрыта</h2>
-            <p id="role-help"></p>
-            <button class="quiet" id="reveal" aria-expanded="false">Посмотреть карту</button>
-            <ul id="checks" hidden></ul>
+          <section class="card-table" aria-label="Места за столом">
+            <div class="table-center">
+              <span aria-hidden="true">♠</span><strong id="table-caption"></strong
+              ><small id="count"></small>
+            </div>
+            <ul id="people" class="seats"></ul>
           </section>
-          <section class="panel" id="actions" hidden>
-            <h2 id="action-title">Ваш ход</h2>
-            <form id="move-form">
-              <label for="target">Игрок</label>
-              <div class="entry-input">
-                <select id="target" required></select
-                ><button>Подтвердить</button>
-              </div>
-            </form>
-          </section>
-          <section class="panel" id="roster">
-            <h2><span id="roster-title">За столом</span> <small id="count"></small></h2>
-            <ul id="people" class="people">
-              <li id="bot-seat" hidden>
-                <button type="button" id="add-bot">Добавить бота</button>
-              </li>
-            </ul>
-          </section>
+          <ul id="checks" hidden aria-label="Проверки комиссара"></ul>
           <section class="panel" id="journal">
             <h2>Ход партии</h2>
             <p id="history-empty">История появится после раздачи.</p>
             <ol id="history" class="history"></ol>
-          </section>
-          <section class="panel" id="chat-panel">
-            <h2>Обсуждение</h2>
-            <ol id="messages" class="messages" aria-label="Сообщения участников"></ol>
-            <form id="chat-form">
-              <label for="message">Ваше сообщение</label>
-              <div class="entry-input">
-                <input
-                  id="message"
-                  maxlength="400"
-                  placeholder="Напишите за стол…"
-                  required
-                /><button>Отправить</button>
-              </div>
-            </form>
-            <p id="chat-hint"></p>
           </section>
         </div>
         <button class="quiet leave" id="leave" hidden>Покинуть комнату</button>
@@ -140,9 +107,8 @@
           <article>
             <h3>День</h3>
             <p>
-              После ночи сразу начинается голосование. Обсуждайте подозрения в чате и голосуйте.
-              Выбывает игрок с наибольшим числом голосов. При равенстве лидеров за столом остаются
-              все.
+              После ночи сразу начинается голосование. Выберите карту игрока и голосуйте. Выбывает
+              игрок с наибольшим числом голосов. При равенстве лидеров за столом остаются все.
             </p>
           </article>
           <article>

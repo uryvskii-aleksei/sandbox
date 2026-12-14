@@ -22,14 +22,14 @@ const legacyRoom =
   location.pathname === '/mafia/' && location.hash.match(/^#room=([a-f0-9]{32})$/)?.[1];
 let room = pathRoom || legacyRoom || '';
 if (room) history.replaceState(null, '', roomPath(room));
-const botSeat = $('bot-seat');
+
 let state;
 let busy = false;
 let pendingRequest;
 let token;
-let showing = false;
+
 let clockOffset = 0;
-let messageDraft;
+
 const notify = (s = '') => {
   $('notice').textContent = s;
   $('notice').hidden = !s;
@@ -63,14 +63,12 @@ async function api(action, fields = {}) {
   return data;
 }
 
-function updateList(id, data, build, lastRow) {
+function updateList(id, data, build) {
   const container = $(id);
   const fingerprint = JSON.stringify(data);
   if (container.dataset.list === fingerprint) return;
   container.dataset.list = fingerprint;
-  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 8;
   container.replaceChildren(...data.map(build));
-  if (lastRow) container.append(lastRow);
   if (id === 'messages' && atBottom) container.scrollTop = container.scrollHeight;
 }
 
@@ -84,64 +82,75 @@ function tick() {
     Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0');
 }
 
-function roleCard() {
-  if (!state?.role) return;
-  const [name, help] = roles[state.role];
-  $('role-title').textContent = showing ? name : 'Карта закрыта';
-  $('role-help').textContent = showing ? help : 'Откройте карту, чтобы узнать свою роль.';
-  $('reveal').hidden = showing;
-  $('reveal').setAttribute('aria-expanded', String(showing));
-  $('checks').hidden = !showing || !state.checks.length;
-  updateList('checks', state.checks, (c) =>
-    node(
-      'li',
-      'Круг ' + c.round + ' · ' + c.name + ' — ' + (c.mafia ? 'мафия' : 'на стороне города'),
-    ),
+const emblems = { mafia: '♠', doctor: '✚', detective: '◎', citizen: '☀' };
+function seatCard(p, index, seats) {
+  const seat = document.createElement('li');
+  const angle = Math.PI / 2 + (2 * Math.PI * index) / seats.length;
+  seat.style.setProperty('--x', 50 + 42 * Math.cos(angle) + '%');
+  seat.style.setProperty('--y', 50 + 36 * Math.sin(angle) + '%');
+  if (p.empty) {
+    const add = node('button', '+ Добавить бота');
+    add.id = 'add-bot';
+    add.className = 'seat-card empty-seat';
+    add.onclick = () => send('addBot', { seats: state.players.length });
+    seat.append(add);
+    return seat;
+  }
+  const card = document.createElement(p.targetable ? 'button' : 'div');
+  card.className = 'seat-card' + (p.role ? ' face-up' : '') + (p.alive ? '' : ' eliminated');
+  seat.dataset.player = p.id;
+  const previous = $('people').querySelector('[data-player="' + p.id + '"] .seat-card');
+  if (p.role && previous && !previous.classList.contains('face-up'))
+    card.classList.add('card-flip');
+  if (p.self) card.classList.add('own-seat');
+  const emblem = node('span', p.role ? emblems[p.role] : '♢');
+  emblem.className = 'emblem';
+  emblem.setAttribute('aria-hidden', 'true');
+  card.append(
+    emblem,
+    node('strong', p.name),
+    node('span', roles[p.role]?.[0] || (p.bot ? 'Бот' : 'Игрок')),
   );
-}
-
-function playerRow(p, finished) {
-  const item = document.createElement('li');
-  const tags = [
+  const status = [
     p.self && 'вы',
-    !finished && p.bot && 'компьютер',
-    !finished && p.host && 'организатор',
-    p.role && (!finished || p.role !== 'mafia') && roles[p.role][0],
+    p.host && 'организатор',
     !p.alive && 'выбыл',
+    p.selected && 'ваш выбор',
   ].filter(Boolean);
-  const details = node('small', tags.join(' · '));
+  if (status.length) card.append(node('small', status.join(' · ')));
+  if (p.targetable)
+    card.onclick = () =>
+      send(
+        'move',
+        { step: p.step, target: p.id },
+        () => {
+          $('move-status').textContent =
+            (p.voting ? 'Голос принят' : 'Ход принят') + ' · ' + p.name;
+        },
+        card,
+      );
+  seat.append(card);
   if (p.canRemove) {
     const remove = node('button', 'Убрать');
-    remove.type = 'button';
     remove.className = 'remove-bot';
     remove.setAttribute('aria-label', 'Убрать ' + p.name);
-    remove.addEventListener('click', () =>
-      send('removeBot', { target: p.id, step: state.step }, () => $('add-bot').focus(), remove),
-    );
-    details.append(remove);
+    remove.onclick = () =>
+      send('removeBot', { step: p.step, target: p.id }, () => $('add-bot')?.focus(), remove);
+    seat.append(remove);
   }
-  item.append(node('span', p.name), details);
-  return item;
+  return seat;
 }
 
 function render(data) {
-  if (state && data.game !== state.game) {
-    showing = false;
-    $('move-status').textContent = '';
-    messageDraft = null;
-    $('message').value = '';
-  }
+  if (state?.step !== data.step) $('move-status').textContent = '';
   state = data;
-  const { phase, players, me, host, move, targets } = data;
-  const self = players.find((p) => p.id === me);
+  const { phase, players, me, host, role, targets, move } = data;
   const lobby = phase === 'lobby',
     finished = phase === 'finished',
-    owner = host === me;
+    owner = me === host;
+  const self = players.find((p) => p.id === me);
   $('entry').hidden = true;
   $('table').hidden = false;
-  $('table').classList.toggle('in-lobby', lobby);
-  $('table').classList.toggle('finished', finished);
-  $('roster-title').textContent = finished ? 'Состав команд' : 'За столом';
   $('round').hidden = lobby;
   $('round').textContent = 'Круг ' + data.round;
   $('phase').textContent = finished
@@ -149,79 +158,57 @@ function render(data) {
       ? 'Город победил'
       : 'Мафия победила'
     : phases[phase];
-  $('instruction').textContent = {
-    lobby:
-      players.length < minPlayers
-        ? 'Для раздачи нужны хотя бы четыре игрока.'
-        : owner
-          ? ''
-          : 'Ожидаем раздачи организатором.',
-    night: 'Ночные роли выбирают игроков. Город узнает итог на рассвете.',
-    vote: 'Обсудите итог ночи и проголосуйте. На решение — одна минута.',
-    finished: 'Ваша роль — ' + (roles[data.role]?.[0] ?? '') + '.',
-  }[phase];
-  if (!self.alive && !finished) $('instruction').textContent += ' Вы выбыли и наблюдаете за игрой.';
-  $('count').textContent = lobby ? players.length + ' / 12' : String(players.length);
+  $('table-caption').textContent = lobby
+    ? 'За столом'
+    : finished
+      ? 'Карты открыты'
+      : phase === 'night'
+        ? 'Ночь'
+        : 'День';
+  $('count').textContent = lobby
+    ? players.length + ' / 12'
+    : 'В игре · ' + players.filter((p) => p.alive).length;
+  $('instruction').textContent = lobby
+    ? players.length < minPlayers
+      ? 'Для раздачи нужны хотя бы четыре игрока.'
+      : owner
+        ? ''
+        : 'Ожидаем раздачи организатором.'
+    : finished
+      ? ''
+      : !self.alive
+        ? 'Вы выбыли и наблюдаете за столом.'
+        : move
+          ? 'Ваш выбор принят. Ждём остальных.'
+          : phase === 'vote'
+            ? 'Нажмите карту игрока, чтобы проголосовать.'
+            : targets.length
+              ? roles[role][1]
+              : 'Город спит. Дождитесь рассвета.';
   $('leave').hidden = !lobby;
   $('rematch').hidden = !finished || !owner;
-  botSeat.hidden = !owner || !lobby || players.length >= 12;
   $('start').hidden = !owner || !lobby;
   $('start').disabled = players.length < minPlayers;
-  $('private').hidden = !data.role || finished;
-  roleCard();
   tick();
-  const privateNight = phase === 'night' && !showing;
-  const canMove = !privateNight && targets.length > 0 && !move;
-  $('actions').hidden = !canMove;
-  $('action-title').textContent = phase === 'vote' ? 'Кого исключить?' : 'Ваш ночной ход';
-  if (move && self.alive) {
-    $('instruction').textContent =
-      phase === 'vote' ? 'Ждём остальных голосов.' : 'Ждём остальных ночных ходов.';
-  }
-  $('move-form').hidden = !canMove;
-  const targetKey = data.step + ':' + targets.join();
-  if ($('target').dataset.key !== targetKey) {
-    $('target').dataset.key = targetKey;
-    $('target').replaceChildren(
-      new Option('Выберите игрока', ''),
-      ...players.filter((p) => targets.includes(p.id)).map((p) => new Option(p.name, p.id)),
-    );
-  }
-  const canChat = self.alive && ['lobby', 'vote'].includes(phase);
-  $('chat-panel').hidden = !canChat && !data.chat.length;
-  $('chat-form').hidden = !canChat;
-  $('chat-hint').textContent = canChat
-    ? data.chat.length
-      ? ''
-      : 'Пока никто не написал.'
-    : 'Обсуждение доступно для чтения.';
-  updateList('messages', data.chat, (m) => {
-    const item = document.createElement('li');
-    item.append(node('strong', m.name), document.createTextNode(' ' + m.text));
-    return item;
-  });
-  const members = players.map((p) => ({
+  const seats = players.map((p) => ({
     ...p,
-    role: finished || showing ? p.role : null,
-    host: p.id === host,
+    role: p.id === me ? role : p.role,
     self: p.id === me,
+    host: p.id === host,
+    step: data.step,
+    targetable: !move && targets.includes(p.id),
+    selected: move === p.id,
+    voting: phase === 'vote',
     canRemove: lobby && owner && p.bot,
   }));
-  if (finished) {
-    const teams = [
-      { name: 'Мафия', members: members.filter((p) => p.role === 'mafia') },
-      { name: 'Город', members: members.filter((p) => p.role !== 'mafia') },
-    ];
-    updateList('people', teams, (team) => {
-      const group = document.createElement('li');
-      const list = document.createElement('ul');
-      list.append(...team.members.map((p) => playerRow(p, true)));
-      group.append(node('h3', team.name), list);
-      return group;
-    });
-  } else {
-    updateList('people', members, (p) => playerRow(p, false), botSeat);
-  }
+  const ownIndex = seats.findIndex((p) => p.self);
+  const ordered = seats.slice(ownIndex).concat(seats.slice(0, ownIndex));
+  if (lobby && owner && players.length < 12) ordered.push({ empty: true });
+  updateList('people', ordered, seatCard);
+  $('checks').hidden = !data.checks.length;
+  updateList('checks', data.checks, (c) =>
+    node('li', 'Проверка · ' + c.name + ' — ' + (c.mafia ? 'мафия' : 'город')),
+  );
   $('history-empty').hidden = Boolean(data.history.length);
   updateList('history', data.history.slice().reverse(), (h) => node('li', h));
 }
@@ -298,8 +285,6 @@ const actionButtons = {
   rematch: '#rematch',
   addBot: '#add-bot',
   leave: '#leave',
-  move: '#move-form button',
-  chat: '#chat-form button',
 };
 async function send(
   action,
@@ -311,7 +296,7 @@ async function send(
   busy = true;
   const label = button.textContent;
   button.disabled = true;
-  button.textContent = 'Подождите…';
+  if (action !== 'move') button.textContent = 'Подождите…';
   try {
     if (pendingRequest) await pendingRequest;
     notify();
@@ -325,7 +310,7 @@ async function send(
         : 'Не удалось получить ответ. Проверьте соединение и повторите действие.',
     );
   } finally {
-    button.textContent = label;
+    if (action !== 'move') button.textContent = label;
     button.disabled = action === 'start' && (state?.players.length ?? 0) < minPlayers;
     busy = false;
   }
@@ -346,36 +331,10 @@ $('leave').addEventListener('click', () =>
     location.replace('/mafia/');
   }),
 );
-$('add-bot').addEventListener('click', () => send('addBot', { seats: state.players.length }));
 $('start').addEventListener('click', () => send('start', { step: state.step }));
 $('rematch').addEventListener('click', () =>
   send('rematch', { step: state.step }, () => $('phase').focus()),
 );
-$('reveal').addEventListener('click', () => {
-  showing = true;
-  render(state);
-});
-$('move-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const target = $('target').value;
-  const name = $('target').selectedOptions[0].textContent;
-  const step = state.step;
-  const label = state.phase === 'vote' ? 'Голос принят' : 'Ночной ход принят';
-  send('move', { step, target }, (data) => {
-    const result = data.step !== step ? ' ' + data.history.at(-1) : '';
-    $('move-status').textContent = label + ' · ' + name + '.' + result;
-  });
-});
-$('chat-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const text = $('message').value.trim();
-  if (!messageDraft || messageDraft.text !== text)
-    messageDraft = { text, messageId: randomHex(12) };
-  send('chat', { ...messageDraft, step: state.step }, () => {
-    $('message').value = '';
-    messageDraft = null;
-  });
-});
 $('rules-link').addEventListener('click', (e) => {
   e.preventDefault();
   $('rules').focus();

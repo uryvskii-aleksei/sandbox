@@ -217,7 +217,7 @@ def view(room, pid):
         public = {"id": other, "name": p["name"], "alive": p["alive"]}
         if p.get("bot"):
             public["bot"] = True
-        if room["phase"] == "finished" or (player["role"] == "mafia" and p["role"] == "mafia"):
+        if not p["alive"] or room["phase"] == "finished" or (player["role"] == "mafia" and p["role"] == "mafia"):
             public["role"] = p["role"]
         people.append(public)
     return {"game": room.get("game", 1), "phase": room["phase"], "round": room["round"], "step": room["step"],

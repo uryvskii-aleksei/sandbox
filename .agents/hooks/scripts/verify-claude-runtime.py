@@ -41,6 +41,8 @@ def prepare(root):
         "path:p.tool_input?.file_path})+'\\n');process.stdout.write('{}\\n');"
     )
     config = json.loads((REPOSITORY / ".claude/settings.json").read_text())
+    # В этой фикстуре проверяем только редактирование, без Git и проверок завершения.
+    config["hooks"] = {"PostToolUse": config["hooks"]["PostToolUse"]}
     observer_hook = {"type": "command", "command": "node " + shlex.quote(str(observer)), "timeout": 10}
     config["hooks"]["PostToolUse"][0]["hooks"].append(observer_hook)
     config["hooks"]["Setup"] = [{"matcher": "init", "hooks": [observer_hook]}]

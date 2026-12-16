@@ -2,12 +2,34 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "ApplyPatch|apply_patch",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/scripts/format-touched.cjs\"",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/scripts/format-touched.cjs\" --runtime codex",
             "timeout": 30
+          }
+        ],
+        "matcher": "^(ApplyPatch|apply_patch)$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/scripts/verify-changes.cjs\" --hook --runtime codex",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/scripts/verify-changes.cjs\" --hook --runtime codex",
+            "timeout": 60
           }
         ]
       }

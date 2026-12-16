@@ -74,7 +74,7 @@ def trusted_hook(cli, environment):
             for hook in project.get("hooks", []):
                 if (hook.get("sourcePath") == str(REPOSITORY / ".codex/hooks.json")
                         and hook.get("eventName") == "postToolUse"
-                        and "apply_patch" in hook.get("matcher", "").split("|")):
+                        and "apply_patch" in hook.get("matcher", "").strip("^()$").split("|")):
                     if hook.get("enabled") and hook.get("trustStatus") == "trusted":
                         return {"enabled": True, "trustStatus": "trusted"}
         raise RuntimeError("Сначала включите и проверьте .codex/hooks.json в Settings → Hooks.")

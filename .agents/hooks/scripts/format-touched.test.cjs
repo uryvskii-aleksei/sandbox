@@ -98,3 +98,46 @@ test('an event from another workspace cannot format a matching relative path', (
   assert.deepEqual(formatTouched(f.root, { cwd: other.root, file_path: 'a.js' }), []);
   assert.equal(fs.readFileSync(file, 'utf8'), 'original');
 });
+
+test('configured runtimes accept only their own edit tool and final patch paths', () => {
+  const payload = {
+    hook_event_name: 'PostToolUse',
+    tool_name: 'apply_patch',
+    tool_input: {
+      command:
+        '*** Begin Patch\n*** Update File: old.js\n*** Move to: new name.js\n@@\n--- a/other.js\n+++ b/other.js\n*** Delete File: gone.js\n*** End Patch',
+      file_path: 'unrelated.js',
+    },
+  };
+  assert.deepEqual(collectPaths(payload, 'codex'), ['new name.js']);
+  assert.deepEqual(collectPaths(payload, 'claude'), []);
+  assert.deepEqual(collectPaths({ ...payload, tool_name: 'Read' }, 'codex'), []);
+  assert.deepEqual(collectPaths({ ...payload, hook_event_name: 'PreToolUse' }, 'codex'), []);
+  assert.deepEqual(
+    collectPaths(
+      { ...payload, tool_input: { diff: '--- a/a.js\n+++ b/b.js\n--- a/c.js\n+++ /dev/null' } },
+      'codex',
+    ),
+    ['b.js'],
+  );
+  assert.deepEqual(collectPaths({ paths: ['b.js'] }, 'cursor'), []);
+});
+
+test('nested edit uses event cwd and cannot format a same-name sibling or symlink', (t) => {
+  const f = fixture(t);
+  f.formatter('', 'formatted');
+  const top = f.write('edit.js');
+  const target = f.write('nested/edit.js');
+  const cwd = path.dirname(target);
+  fs.symlinkSync(top, path.join(cwd, 'alias.js'));
+  const edit = (name) =>
+    formatTouched(
+      f.root,
+      { cwd, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: name } },
+      { runtime: 'claude' },
+    );
+  assert.deepEqual(edit('alias.js'), []);
+  assert.deepEqual(edit('edit.js'), []);
+  assert.equal(fs.readFileSync(top, 'utf8'), 'original');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'formatted');
+});

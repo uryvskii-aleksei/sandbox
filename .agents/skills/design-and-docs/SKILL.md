@@ -1,16 +1,15 @@
 ---
 name: design-and-docs
-description: Research requirements, compare technical options, write repository documentation and preserve a continuation handoff. Use for research, design, planning or documentation. Saving or planning alone does not start product implementation.
+description: Clarify requirements, document decisions and contracts, edit human documentation or prepare a continuation handoff. Use research-cycle for technical discovery and dev-cycle for implementation planning.
 ---
 
 # Design and documentation
 
-Read the requested outcome, owning code, latest issue/PR when relevant and settled decisions. Preserve human edits. Ask only about consequential ambiguity, such as a missing deployment domain or an incompatible public contract. Continue independent work.
+Read the requested outcome, owning code, current issue or PR when relevant and settled decisions. Resolve routine details from those sources. Ask only about consequential ambiguity, such as an unknown deployment target or incompatible public contract.
 
-- For research and technical decisions, use [research](references/research.md). When the question depends on how a reference product behaves, use [product-teardown](../product-teardown/SKILL.md) for that part of the investigation.
-- For human documentation and contracts, use [writing](references/writing.md).
-- For interrupted or resumed work, use [handoff](references/handoff.md).
+- For technical discovery and decomposition use [research-cycle](../research-cycle/SKILL.md). The [research procedure](references/research.md) covers evidence and design content.
+- For analysis of an existing product, feature inventories or paired scenarios use [product-teardown](../product-teardown/SKILL.md).
+- For documentation and contracts use [writing](references/writing.md). Verify affected examples and links.
+- For transfer or resumption use [handoff](references/handoff.md).
 
-Separate verified facts, recommendations and unresolved questions. A design explains lasting behavior and reasons. A plan describes execution. Keep a local plan in chat and an authorized PR plan in `## План`. Do not create a repository progress log or duplicate an existing canonical design.
-
-Choose an [owned workspace](../dev-cycle/references/task-worktree.md) before writing files. Editorial fixes need no architecture review. Verify affected links and examples and report publication status accurately.
+A design explains lasting behavior and reasons. A plan describes execution. Preserve deliberate human edits, existing decisions and the [owning workspace](../dev-cycle/references/task-worktree.md). An editorial fix needs no architecture review.

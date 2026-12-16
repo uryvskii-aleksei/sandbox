@@ -26,61 +26,65 @@ function inside(root, file) {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-/** Поддерживает события редактирования Cursor/Claude и патчи Codex. */
-function collectPaths(payload) {
-  const paths = new Set();
-  const patch = (value) => {
-    for (const match of value.matchAll(
-      /^(?:\*\*\* (?:Update|Add|Delete) File:|\*\*\* Move to:|\+\+\+ [ab]\/|--- [ab]\/)\s*(.+)$/gm,
-    )) {
-      paths.add(match[1].trim());
+/** Учитываем только конечные имена. В теле патча бывают похожие строки кода. */
+function patchFiles(value) {
+  if (typeof value !== 'string') return [];
+  const lines = value.split(/\r?\n/);
+  const codex = lines.some((line) =>
+    /^\*\*\* (?:Begin Patch|(?:Update|Add|Delete) File:)/.test(line),
+  );
+  const files = new Set();
+  for (const [index, line] of lines.entries()) {
+    if (codex) {
+      const header = line.match(/^\*\*\* (Update|Add) File: (.+)$/);
+      if (!header) continue;
+      const move = header[1] === 'Update' && lines[index + 1]?.match(/^\*\*\* Move to: (.+)$/);
+      files.add(move ? move[1] : header[2]);
+    } else if (line.startsWith('+++ b/') && /^--- (?:a\/|\/dev\/null)/.test(lines[index - 1])) {
+      files.add(line.slice(6).split('\t')[0]);
     }
-  };
-  const visit = (value, depth = 0) => {
-    if (typeof value === 'string') {
-      patch(value);
-      if (value.trim().startsWith('{')) {
-        try {
-          visit(JSON.parse(value), depth + 1);
-        } catch {
-          /* Не каждый input является JSON. */
-        }
-      }
-    } else if (value && typeof value === 'object' && depth < 5) {
-      for (const key of ['file_path', 'filePath', 'path', 'file']) {
-        if (typeof value[key] === 'string') paths.add(value[key]);
-      }
-      if (Array.isArray(value.paths)) {
-        for (const file of value.paths) if (typeof file === 'string') paths.add(file);
-      }
-      for (const key of [
-        'tool_input',
-        'command',
-        'input',
-        'arguments',
-        'args',
-        'params',
-        'output',
-        'patch',
-        'diff',
-        'changes',
-      ]) {
-        visit(value[key], depth + 1);
-      }
+  }
+  return [...files];
+}
+
+function collectPaths(payload, runtime) {
+  const { hook_event_name: event, tool_name: tool, tool_input: input } = payload;
+  const single = (file) => (typeof file === 'string' && file.trim() ? [file] : []);
+  if (event === 'afterFileEdit' && (!runtime || runtime === 'cursor'))
+    return single(payload.file_path);
+  if (event && event !== 'PostToolUse') return [];
+  if ((!runtime || runtime === 'claude') && ['Edit', 'Write'].includes(tool))
+    return single(input?.file_path);
+  if ((!runtime || runtime === 'codex') && ['ApplyPatch', 'apply_patch'].includes(tool)) {
+    return patchFiles(
+      typeof input === 'string'
+        ? input
+        : (input?.command ?? input?.input ?? input?.patch ?? input?.diff ?? payload.patch),
+    );
+  }
+  // Старые прямые вызовы без адаптера и имени события.
+  if (runtime || event || tool) return [];
+  if (Array.isArray(payload.paths)) return payload.paths.flatMap(single);
+  if (payload.arguments?.input) return patchFiles(payload.arguments.input);
+  if (typeof payload.input === 'string' && payload.input.trim().startsWith('{')) {
+    try {
+      return single(JSON.parse(payload.input)?.file_path);
+    } catch {
+      return [];
     }
-  };
-  visit(payload);
-  return [...paths];
+  }
+  return single(input?.file_path ?? payload.file_path);
 }
 
 function safeFile(root, filename, cwd) {
   try {
-    const file = fs.realpathSync(path.resolve(cwd, filename));
-    if (!inside(root, file) || !fs.statSync(file).isFile()) return null;
+    const file = path.resolve(cwd, filename);
+    if (!inside(root, file) || fs.realpathSync(file) !== file) return null;
+    if (!fs.statSync(file).isFile()) return null;
     const parts = path.relative(root, file).split(path.sep);
     if (
       parts.some((part) =>
-        /^(?:\.git|\.codex|\.cursor|\.claude|node_modules|dist|build|out|\.worktrees|\.imports|\.aws|\.env(?:\..*)?|\.mcp\.json)$/.test(
+        /^(?:\.git|\.codex|\.cursor|\.claude|node_modules|dist|build|out|\.worktrees|\.imports|\.aws|\.ssh|coverage|\.cache|\.env(?:\..*)?|\.mcp\.json)$/i.test(
           part,
         ),
       )
@@ -117,13 +121,23 @@ function findPrettier(root, file) {
   return null;
 }
 
-function formatTouched(repoRoot, payload, { run = spawnSync, cwd = process.cwd() } = {}) {
+function formatTouched(repoRoot, payload, { run = spawnSync, cwd = repoRoot, runtime } = {}) {
   const root = fs.realpathSync(repoRoot);
-  const eventCwd = typeof payload?.cwd === 'string' ? path.resolve(payload.cwd) : cwd;
-  if (typeof payload?.cwd === 'string' && !inside(root, eventCwd)) return [];
-  const base = inside(root, eventCwd) ? eventCwd : root;
+  const base = payload.cwd ?? cwd;
+  if (typeof base !== 'string' || !path.isAbsolute(base) || !inside(root, base)) return [];
+  try {
+    if (fs.realpathSync(base) !== path.resolve(base) || !fs.statSync(base).isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  if (
+    runtime === 'cursor' &&
+    Array.isArray(payload.workspace_roots) &&
+    !payload.workspace_roots.includes(root)
+  )
+    return [];
   const files = new Set(
-    collectPaths(payload)
+    collectPaths(payload, runtime)
       .map((file) => safeFile(root, file, base))
       .filter(Boolean),
   );
@@ -154,18 +168,25 @@ function formatTouched(repoRoot, payload, { run = spawnSync, cwd = process.cwd()
   return [...new Set(errors)];
 }
 
-module.exports = { collectPaths, safeFile, findPrettier, formatTouched };
+module.exports = { collectPaths, safeFile, findPrettier, formatTouched, main };
 
-if (require.main === module) {
+function main() {
   try {
-    const raw = fs.readFileSync(0, 'utf8').trim();
+    const raw = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').trim();
     const payload = raw ? JSON.parse(raw) : {};
-    for (const error of formatTouched(path.resolve(__dirname, '../../..'), payload)) {
+    const { values } = require('node:util').parseArgs({
+      args: process.argv.slice(2),
+      options: { runtime: { type: 'string' } },
+    });
+    const options = { runtime: values.runtime, cwd: process.cwd() };
+    for (const error of formatTouched(path.resolve(__dirname, '../../..'), payload, options)) {
       process.stderr.write(`format-touched: ${error}\n`);
     }
-  } catch (error) {
-    process.stderr.write(`format-touched: ${error.message}\n`);
+  } catch {
+    process.stderr.write('format-touched: некорректное событие или параметры.\n');
   }
   // Хук остаётся fail-open. Обязательный gate выполняется в npm run check.
   process.stdout.write('{}\n');
 }
+
+if (require.main === module) main();

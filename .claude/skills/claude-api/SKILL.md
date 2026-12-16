@@ -4,4 +4,4 @@ description: Build or troubleshoot an application's Claude API or Anthropic SDK 
 license: Apache-2.0. See LICENSE.txt.
 ---
 
-Read and follow the canonical skill at @.agents/skills/claude-api/SKILL.md. Do not duplicate its policy here.
+Read @.agents/skills/claude-api/SKILL.md and follow its instructions. Resolve relative links from the canonical file, not this pointer.

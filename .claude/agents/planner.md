@@ -2,7 +2,7 @@
 name: planner
 model: 'inherit'
 description: Investigate consequential choices and return an evidence-backed plan without writing files or external systems.
-tools: Read, Glob, Grep, Bash
+tools: Read, Glob, Grep
 disallowedTools: mcp__*, Agent, Task
 ---
 

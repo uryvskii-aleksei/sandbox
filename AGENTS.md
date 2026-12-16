@@ -6,19 +6,21 @@ Personal monorepo: independent applications in `apps/`, shared code in `packages
 
 Keep one source per rule: common requirements here, procedures in `.agents/skills/`, role contracts in `.agents/roles/`. `.claude/`, `.cursor/` and `.codex/` contain adapters, not duplicate policies. `CLAUDE.md` imports this file. Preserve the user's model and runtime settings. Delegate only when the user or active runtime instructions authorize it. Roles do not themselves authorize delegation.
 
-| Runtime     | Skills                     | Roles             | Formatting hook                                 |
+| Runtime     | Skills                     | Roles             | Project hooks                                   |
 | ----------- | -------------------------- | ----------------- | ----------------------------------------------- |
 | Codex       | `.agents/skills/`          | `.codex/agents/`  | `.codex/hooks.json`, when supported and enabled |
 | Claude Code | `.claude/skills/` pointers | `.claude/agents/` | `.claude/settings.json`                         |
 | Cursor      | `.claude/skills/` pointers | `.cursor/agents/` | `.cursor/hooks.json`                            |
 
-The format-touched hook uses the installed formatter owning the edited file. It never installs dependencies or formats another app's files. Explicit `npm run format:check` is the reliable formatting gate even when runtime hooks are unavailable.
+The [hooks](.agents/hooks/README.md) format edited files and run preliminary checks at completion. A successful hook exit does not establish verification. The format-touched hook uses the installed formatter owning the edited file. It never installs dependencies or formats another app's files. Explicit `npm run format:check` is the reliable formatting gate even when runtime hooks are unavailable.
 
 ## Scope and authority
 
 - Deliver the requested outcome and continue authorized work through applicable checks. Resolve routine implementation choices from existing contracts. Ask only for missing decisions that change acceptance, architecture, external effects or authority. Continue independent work while waiting. Silence is not consent.
-- An investigation, review or planning request does not start implementation. A bare issue or PR link supplies context.
-- A request to implement a change in Sandbox includes delivery to `main` by default. After local verification, commit the scoped changes, push the task branch, open or update its PR, wait for successful applicable PR CI, merge and verify `main` on GitHub. Continue without separate confirmation for these steps. Honor an explicit earlier endpoint such as local-only work, commit only or a PR for review. Issue closure and production deployment require separate authorization.
+- A bare ID, issue or PR link supplies context only. An example, automatic skill match, plan or design does not expand authority. Only explicit cycle invocations select a default mode.
+- Use [research-cycle](.agents/skills/research-cycle/SKILL.md) for investigation, design and decomposition, [dev-cycle](.agents/skills/dev-cycle/SKILL.md) for implementation plans, code, local demonstration and resumption, and [code-review](.agents/skills/code-review/SKILL.md) for findings. Research, review, planning and showing existing work alone do not start implementation or external writes.
+- Honor a [pending inspection](.agents/skills/dev-cycle/SKILL.md#debug) for the specified inputs across sessions. A cycle's `--auto` applies only within that assignment and never adds publication, deployment or delegation rights.
+- A request to implement a change in Sandbox includes delivery to `main` by default. After local verification, commit the scoped changes, push the task branch, open or update its PR, wait for successful applicable PR CI, merge and verify `main` on GitHub. After any applicable inspection, continue without separate confirmation for these steps. Honor an explicit earlier endpoint such as local-only work, commit only or a PR for review. Issue closure and production deployment require separate authorization.
 - Re-read an external target immediately before a write, preserve manual changes, change only intended fields and verify the result. Do not send messages to other people without explicit authorization. Do not bypass repository or environment policies.
 - Select an owned workspace before writing. Inspect root, branch, status and worktrees. Preserve unrelated changes. Never reset, stash, force-checkout or delete another task's work to obtain a clean tree. See [workspace ownership](.agents/skills/dev-cycle/references/task-worktree.md).
 - Use the available GitHub connector or official MCP for repository, issue, PR and CI operations. `gh` is an optional CLI fallback. Discover actual tools instead of assuming names. Missing access blocks only dependent operations. Keep credentials in personal runtime settings, SSH configuration or GitHub secrets.
@@ -28,7 +30,7 @@ The format-touched hook uses the installed formatter owning the edited file. It 
 
 - Each app owns its runtime, source, tests, README, configuration and output directory. Do not impose React, Redux, TypeScript or a backend framework on unrelated apps. Document an app's additional conventions in its own `AGENTS.md` when needed.
 - Shared packages must not depend on private application internals. Extract code only when there is an actual shared responsibility. Keep app-specific deployment files with the app. Static destinations use `infra/timeweb/targets.json`. PHP/database apps own their destination manifest and procedure, linked from `infra/timeweb/README.md`.
-- Root npm workspaces cover direct `apps/*` and `packages/*` JavaScript packages. Other languages may use their own toolchain. Use the committed lockfile and real manifest scripts. Do not run multiple package managers over the same dependency graph.
+- Root npm workspaces cover direct `apps/*` and `packages/*` JavaScript packages and `apps/memo/frontend`. Other languages may use their own toolchain. Use the committed lockfile and real manifest scripts. Do not run multiple package managers over the same dependency graph.
 - Add dependencies when the task needs them and explain material additions. Prefer existing capabilities and the smallest supported dependency. Preserve pins outside scope. Public package releases use SemVer. Website deployments are identified by commit and target, without mandatory version bumps for every edit.
 - New branches use `feature/<issue>-<slug>`, `fix/<issue>-<slug>`, `chore/<slug>` or `docs/<slug>`. Omit an absent issue ID. Fetch the default branch before starting when access is available. Never overwrite a dirty checkout to update it. Continue an existing migration in its owned workspace when the task remains active.
 

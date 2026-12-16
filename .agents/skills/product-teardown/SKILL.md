@@ -7,6 +7,8 @@ description: Analyze observable behavior in a reference product. Use for workflo
 
 Start with the question the research must answer. Identify the reference product, the workflow and, when supplied, the destination. For a source-only request, describe what the evidence establishes and leave destination fit open.
 
+For an entire product or module, build a [feature inventory](references/feature-inventory.md) and reconcile gaps before proposing changes.
+
 ## Establish the behavior
 
 Trace the relevant scenario from its starting state through the user's action or system event to an observable result. Record the version or observation date and a locator another person can check, such as a documentation section, a file at a revision or steps to repeat a run. Distinguish documented behavior, results actually observed and hypotheses about the mechanism. When comparing products, use the same scenario and inputs across them.

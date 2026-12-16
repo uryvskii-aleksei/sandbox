@@ -104,3 +104,30 @@ for (const scenario of cases) {
     }
   });
 }
+
+test('Cursor can import Claude commands without a project variable or duplicate execution', (t) => {
+  const root = workspace(t);
+  const config = JSON.parse(
+    fs.readFileSync(path.join(repository, '.claude/settings.json'), 'utf8'),
+  );
+  const env = { ...process.env };
+  delete env.CLAUDE_PROJECT_DIR;
+  const file = path.join(root, 'untouched.js');
+  fs.writeFileSync(file, input);
+  for (const [event, groups] of Object.entries(config.hooks)) {
+    const result = spawnSync('sh', ['-c', groups[0].hooks[0].command], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+      input: JSON.stringify({
+        hook_event_name: event,
+        tool_name: 'Write',
+        tool_input: { file_path: file },
+      }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.deepEqual(JSON.parse(result.stdout), {});
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), input);
+});

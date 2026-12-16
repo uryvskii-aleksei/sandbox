@@ -7,10 +7,11 @@ description: Build, lint and test affected applications or agent tooling, diagno
 
 Read the owning README, manifest and CI configuration. Do not assume a language, test runner, Storybook or universal build command. Root `npm run check` covers the harness, imported site tests, React types and formatting. Memo PHP/MySQL integration checks run separately through `npm run test:memo` with Docker. For a JavaScript workspace use its actual script, for example `npm run build --workspace=apps/<name>`.
 
-Select checks for the changed boundary: formatting/lint, types, meaningful regression tests, build, affected consumers and browser scenarios as needed. Reuse still-valid evidence. Do not repeat unrelated suites after success without a new reason.
+Use the [changed-file checks](references/verification.md) for implementation and delivery. Select additional checks for the changed boundary, including formatting/lint, types, meaningful regression tests, build, affected consumers and browser scenarios as needed. Reuse still-valid evidence. Do not repeat unrelated suites after success without a new reason.
 
 | Work                                          | Reference                                            |
 | --------------------------------------------- | ---------------------------------------------------- |
+| Show a runnable change or attach a debugger   | [Local demonstration](references/debug.md)           |
 | Write or assess tests                         | [Behavior tests](references/write-tests.md)          |
 | UI smoke checks and console/network diagnosis | [Browser checks](references/browser-smoke.md)        |
 | Diagnose a failure or uncertain environment   | [Failure diagnosis](references/diagnose-failures.md) |

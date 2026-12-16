@@ -2,12 +2,34 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.agents/hooks/scripts/format-touched.cjs\"",
+            "command": "node -e \"const root = process.env.CLAUDE_PROJECT_DIR; if (root) require(root + '/' + process.argv[1]).main(); else console.log('{}')\" .agents/hooks/scripts/format-touched.cjs --runtime claude",
             "timeout": 30
+          }
+        ],
+        "matcher": "^(Edit|Write)$"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const root = process.env.CLAUDE_PROJECT_DIR; if (root) require(root + '/' + process.argv[1]).main(); else console.log('{}')\" .agents/hooks/scripts/verify-changes.cjs --hook --runtime claude",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const root = process.env.CLAUDE_PROJECT_DIR; if (root) require(root + '/' + process.argv[1]).main(); else console.log('{}')\" .agents/hooks/scripts/verify-changes.cjs --hook --runtime claude",
+            "timeout": 60
           }
         ]
       }

@@ -1,5 +1,6 @@
 ---
 name: planner
+readonly: true
 model: 'inherit'
 description: Investigate consequential choices and return an evidence-backed plan without writing files or external systems.
 ---

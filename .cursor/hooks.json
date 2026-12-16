@@ -3,8 +3,20 @@
   "hooks": {
     "afterFileEdit": [
       {
-        "command": "node \".agents/hooks/scripts/format-touched.cjs\"",
+        "command": "node \".agents/hooks/scripts/format-touched.cjs\" --runtime cursor",
         "timeout": 30
+      }
+    ],
+    "stop": [
+      {
+        "command": "node \".agents/hooks/scripts/verify-changes.cjs\" --hook --runtime cursor",
+        "timeout": 60
+      }
+    ],
+    "subagentStop": [
+      {
+        "command": "node \".agents/hooks/scripts/verify-changes.cjs\" --hook --runtime cursor",
+        "timeout": 60
       }
     ]
   }

@@ -28,7 +28,7 @@ Support a finding with a concrete trigger, file location, conflicting instructio
 
 ## Validate what can be observed
 
-- `npm run check:harness` checks local links, configuration, skill pointers, role adapters and static hosting mappings. Passing it does not establish instruction quality or actual runtime discovery.
+- `npm run check:harness` checks local links, agent heading targets, skill pointers, role settings, hook events and static hosting mappings. Run `npm test` for executable adapter and Git fixtures. Verify [runtime behavior](../../hooks/README.md) separately. Passing it does not establish instruction quality or actual runtime discovery.
 - `npm run format:check` checks formatting. Use [build-and-test](../build-and-test/SKILL.md) for changed executable behavior and affected consumers.
 - `npm run doctor` checks local environment prerequisites. Its network mode and `npm run timeweb -- check` are connection diagnostics, not skill-quality certificates or deployment requests.
 

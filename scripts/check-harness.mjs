@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readConnection, readTargets } from './lib/timeweb-targets.mjs';
+import { checkHooks, checkLinks, checkSkillAdapters } from './lib/agent-adapters.mjs';
 import { checkRoleAdapters } from './lib/agent-roles.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -10,12 +11,13 @@ const errors = [];
 const check = (condition, message) => {
   if (!condition) errors.push(message);
 };
-const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const ignored = new Set([
   '.git',
   'node_modules',
   '.worktrees',
   '.imports',
+  '.aws',
+  '.ssh',
   'dist',
   'build',
   'out',
@@ -67,37 +69,12 @@ for (const absolute of files) {
     }
   }
   if (!absolute.endsWith('.md')) continue;
-  const content = fs.readFileSync(absolute, 'utf8');
-  for (const match of content.matchAll(/\]\(([^)]+)\)/g)) {
-    const href = match[1].split('#')[0];
-    if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) continue;
-    check(
-      fs.existsSync(path.resolve(path.dirname(absolute), decodeURIComponent(href))),
-      `Сломанная ссылка ${relative}: ${href}`,
-    );
-  }
+  errors.push(...checkLinks(root, relative, fs.readFileSync(absolute, 'utf8')));
 }
 
-const names = fs.readdirSync(path.join(root, '.agents/skills'));
-for (const name of names) {
-  const canonical = read(`.agents/skills/${name}/SKILL.md`);
-  const pointer = read(`.claude/skills/${name}/SKILL.md`);
-  const metadata = (text) => text.match(/^---\n([\s\S]*?)\n---/);
-  check(metadata(canonical)?.[1] === metadata(pointer)?.[1], `Разошлись метаданные skill ${name}`);
-  check(
-    pointer.includes(`@.agents/skills/${name}/SKILL.md`),
-    `Нет канонической ссылки skill ${name}`,
-  );
-}
+const { names, errors: skillErrors } = checkSkillAdapters(root);
 const roleAdapters = checkRoleAdapters(root);
-errors.push(...roleAdapters.errors);
-const settings = ['.codex/hooks.json', '.claude/settings.json', '.cursor/hooks.json'];
-for (const file of settings) {
-  check(
-    read(file).includes('.agents/hooks/scripts/format-touched.cjs'),
-    `Неверный путь хука: ${file}`,
-  );
-}
+errors.push(...skillErrors, ...roleAdapters.errors, ...checkHooks(root));
 for (const absolute of files.filter((file) => /\.(?:md|toml|json)$/.test(file))) {
   const relative = path.relative(root, absolute);
   if (!/^(?:\.agents|\.codex|\.claude|\.cursor)[/\\]/.test(relative) && relative !== 'AGENTS.md')

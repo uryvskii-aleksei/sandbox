@@ -1,0 +1,4 @@
+name = "researcher"
+description = "Investigate one bounded question against identified sources and return reproducible evidence and limits."
+developer_instructions = "Read and follow .agents/roles/researcher.md as the complete role contract."
+# Permissions and model selection remain controlled by the parent runtime.

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { entry } from './agent-adapters.mjs';
 
 /** Проверяет, что роли обнаруживаются во всех поддерживаемых адаптерах. */
 export function checkRoleAdapters(root) {
@@ -10,47 +11,31 @@ export function checkRoleAdapters(root) {
     .filter((name) => name.endsWith('.md'))
     .sort();
   const names = roles.map((name) => name.slice(0, -3));
-  const read = (file) => {
-    try {
-      const absolute = path.join(root, file);
-      const relative = path.relative(fs.realpathSync(root), fs.realpathSync(absolute));
-      if (
-        !fs.lstatSync(absolute).isFile() ||
-        relative.startsWith('..') ||
-        path.isAbsolute(relative)
-      ) {
-        throw new Error('Role files must remain inside the repository.');
-      }
-      return fs.readFileSync(absolute, 'utf8');
-    } catch {
-      errors.push(`Файл роли недоступен или не является обычным файлом проекта: ${file}`);
-      return '';
-    }
-  };
-
   for (const role of names) {
     const canonical = `.agents/roles/${role}.md`;
-    const source = read(canonical);
-    if (!/^[a-z][a-z0-9-]*$/.test(role) || !source.startsWith(`---\nname: ${role}\n`)) {
-      errors.push(`Имя роли не соответствует файлу: ${canonical}`);
-    }
+    const source = entry(root, canonical, role, errors);
     for (const runtime of ['.codex', '.claude', '.cursor']) {
-      const extension = runtime === '.codex' ? 'toml' : 'md';
-      const file = `${runtime}/agents/${role}.${extension}`;
-      const content = read(file);
-      const identity =
-        runtime === '.codex'
-          ? content.match(/^name\s*=\s*"([a-z][a-z0-9-]*)"\s*$/m)?.[1]
-          : content.match(/^name: ([a-z][a-z0-9-]*)\s*$/m)?.[1];
-      if (identity !== role) errors.push(`Неверное имя роли: ${file}`);
-      const reference =
-        runtime === '.codex'
-          ? content.match(/^developer_instructions\s*=\s*"(.*)"\s*$/m)?.[1]
-          : content
-              .split(/^---\s*$/m)
-              .slice(2)
-              .join('\n');
-      if (!reference?.includes(canonical)) errors.push(`Нет канонической ссылки роли: ${file}`);
+      const codex = runtime === '.codex';
+      const file = `${runtime}/agents/${role}.${codex ? 'toml' : 'md'}`;
+      const adapter = entry(root, file, role, errors);
+      if (!source || !adapter) continue;
+      const { fields, body } = adapter;
+      if (
+        fields.description !== source.fields.description ||
+        (codex ? fields.model !== undefined : fields.model !== 'inherit') ||
+        (runtime === '.cursor' && fields.readonly !== source.fields.readonly) ||
+        (runtime === '.claude' &&
+          source.fields.readonly === 'true' &&
+          (!fields.tools ||
+            fields.tools.split(/,\s*/).some((tool) => !['Read', 'Glob', 'Grep'].includes(tool))))
+      ) {
+        errors.push(`Разошлись описание или настройки роли: ${file}`);
+      }
+      if (
+        body !== `Read and follow ${codex ? '' : '@'}${canonical} as the complete role contract.`
+      ) {
+        errors.push(`Неверная ссылка или лишние инструкции роли: ${file}`);
+      }
     }
   }
   for (const runtime of ['.codex', '.claude', '.cursor']) {

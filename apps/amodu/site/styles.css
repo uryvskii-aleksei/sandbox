@@ -287,7 +287,7 @@ a:focus-visible {
 .projects {
   display: grid;
   gap: clamp(1.25rem, 3vw, 2rem);
-  padding-block: clamp(1.25rem, 3vw, 2rem) clamp(3rem, 6vw, 5rem);
+  padding-block-end: clamp(3rem, 6vw, 5rem);
 }
 
 .project {
@@ -299,6 +299,40 @@ a:focus-visible {
   border-radius: 1rem;
   background: var(--project-surface);
   color: var(--project-text);
+}
+
+.project-uryvskie {
+  --project-surface: #f5eee3;
+  --project-text: #51371f;
+  --project-description: #644f3c;
+  --project-border: #dfcfb8;
+  position: relative;
+}
+
+.project-uryvskie h2 {
+  font-family: Georgia, serif;
+}
+
+.project-uryvskie .project-image {
+  background: #fffcf7;
+  object-fit: contain;
+}
+
+.uryvskie-link {
+  background: #77512f;
+}
+
+.uryvskie-link::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 1rem;
+  content: '';
+}
+
+.uryvskie-link:hover,
+.uryvskie-link:active {
+  background: #51371f;
 }
 
 .project-wave {

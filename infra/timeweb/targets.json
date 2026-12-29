@@ -9,6 +9,13 @@
       "remotePath": "/home/c/cj999935/public_html/amodu",
       "url": "https://amodu.ru/amodu/"
     },
+    "uryvskie": {
+      "app": "apps/uryvskie",
+      "buildDir": "dist",
+      "sshHost": "timeweb-sandbox",
+      "remotePath": "/home/c/cj999935/public_html/uryvskie",
+      "url": "https://amodu.ru/uryvskie/"
+    },
     "stonehaus-v1": {
       "app": "apps/stonehaus",
       "buildDir": "dist/v1",
